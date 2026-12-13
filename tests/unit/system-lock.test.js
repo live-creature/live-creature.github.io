@@ -9,15 +9,19 @@ import {
   GUARD_FILES,
   LOCK_FILE,
   PLAN_SECTIONS,
+  changesSince,
   computeLock,
   fingerprint,
+  lockAt,
   lockDifferences,
   lockFileText,
   planSections,
   readLock,
+  sinceLabel,
 } from '../../tools/system-lock.mjs';
 
 const SETTINGS = new URL('../../.claude/settings.json', import.meta.url);
+const WORKFLOW = '.github/workflows/tests.yml';
 
 const PLAN = [
   '# Plan',
@@ -141,7 +145,7 @@ test('różnice: zmieniony, nowy i usunięty plik oraz zmieniona sekcja; brak pl
 test('ustawienia projektu: zmiana mechanizmu wymaga zgody (reguły ask), okno startuje na xhigh, a briefing jest podpięty', () => {
   const settings = JSON.parse(readFileSync(SETTINGS, 'utf8'));
   // Reguły `ask` wymuszają okno zgody także w trybie automatycznym; Edit obejmuje każde narzędzie zapisu plików.
-  for (const rule of ['Edit(/.claude/**)', 'Edit(/CLAUDE.md)']) {
+  for (const rule of ['Edit(/.claude/**)', 'Edit(/.github/**)', 'Edit(/CLAUDE.md)']) {
     assert.ok(settings.permissions?.ask?.includes(rule), `brak reguły ask: ${rule}`);
   }
   assert.equal(settings.permissions?.allow?.some((rule) => /^(Edit|Write)\b/.test(rule)) ?? false, false, 'reguła allow nie może z góry zatwierdzać zapisu plików');
@@ -153,4 +157,38 @@ test('ustawienia projektu: zmiana mechanizmu wymaga zgody (reguły ask), okno st
     commands.some((hook) => hook.type === 'command' && [hook.command, ...(hook.args ?? [])].join(' ').includes('session-briefing.mjs')),
     'hook SessionStart nie uruchamia skryptu briefingu',
   );
+});
+
+test('zdanie o zmianach od commita: bez zmian, lista zmian albo brak odniesienia — jedno zdanie, informacja bez werdyktu', () => {
+  const stored = { pliki: { 'a.md': '1111', 'b.md': '2222' }, plan: { zasady: 'aaaa' } };
+  assert.equal(changesSince('od ostatniego commita', stored, structuredClone(stored)), 'System pracy od ostatniego commita: bez zmian.');
+  const changed = changesSince('od commita abc1234', stored, { pliki: { 'a.md': '1111', 'b.md': '9999', 'c.yml': '3333' }, plan: { zasady: 'bbbb' } });
+  assert.equal(
+    changed,
+    'System pracy od commita abc1234: ZMIENIONY — zmieniony plik: b.md; nowy plik: c.yml; zmieniona sekcja planu: zasady. Każda z tych zmian wymaga zgody użytkownika (zasada 13).',
+  );
+  assert.equal(changed.includes('\n'), false, 'zdanie trafia do tabeli wyników i do podsumowania na GitHubie — ma być jednym wierszem');
+  assert.match(changesSince('od commita 0000000', null, stored), /^System pracy od commita 0000000: nie mogę porównać/);
+  assert.equal(sinceLabel('HEAD'), 'od ostatniego commita');
+  assert.equal(sinceLabel('0dc660d1f0a3b6d2c4e5f60718293a4b5c6d7e8f'), 'od commita 0dc660d');
+  assert.equal(sinceLabel(''), 'od commita (nie podano)');
+  // Nazwa commita trafia do `git` jako argument: opcja, pusty napis i znaki spoza nazw nie dochodzą do gita.
+  for (const ref of ['--version', '', 'HEAD; echo', 'nie-ma-takiego-commita-1234567']) assert.equal(lockAt(ref), null, `lockAt(${JSON.stringify(ref)})`);
+  // W repozytorium ostatni commit ma plik odcisków; poza repozytorium (sama kopia plików) porównania nie ma.
+  const head = lockAt('HEAD');
+  assert.ok(head === null || (typeof head.pliki === 'object' && typeof head.plan === 'object'));
+});
+
+test('testy na GitHubie: przepływ uruchamia sprawdzenia bez przeglądarki, tylko czyta repozytorium i ma akcje przypięte do commita', () => {
+  assert.ok(GUARD_FILES.includes(WORKFLOW), 'przepływ testów nie jest pod odciskami');
+  const workflow = readFileSync(new URL(`../../${WORKFLOW}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  assert.match(workflow, /^ +run: node tools\/check-all\.mjs --tylko wersje,jednostkowe,plan$/m);
+  assert.match(workflow, /node tools\/system-lock\.mjs --od /);
+  // Najmniejsze uprawnienia: przepływ niczego nie zapisuje w repozytorium, nie ma sekretów i nie startuje na cudzym kodzie.
+  assert.match(workflow, /^permissions:\n {2}contents: read$/m);
+  assert.equal(/pull_request_target|secrets\./.test(workflow), false);
+  // Akcja przypięta do pełnego skrótu commita: zmiana w cudzej akcji nie wejdzie po cichu razem z przesuniętą etykietą.
+  const actions = [...workflow.matchAll(/^ *(?:- )?uses: *(\S+)/gm)].map((match) => match[1]);
+  assert.ok(actions.length >= 2, 'nie znaleziono akcji w przepływie');
+  for (const action of actions) assert.match(action, /^actions\/[a-z-]+@[0-9a-f]{40}$/, `akcja bez przypiętego commita: ${action}`);
 });

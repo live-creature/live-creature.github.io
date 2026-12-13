@@ -1,0 +1,50 @@
+# Testy bez przeglądarki po każdym pushu (§3.5 planu). Po co: to jedyne sprawdzenie, które uruchamia się samo —
+# poza komputerem użytkownika i niezależnie od asystenta. Publikacji strony nie wstrzymuje: GitHub Pages wdraża
+# gałąź main osobno. Plik należy do systemu pracy: jego zmiana wymaga zgody użytkownika i nowych odcisków (§8.3).
+name: Testy
+
+on:
+  push:
+  workflow_dispatch:
+
+# Przepływ tylko czyta repozytorium: niczego w nim nie zapisuje, niczego nie publikuje i nie ma sekretów.
+permissions:
+  contents: read
+
+# Nowy push na tę samą gałąź przerywa starszy przebieg — liczy się wynik najnowszego stanu.
+concurrency:
+  group: testy-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  testy:
+    name: Testy bez przeglądarki
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # Akcje są przypięte do skrótu commita wydania, nie do etykiety: cudza zmiana w akcji nie wejdzie po cichu.
+      - name: Pobierz repozytorium
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Cała historia: zdanie o systemie pracy porównuje stan z commitem sprzed pushu.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Node.js w wersji z komputera użytkownika
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Wersje plików, testy jednostkowe i kontrola planu
+        run: node tools/check-all.mjs --tylko wersje,jednostkowe,plan
+      - name: Pełne wyjście sprawdzeń (gdy coś nie przeszło)
+        if: failure()
+        run: tail -n +1 .cache/check-all/*.log
+      # Informacja, nie werdykt: zmiana systemu pracy za zgodą użytkownika jest w porządku, ma tylko być widoczna.
+      - name: System pracy — co zmienił ten push
+        if: success() || failure()
+        env:
+          PRZED: ${{ github.event.before }}
+        run: |
+          wynik="$(node tools/system-lock.mjs --od "$PRZED")"
+          echo "$wynik"
+          echo "$wynik" >> "$GITHUB_STEP_SUMMARY"
+          case "$wynik" in *ZMIENIONY*) echo "::warning title=System pracy::$wynik" ;; esac

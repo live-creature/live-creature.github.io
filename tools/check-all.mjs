@@ -1,6 +1,7 @@
 // Wszystkie sprawdzenia projektu jednym poleceniem, z tabelą wyników na końcu (§3.5 i §6.1 planu).
 // Po co: pełne sprawdzenie na koniec etapu to kilkanaście osobnych poleceń, a ich wyniki ginęły w długim wyjściu.
-// Tu każda pozycja ma jeden wiersz — PASS, FAIL albo BLOCKED — a ostatnie wiersze wyjścia to zawsze cała tabela.
+// Tu każda pozycja ma jeden wiersz — PASS, FAIL albo BLOCKED — a ostatnie wiersze wyjścia to zawsze cała tabela
+// i zdanie o tym, czy od ostatniego commita zmienił się system pracy (§8.3 planu).
 // Pozycje idą po kolei, nigdy równolegle: scenariusze przeglądarki dzielą jeden profil i port serwera.
 // Tylko wbudowane moduły Node — projekt nie ma zależności (D-07, D-09).
 // Uruchomienie (z folderu projektu):
@@ -18,6 +19,7 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { changesSince, computeLock, lockAt, sinceLabel } from './system-lock.mjs';
 
 const PROJECT_ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const LOG_DIR = '.cache/check-all';
@@ -170,6 +172,8 @@ async function main(argv) {
   }
   console.log(`\nTabela wyników (pełne wyjście pozycji: ${LOG_DIR}/<nazwa>.log):`);
   console.log(formatTable(results));
+  // Zdanie o systemie pracy pisze skrypt, nie asystent: zmiana zasad albo mechanizmu ma być widoczna przed commitem.
+  console.log(changesSince(sinceLabel('HEAD'), lockAt('HEAD'), computeLock()));
   return exitCodeFor(results);
 }
 

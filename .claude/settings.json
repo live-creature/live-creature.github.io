@@ -3,6 +3,7 @@
   "permissions": {
     "ask": [
       "Edit(/.claude/**)",
+      "Edit(/.github/**)",
       "Edit(/CLAUDE.md)"
     ]
   },

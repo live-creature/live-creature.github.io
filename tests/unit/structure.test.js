@@ -13,7 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const PROJECT = fileURLToPath(new URL('../..', import.meta.url));
 
 // Kto kogo może importować (§3.3). Klucz: obszar — folder w src/, a „app” to src/app.js; wartość: obszary,
-// z których wolno mu importować poza własnym. `modes` i `fight` powstają w etapach 9–10 (D-22, §3.6).
+// z których wolno mu importować poza własnym. `modes` i `fight` powstają w etapach 10–11 (D-22, §3.6).
 const ALLOWED_IMPORTS = Object.freeze({
   app: ['audio', 'config', 'creature', 'drawing', 'modes', 'network', 'ui', 'utils'],
   modes: ['audio', 'config', 'creature', 'drawing', 'fight', 'network', 'ui', 'utils'],

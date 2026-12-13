@@ -7,8 +7,11 @@
 // Uruchomienie (z folderu projektu):
 //   node tools/system-lock.mjs           co różni się od zatwierdzonych odcisków (kod 1 przy różnicy)
 //   node tools/system-lock.mjs --pokaz   treść .claude/system-lock.json dla obecnego stanu
+//   node tools/system-lock.mjs --od REF  jedno zdanie: co zmieniło się w systemie pracy od commita REF (bez REF — od
+//                                        ostatniego commita); informacja dla użytkownika, kod zawsze 0; pyta `git`
 // Narzędzie niczego nie zapisuje: plik odcisków zmienia się narzędziem edycji, żeby użytkownik zobaczył prośbę o zgodę.
 
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -25,9 +28,11 @@ const SYSTEM_DIR = '.claude';
 const SYSTEM_DIR_SKIPPED = new Set(['system-lock.json', 'settings.local.json', 'worktrees']);
 
 // Pliki poza folderem mechanizmu: awaryjny wskaźnik do planu oraz strażnicy — to narzędzie i testy, które pilnują
-// planu, mechanizmu i struktury repozytorium. Poluzowanie strażnika to też zmiana systemu pracy.
+// planu, mechanizmu i struktury repozytorium — oraz przepływ testów na GitHubie, jedyne sprawdzenie poza komputerem
+// użytkownika (§3.5). Poluzowanie strażnika to też zmiana systemu pracy.
 export const GUARD_FILES = Object.freeze([
   'CLAUDE.md',
+  '.github/workflows/tests.yml',
   'tools/system-lock.mjs',
   'tests/unit/system-lock.test.js',
   'tests/unit/session-briefing.test.js',
@@ -176,8 +181,48 @@ export function readLock(projectDir = PROJECT_ROOT) {
   }
 }
 
+/** Odciski zapisane w commicie `ref` albo null: brak gita, takiego commita albo pliku odcisków w nim. */
+export function lockAt(ref, projectDir = PROJECT_ROOT) {
+  // Nazwa commita idzie do `git` jako argument: tylko znaki nazw i skrótów, bez myślnika na początku (to byłaby opcja).
+  if (typeof ref !== 'string' || !/^[\w./~^@{}-]+$/.test(ref) || ref.startsWith('-')) return null;
+  try {
+    const text = execFileSync('git', ['show', `${ref}:${LOCK_FILE}`], { cwd: projectDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+/** Skąd liczymy zmianę, słowami dla użytkownika: „od ostatniego commita” albo „od commita abc1234”. */
+export function sinceLabel(ref) {
+  if (ref === 'HEAD') return 'od ostatniego commita';
+  return `od commita ${/^[0-9a-f]{40}$/.test(ref) ? ref.slice(0, 7) : ref || '(nie podano)'}`;
+}
+
+/**
+ * Jedno zdanie o tym, co zmieniło się w systemie pracy względem odcisków zatwierdzonych w commicie odniesienia.
+ * To informacja, nie werdykt: zmiana za zgodą użytkownika jest w porządku — ma tylko nie przejść niezauważona.
+ * Pisze je skrypt, nie asystent: na końcu tabeli `check-all` (przed zgodą na commit) i po każdym pushu na GitHubie.
+ * @param {string} label wynik sinceLabel()
+ * @param {{ pliki?: Record<string, string>, plan?: Record<string, string> } | null} stored odciski z commita odniesienia
+ * @param {{ pliki: Record<string, string>, plan: Record<string, string> }} current obecny stan
+ * @returns {string}
+ */
+export function changesSince(label, stored, current) {
+  if (!stored || typeof stored !== 'object') return `System pracy ${label}: nie mogę porównać — brak commita odniesienia albo pliku odcisków w nim.`;
+  const differences = lockDifferences(stored, current);
+  if (differences.length === 0) return `System pracy ${label}: bez zmian.`;
+  return `System pracy ${label}: ZMIENIONY — ${differences.join('; ')}. Każda z tych zmian wymaga zgody użytkownika (zasada 13).`;
+}
+
 function main(argv) {
   const current = computeLock();
+  if (argv.includes('--od')) {
+    const value = argv[argv.indexOf('--od') + 1];
+    const ref = value === undefined || value.startsWith('--') ? 'HEAD' : value;
+    console.log(changesSince(sinceLabel(ref), lockAt(ref), current));
+    return 0;
+  }
   if (argv.includes('--pokaz')) {
     process.stdout.write(lockFileText(current));
     return 0;

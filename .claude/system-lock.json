@@ -2,18 +2,19 @@
   "opis": "Zatwierdzone odciski systemu pracy (§8.3 planu). Zmiana wymaga zgody użytkownika; obecny stan pokazuje: node tools/system-lock.mjs --pokaz",
   "pliki": {
     ".claude/agents/audytor-etapu.md": "b86bebc0a347367b",
-    ".claude/hooks/session-briefing.mjs": "d59b523f65080a35",
-    ".claude/settings.json": "03e690f9385df587",
+    ".claude/hooks/session-briefing.mjs": "56e429062ea27162",
+    ".claude/settings.json": "299b4f983dcf37c0",
+    ".github/workflows/tests.yml": "b078045f3f8018cb",
     "CLAUDE.md": "1d3df3f227708161",
     "tests/unit/plan.test.js": "1d4525e9ec343781",
     "tests/unit/session-briefing.test.js": "8639d18e6603c375",
-    "tests/unit/structure.test.js": "50dd6d767b90ecae",
-    "tests/unit/system-lock.test.js": "7e8d7714478b22ec",
-    "tools/system-lock.mjs": "65ba8c15328cd7c6"
+    "tests/unit/structure.test.js": "f959ce3c130d27ca",
+    "tests/unit/system-lock.test.js": "76db22647b28587b",
+    "tools/system-lock.mjs": "199fd8cb49d7b27a"
   },
   "plan": {
-    "sekcja 0 bez stanu bieżącego": "13562e603aa15b32",
-    "§6.4 Audyt etapu": "6f2ad002344e540c",
-    "§8 Mechanizm sesji": "893e0b5a3a4839e9"
+    "sekcja 0 bez stanu bieżącego": "3e81cf9b8704ccf1",
+    "§6.4 Audyt etapu": "5fa8f646195e96c6",
+    "§8 Mechanizm sesji": "2df84182adcbf820"
   }
 }
