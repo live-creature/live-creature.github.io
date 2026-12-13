@@ -38,6 +38,8 @@ import { createSpringChain } from './physics/springs.js';
  *   locate: (s: number, d: number, target: { x: number, y: number }) => void,
  *   poke: (x: number, y: number, slop: number, mode?: string) => boolean,
  *   setBounds: (minX: number, minY: number, maxX: number, maxY: number) => boolean,
+ *   frameFor: (girth: number, out?: { minX: number, minY: number, maxX: number, maxY: number }) =>
+ *     { minX: number, minY: number, maxX: number, maxY: number },
  *   time: () => number,
  *   strokes: Array<{ id: number, lineWidth: number, points: Float64Array }>,
  *   nodes: Float64Array,
@@ -57,6 +59,9 @@ import { createSpringChain } from './physics/springs.js';
  *   dodaje ślizg całego stworka w stronę odepchnięcia (physics/anchor.js, D-20), każdy inny
  *   to sam odskok i powrót w miejsce, w którym stworek stoi;
  *   setBounds — widoczna scena w jednostkach rysunku, w której sunie stworek (anchor.js);
+ *   frameFor — ramka tuszu ciała o danym mnożniku grubości w miejscu z rysunku (ta, od której kotwica
+ *   liczy zakres ślizgu); silnik bierze ją dla najgrubszego ciała, żeby kamera (camera.js, E8-05)
+ *   trzymała stworka w scenie w każdym trybie;
  *   time — czas symulacji w sekundach (staje razem z animacją);
  *   chain — kręgosłup: positions/velocities wolno zaburzać (zachowania przez widok łańcucha
  *   z menedżera, testy); restPose pisze tylko kotwica;
@@ -170,6 +175,21 @@ export function createRig(description, config = CREATURE_CONFIG) {
     }
   }
   let fittedGirth = 1; // mnożnik trybu, dla którego liczone są bieżące limity
+  const fittedFrame = { minX: 0, minY: 0, maxX: 0, maxY: 0 }; // bez alokacji w kroku fizyki (§4.4)
+
+  /**
+   * Ramka tuszu ciała o mnożniku grubości `girth` (1 — ciało z rysunku) w miejscu z rysunku: tusz
+   * odsunięty w poprzek osi rośnie o (girth − 1) swojego zasięgu, w każdą stronę osobno. Pisana do out.
+   */
+  function frameFor(girth, out = { minX: 0, minY: 0, maxX: 0, maxY: 0 }) {
+    const extra = girth - 1;
+    const { bounds } = description;
+    out.minX = bounds.minX - extra * reachLowX;
+    out.minY = bounds.minY - extra * reachLowY;
+    out.maxX = bounds.maxX + extra * reachHighX;
+    out.maxY = bounds.maxY + extra * reachHighY;
+    return out;
+  }
 
   /** Limit zgięcia i ramka tuszu kotwicy dla największego mnożnika grubości trybu, gdy się zmienił. */
   function fitGirth() {
@@ -181,14 +201,8 @@ export function createRig(description, config = CREATURE_CONFIG) {
     if (widest === fittedGirth) return;
     fittedGirth = widest;
     constraints.setMaxBend(Math.min(maxBendAngle, bendForGirth / widest));
-    const extra = widest - 1;
-    const { bounds } = description;
-    anchor.setFrame(
-      bounds.minX - extra * reachLowX,
-      bounds.minY - extra * reachLowY,
-      bounds.maxX + extra * reachHighX,
-      bounds.maxY + extra * reachHighY,
-    );
+    frameFor(widest, fittedFrame);
+    anchor.setFrame(fittedFrame.minX, fittedFrame.minY, fittedFrame.maxX, fittedFrame.maxY);
   }
 
   /**
@@ -319,6 +333,7 @@ export function createRig(description, config = CREATURE_CONFIG) {
     locate,
     poke,
     setBounds: anchor.setBounds,
+    frameFor,
     time: () => time,
     strokes: skin.strokes,
     nodes: skin.nodes,

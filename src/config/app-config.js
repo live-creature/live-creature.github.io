@@ -136,10 +136,64 @@ export const APP_CONFIG = Object.freeze({
     poseIntervalMs: 66,
   }),
   dialog: Object.freeze({
-    // Stuknięcie w tło zamyka okno potwierdzenia dopiero po tym czasie od otwarcia. Drugie stuknięcie
-    // podwójnego naciśnięcia „Wyczyść” trafia już w tło (przycisk leży poza oknem) i inaczej zamknęłoby
-    // pytanie, zanim gość je zobaczy. Dłużej niż odstęp stuknięć w podwójnym stuknięciu (Android: 300 ms).
+    // Stuknięcie w tło zamyka okno potwierdzenia i panel wysuwany (ui/drawer.js, E8-03) dopiero po tym czasie
+    // od otwarcia. Drugie stuknięcie podwójnego naciśnięcia „Wyczyść” albo uchwytu panelu trafia już w tło
+    // i inaczej zamknęłoby okno, zanim użytkownik je zobaczy. Dłużej niż odstęp stuknięć w podwójnym
+    // stuknięciu (Android: 300 ms).
     backdropCloseDelayMs: 500,
+  }),
+  audio: Object.freeze({
+    // Głośność na start, 0…1 (E8-03 dało tylko wyciszenie, bez suwaka). Z krzywą niżej to ok. −4 dB: zostaje zapas
+    // w górę, a pierwszy dźwięk po wejściu nie zaskakuje.
+    defaultVolume: 0.8,
+    // Głośność 0…1 przechodzi we wzmocnienie przez potęgę. Słuch odbiera głośność mniej więcej logarytmicznie, więc przy
+    // liniowym wzmocnieniu prawie cała skala brzmi tak samo głośno, a cisza zaczyna się dopiero przy samym dole.
+    // Kwadrat to prosty i powszechny kompromis.
+    volumeExponent: 2,
+    // Stała czasowa zmiany wzmocnienia przy zmianie głośności i wyciszeniu: skok w trakcie dźwięku słychać jako trzask.
+    // 15 ms go wygładza, a zmiana jest prawie pełna (95%) po ok. 45 ms — wciąż od razu po kliknięciu.
+    rampTimeConstantS: 0.015,
+    // Najwięcej głosów naraz; nowy ponad limit wycisza najstarszy. Głos ma szczyt najwyżej 1 / maxVoices pełnej skali,
+    // więc nawet wszystkie naraz nie przesterują wyjścia — bez ogranicznika, który zmieniałby brzmienie.
+    maxVoices: 4,
+    // Wyciszenie głosu, który ustępuje (ten sam dźwięk wyzwolony ponownie, limit głosów): urwany w pół dźwięk trzaska,
+    // a 30 ms to wciąż „od razu”.
+    stopFadeS: 0.03,
+    // Ponowne wyzwolenie tego samego dźwięku (ten sam klucz) częściej niż co tyle przepada. Dźwięki zaczęte w jednej
+    // chwili dodają się do siebie (ten sam przebieg w tej samej fazie), więc seria kliknięć dałaby jedno głośne
+    // pyknięcie. 0,1 s to dłużej niż atak dźwięku i wyciszenie poprzedniego (stopFadeS), a krócej niż świadome
+    // ponowne kliknięcie.
+    retriggerS: 0.1,
+    // Dźwięk ożywienia (E8-02): miękkie „bwiip” w górę — budzenie się — i trzy dzwoneczki akordu C-dur jeden po drugim,
+    // razem ok. 0,6 s. Czasy w sekundach od początku dźwięku. `level` to część szczytu głosu (1 / maxVoices):
+    // najgłośniej jest przy pierwszym dzwoneczku nad trzymanym ciałem — 0,6 + 0,35 = 0,95 granicy; test sumuje
+    // obwiednie i pilnuje, żeby jej nie przekroczyły.
+    animate: Object.freeze({
+      // Ciało: fala trójkątna (miękka — słabe wyższe harmoniczne) wjeżdża glissandem z G3 nieco ponad G5 i osiada
+      // na G5 — jak galareta, która się prostuje i chwilę sprężynuje. G5 należy do akordu dzwoneczków.
+      body: Object.freeze({
+        wave: 'triangle',
+        fromHz: 196, // G3
+        peakHz: 880, // A5
+        sweepS: 0.2,
+        settleHz: 784, // G5
+        settleS: 0.32,
+        attackS: 0.015,
+        holdS: 0.15,
+        endS: 0.42,
+        level: 0.6,
+      }),
+      // Dzwoneczki: sinusy akordu C-dur (brzmi radośnie), od najniższego, z krótkim atakiem i wybrzmieniem.
+      chimes: Object.freeze({
+        wave: 'sine',
+        notesHz: Object.freeze([1318.5, 1568, 2093]), // E6, G6, C7
+        startS: 0.13,
+        stepS: 0.07,
+        attackS: 0.006,
+        decayS: 0.3,
+        level: 0.35,
+      }),
+    }),
   }),
   log: Object.freeze({
     // Ten sam komunikat wypisywany najwyżej raz na to okno; kolejny wpis podaje liczbę pominiętych.

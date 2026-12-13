@@ -13,7 +13,9 @@
 // kopnięć i seria stuknięć w ścianę z progami ciała z rysunku, a impreza — minuta tańca (w miejscu,
 // limity z zapasem, gładkość, przysiad, wychylenie i wzrok na uderzeniach), szturchnięcie w tańcu
 // i wyjście z tańca; od E6-06 lustro u gościa — poza hosta przez JSON i sieć z rozrzutem, zatorami
-// i luką do bufora i ciała lustra (wierność tuszu, płynność, opóźnienie) i jego koszt przy limicie K-1.
+// i luką do bufora i ciała lustra (wierność tuszu, płynność, opóźnienie) i jego koszt przy limicie K-1;
+// od E8-05 wielkość stworka — największe powiększenie kamery (camera.js) na scenie hosta w poziomie
+// i telefonu w pionie: ściany, odkrywca, impreza i podążanie w ciasnej scenie, tusz w scenie.
 // Pełny potok parser → rig w Node, bez przeglądarki i bez zależności (D-16).
 //
 // Po co osobne narzędzie obok testów jednostkowych: testy modułów sprawdzają pojedyncze reguły na
@@ -39,6 +41,7 @@ import { CREATURE_CONFIG } from '../src/creature/creature-config.js';
 import { capturePose, isPose } from '../src/creature/pose.js';
 import { createPoseBuffer } from '../src/creature/render/pose-buffer.js';
 import { createMirrorBody } from '../src/creature/mirror.js';
+import { cameraHold, maxCameraScale, placeCamera, visibleScene } from '../src/creature/camera.js';
 
 const LIMITS = Object.freeze({
   // Falowanie spoczynkowe ma być widoczne, ale łagodne: największe wychylenie węzła jako ułamek osi.
@@ -603,13 +606,35 @@ function sceneOf(drawing, axisLength) {
   };
 }
 
+// Sceny dla powiększenia (E8-05): proporcje pola stworka u hosta — laptop i telewizor, telefon w pionie
+// i w poziomie (pomiary E8-03: 336×241 i 364×139 px). Granica wielkości zależy od proporcji sceny,
+// nie od jej pikseli.
+const CAMERA_SCREENS = Object.freeze([
+  ['laptop', { width: 1600, height: 900 }],
+  ['telefon', { width: 336, height: 241 }],
+  ['tel. poziomo', { width: 364, height: 139 }],
+]);
+
 /**
- * Stworek z menedżerem zachowań (rejestr i tryby testowe) i oczami; scena — sceneOf. Błędy trybów
+ * Widoczna scena przy największej wielkości stworka (E8-05) — tymi samymi funkcjami kamery co silnik
+ * (creature.js): ramka tuszu najgrubszego ciała z zapasem (cameraHold). W jednostkach rysunku,
+ * z wielkością (maxScale).
+ */
+function zoomedScene(description, drawing, size) {
+  const { frame, margin } = cameraHold(createRig(description), description.axis.length, CREATURE_CONFIG);
+  const sheet = { width: drawing.width, height: drawing.height };
+  const maxScale = maxCameraScale(sheet, frame, margin, size, CREATURE_CONFIG.camera.maxScale);
+  const view = { x: 0, y: 0, width: 0, height: 0 };
+  placeCamera(view, { sheet, frame, margin, size, scale: maxScale, maxScale });
+  return { maxScale, ...visibleScene(view, size) };
+}
+
+/**
+ * Stworek z menedżerem zachowań (rejestr i tryby testowe) i oczami; scena — sceneOf albo podana. Błędy trybów
  * nie idą do konsoli, tylko do `errors`: menedżer łapie je i wraca do spoczynku, więc bez tej listy
  * zepsuty tryb przeszedłby sprawdzenia jako spokojny stworek.
  */
-function behaving(description, drawing, config, seed) {
-  const scene = sceneOf(drawing, description.axis.length);
+function behaving(description, drawing, config, seed, scene = sceneOf(drawing, description.axis.length)) {
   const rig = createRig(description, config);
   rig.setBounds(scene.minX, scene.minY, scene.maxX, scene.maxY);
   const eyes = createEyes(description, rig, config, { random: seeded(seed), gazeRandom: seeded(seed + 1) });
@@ -742,14 +767,15 @@ function violentKicks(description, girth) {
 
 /**
  * Brzeg sceny: seria przesuwających stuknięć prosto w ścianę — co 24 klatki przez 10 s w punkt tuszu
- * najdalej od ściany, potem 5 s spokoju — przy każdej z czterech ścian; scena jak u hosta (sceneOf).
- * `girth` jak w violentKicks. Wynik: najdalsze wyjście tuszu za scenę (ułamek osi), rozciąg segmentów
+ * najdalej od ściany, potem 5 s spokoju — przy każdej z czterech ścian; scena jak u hosta (sceneOf)
+ * albo podana (powiększenie kamery, E8-05), stuknięcia przesuwające albo w trybie `mode`.
+ * `girth` jak w violentKicks. Wynik: najdalsze wyjście tuszu za scenę (ułamek osi) i ściana, przy której padło, rozciąg segmentów
  * i zgięcie (radiany).
  */
-function wallSeries(description, drawing, girth) {
+function wallSeries(description, drawing, girth, scene = sceneOf(drawing, description.axis.length), mode = 'push') {
   const axisLength = description.axis.length;
-  const scene = sceneOf(drawing, axisLength);
   let overshoot = 0;
+  let worstWall = '';
   let squeeze = 0;
   let bend = 0;
   let finite = true;
@@ -779,7 +805,7 @@ function wallSeries(description, drawing, girth) {
             }
           }
         }
-        rig.poke(tapX, tapY, LIMITS.pokeSlopAxes * axisLength, 'push');
+        rig.poke(tapX, tapY, LIMITS.pokeSlopAxes * axisLength, mode);
       }
       rig.update(FRAME_MS);
       const state = chainState(rig, axisLength);
@@ -798,13 +824,16 @@ function wallSeries(description, drawing, girth) {
                   : wallY > 0
                     ? points[i + 1] - scene.maxY
                     : scene.minY - points[i + 1];
-            overshoot = Math.max(overshoot, out / axisLength);
+            if (out / axisLength > overshoot) {
+              overshoot = out / axisLength;
+              worstWall = wallX > 0 ? 'prawa' : wallX < 0 ? 'lewa' : wallY > 0 ? 'dolna' : 'górna';
+            }
           }
         }
       }
     }
   }
-  return { overshoot, squeeze, bend, finite };
+  return { overshoot, worstWall, squeeze, bend, finite };
 }
 
 /**
@@ -2205,6 +2234,62 @@ for (const [name, drawing] of Object.entries(drawings)) {
         jolt <= LIMITS.partyJoltShare * startle &&
         settledWorst < LIMITS.settleSeconds,
       `8 faz uderzenia: zgięcie do ${degrees(bend)}° (${percent(bend / plainLimit, 0)} limitu rysunku), tusz ×${worstInk.toFixed(2)}, szarpnięcie głowy ${jolt.toFixed(1)} osi/s² (odruch od ${startle}), spokój po ${seconds(settledWorst)} s${errors.length ? `; BŁĘDY TRYBÓW: ${errors.length}, pierwszy — ${errors[0]}` : ''}`,
+    );
+  }
+
+  // --- Wielkość (E8-05): największe powiększenie — kamera trzyma w scenie ramkę najgrubszego ciała z zapasem,
+  // a kotwica ma mało miejsca albo żadnego. Ściany (stuknięcia przesuwające — ciało z rysunku i najgrubsze,
+  // sprężyste — najgrubsze), pół minuty odkrywcy i imprezy, kursor podążania daleko za rogiem sceny: tusz
+  // w scenie z progami dużej sceny, limity geometrii, bez błędów trybów. Rysunek, który w tej scenie nie
+  // urośnie (×1,00), ma scenę jak przed E8-05 — tę sprawdzają grupy wyżej, więc tu tylko wynik granicy. ---
+  for (const [screen, size] of CAMERA_SCREENS) {
+    const scene = zoomedScene(description, drawing, size);
+    if (scene.maxScale <= 1) {
+      check('wielkość: największe powiększenie', `${name} ${screen}`, true, '×1,00 — rysunek nie urośnie w tej scenie, bez powiększenia');
+      continue;
+    }
+    const wall = wallSeries(description, drawing, 1, scene);
+    const heavy = wallSeries(description, drawing, HEAVY_GIRTH, scene);
+    const spring = wallSeries(description, drawing, HEAVY_GIRTH, scene, 'spring');
+    const heavyBend = bendLimit(description, HEAVY_GIRTH);
+    // Zakres kotwicy ciała z rysunku w tej scenie (osie): przy największej wielkości w jednej osi zwykle zero.
+    const placed = createRig(description);
+    placed.setBounds(scene.minX, scene.minY, scene.maxX, scene.maxY);
+    const room = `${((placed.anchor.limits.highX - placed.anchor.limits.lowX) / axisLength).toFixed(2)}×${((placed.anchor.limits.highY - placed.anchor.limits.lowY) / axisLength).toFixed(2)}`;
+    let finite = wall.finite && heavy.finite && spring.finite;
+    const errors = [];
+    const modes = [];
+    for (const [mode, frames, seed] of [
+      ['explorer', 1800, 91],
+      ['party', 1800, 93],
+      ['follower', 900, 95],
+    ]) {
+      const creature = behaving(description, drawing, CREATURE_CONFIG, seed, scene);
+      const { rig, manager } = creature;
+      for (let frame = 0; frame < 60; frame += 1) creature.frame();
+      manager.select(mode);
+      if (mode === 'follower') manager.input('point', { x: scene.maxX + 2 * axisLength, y: scene.maxY + 2 * axisLength });
+      let overshoot = 0;
+      for (let frame = 0; frame < frames; frame += 1) {
+        creature.frame();
+        if (!chainState(rig, axisLength).finite) finite = false;
+        if (frame % 2 === 0) overshoot = Math.max(overshoot, inkOutside(rig, scene, axisLength));
+      }
+      errors.push(...creature.errors);
+      modes.push({ mode, overshoot });
+    }
+    const calm = Math.max(...modes.map(({ overshoot }) => overshoot));
+    check(
+      'wielkość: największe powiększenie',
+      `${name} ${screen}`,
+      finite &&
+        errors.length === 0 &&
+        Math.max(wall.overshoot, heavy.overshoot, spring.overshoot) <= LIMITS.wallOvershootAxes &&
+        Math.max(wall.squeeze, heavy.squeeze, spring.squeeze) <= CREATURE_CONFIG.physics.stretchTolerance + 1e-9 &&
+        wall.bend <= maxBend + 1e-6 &&
+        Math.max(heavy.bend, spring.bend) <= heavyBend + 1e-6 &&
+        calm <= LIMITS.explorerOvershootAxes,
+      `×${scene.maxScale.toFixed(2)}, zakres kotwicy ${room} osi; ściany: tusz za sceną ${percent(wall.overshoot, 1)} osi ${wall.worstWall} (najgrubsze ${percent(heavy.overshoot, 1)} ${heavy.worstWall}, sprężyste ${percent(spring.overshoot, 1)} ${spring.worstWall}); tryby: ${modes.map(({ mode, overshoot }) => `${mode} ${percent(overshoot, 1)}`).join(', ')}${errors.length ? `; BŁĘDY TRYBÓW: ${errors.length}, pierwszy — ${errors[0]}` : ''}`,
     );
   }
 }

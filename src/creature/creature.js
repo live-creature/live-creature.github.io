@@ -24,10 +24,15 @@
 // Wersja 6 (E6-07, D-21): stery gościa. Lustro przelicza stuknięcie na punkt rysunku z zasięgiem trafienia
 // w skali ekranu gościa i chwilą pozy, którą gość widział (pokeTarget); poke przyjmuje oba, a punkt
 // przesuwa o drogę ciała od tamtej chwili (body-trail.js) — lustro pokazuje stworka z opóźnieniem.
+// Wersja 7 (E8-05): wielkość stworka — setScale, scale() i zdarzenie 'scale'. Zmienia ją kamera sceny
+// (camera.js): prostokąt rysunku wpisywany w scenę zamiast kartki, a z niego granice ślizgu, kadr dla
+// lustra i przeliczanie punktów. Fizyka i pozy zostają w jednostkach rysunku, a lustro gościa wpisuje
+// kadr hosta, więc pokazuje tę samą wielkość bez zmian w protokole. Przy 100% wszystko jak w wersji 6.
 
-import { createCanvas, sceneToSheet, sheetScale, sheetToScene } from '../drawing/canvas.js';
+import { createCanvas, sheetScale } from '../drawing/canvas.js';
 import { logger } from '../utils/logger.js';
 import { createBodyTrail } from './body-trail.js';
+import { cameraHold, maxCameraScale, placeCamera, visibleScene } from './camera.js';
 import { CREATURE_CONFIG } from './creature-config.js';
 import { parseDrawing, skeletonOf } from './creature-parser.js';
 import { capturePose } from './pose.js';
@@ -36,6 +41,7 @@ import { createBehaviorManager } from './animation/behavior-manager.js';
 import { BEHAVIORS } from './animation/behaviors/registry.js';
 import { createEyes } from './animation/blinking.js';
 import { createCreatureRenderer } from './render/creature-renderer.js';
+import { frameToScene, sceneToFrame } from './mirror.js';
 
 // Tryby szturchnięcia (D-20): sprężysty — odskok i powrót w miejsce, w którym stworek stoi;
 // przesuwający — dodatkowo ślizg całego stworka po scenie.
@@ -64,7 +70,10 @@ export { createMirror as createCreatureMirror } from './mirror.js';
  *   container — element sceny (rozmiar z CSS strony); config — parametry, wstrzykiwane w testach
  * @returns {{ start: () => void, stop: () => void, setBehavior: (name: string) => void,
  *   behavior: () => string,
- *   subscribe: (listener: (event: { type: 'behavior', name: string }) => void) => () => void,
+ *   setScale: (value: number) => boolean,
+ *   scale: () => { value: number, min: number, max: number },
+ *   subscribe: (listener: (event: { type: 'behavior', name: string }
+ *     | { type: 'scale', value: number, min: number, max: number }) => void) => () => void,
  *   isRunning: () => boolean, destroy: () => void,
  *   clientToDrawing: (clientX: number, clientY: number) => ({ x: number, y: number } | null),
  *   drawingToClient: (x: number, y: number) => ({ x: number, y: number } | null),
@@ -126,6 +135,9 @@ export function createCreature(snapshot, { container, config = CREATURE_CONFIG }
   // Scena rysuje bieżącą pozę stworka; createCanvas woła draw też po zmianie rozmiaru i odzyskaniu
   // kontekstu, więc zatrzymany stworek nie znika z ekranu (ostatnia klatka zostaje — K-3).
   const sheet = { width: snapshot.width, height: snapshot.height };
+  // Kamera (E8-05, camera.js): prostokąt rysunku wpisywany w scenę zamiast kartki — przy 100% to kartka,
+  // więc obraz, przeliczanie punktów i granice są wtedy dokładnie takie jak przed E8-05.
+  const view = { x: 0, y: 0, width: sheet.width, height: sheet.height };
   const renderer = createCreatureRenderer({
     width: sheet.width,
     height: sheet.height,
@@ -133,21 +145,22 @@ export function createCreature(snapshot, { container, config = CREATURE_CONFIG }
     style: strokeStyle,
     eyes: eyes.eyes,
     config,
+    frame: view,
   });
   // Rozmiar sceny z ostatniego rysowania (piksele CSS; createCanvas podaje ten sam obiekt aż do zmiany
-  // rozmiaru, więc zapamiętanie niczego nie alokuje): w niego wpisana jest kartka, więc według niego
+  // rozmiaru, więc zapamiętanie niczego nie alokuje): w niego kamera wpisuje rysunek, więc według niego
   // przeliczamy punkty ekranu. Przed pierwszym rysowaniem — brak. Sceny bez rozmiaru createCanvas
   // nie rysuje, więc po ukryciu zostaje ostatni niezerowy rozmiar; ukrytą scenę rozpoznaje sceneRect.
   let sceneSize = null;
   // Granice ślizgu stworka (D-20): do pierwszego rysowania kartka, potem cała widoczna scena —
-  // pas obok wpisanej kartki też jest sceną.
+  // pas obok wpisanego rysunku też jest sceną.
   rig.setBounds(0, 0, sheet.width, sheet.height);
   const scene = createCanvas(container, {
     label: 'Ożywiony stworek',
     draw: (ctx, size) => {
       if (size !== sceneSize) {
         sceneSize = size;
-        updateBounds();
+        resizeCamera();
       }
       renderer.draw(ctx, size);
     },
@@ -159,15 +172,83 @@ export function createCreature(snapshot, { container, config = CREATURE_CONFIG }
   // Środek ciała w ostatnich klatkach — dla szturchnięć z lustra gościa (seenAt w poke).
   const trail = createBodyTrail(config.poke.trailFrames);
 
-  /** Widoczna scena w jednostkach rysunku → granice ślizgu i kadr; po zmianie rozmiaru stworek wraca w kadr. */
-  function updateBounds() {
-    const topLeft = sceneToSheet(sheet, sceneSize, 0, 0);
-    const bottomRight = sceneToSheet(sheet, sceneSize, sceneSize.width, sceneSize.height);
-    rig.setBounds(topLeft.x, topLeft.y, bottomRight.x, bottomRight.y);
-    frame.x = topLeft.x;
-    frame.y = topLeft.y;
-    frame.width = bottomRight.x - topLeft.x;
-    frame.height = bottomRight.y - topLeft.y;
+  // Wielkość stworka (K-3 wersja 7): wybrana (setScale), docelowa — wybrana przycięta do zakresu dla tej
+  // sceny — i pokazana, która w pętli animacji dochodzi do docelowej. Kamera trzyma w scenie ramkę tuszu
+  // najgrubszego ciała z zapasem (cameraHold).
+  const camera = config.camera;
+  const { frame: cameraFrame, margin: cameraMargin } = cameraHold(rig, description.axis.length, config);
+  // Ustawienie kamery i widoczna scena — po jednym obiekcie: przejście wielkości przelicza kamerę w każdej klatce (§4.4).
+  const cameraSetup = { sheet, frame: cameraFrame, margin: cameraMargin, size: null, scale: 1, maxScale: 1 };
+  const visible = { minX: 0, minY: 0, maxX: 0, maxY: 0 };
+  let requestedScale = 1;
+  // Do pierwszego rysowania granica jest nieznana (scena bez rozmiaru) — wtedy górna z ustawień, a pierwsze
+  // rysowanie przycina wielkość do granicy sceny i ogłasza zmianę.
+  let scaleMax = camera.maxScale;
+  let targetScale = 1;
+  let shownScale = 1;
+  let announcedScale = targetScale;
+  let announcedMax = scaleMax;
+  let announcingScale = false;
+
+  /** Docelowa wielkość: wybrana, przycięta do zakresu dla bieżącej sceny. */
+  function retarget() {
+    targetScale = Math.min(scaleMax, Math.max(camera.minScale, requestedScale));
+  }
+
+  /** Kamera dla pokazanej wielkości, a z niej widoczna scena → granice ślizgu i kadr; stworek wraca w kadr. */
+  function updateCamera() {
+    cameraSetup.size = sceneSize;
+    cameraSetup.scale = shownScale;
+    cameraSetup.maxScale = scaleMax;
+    placeCamera(view, cameraSetup);
+    visibleScene(view, sceneSize, visible);
+    rig.setBounds(visible.minX, visible.minY, visible.maxX, visible.maxY);
+    frame.x = visible.minX;
+    frame.y = visible.minY;
+    frame.width = visible.maxX - visible.minX;
+    frame.height = visible.maxY - visible.minY;
+  }
+
+  /** Nowy rozmiar sceny: nowa granica wielkości i od razu docelowa wielkość — zmienia się cały obraz, bez przejścia. */
+  function resizeCamera() {
+    scaleMax = maxCameraScale(sheet, cameraFrame, cameraMargin, sceneSize, camera.maxScale);
+    retarget();
+    shownScale = targetScale;
+    updateCamera();
+    announceScale();
+  }
+
+  /** Pokazana wielkość dochodzi do docelowej ze stałą czasową camera.easeS, a kamera idzie za nią. */
+  function easeScale(elapsedMs) {
+    shownScale += (targetScale - shownScale) * (1 - Math.exp(-elapsedMs / 1000 / camera.easeS));
+    if (Math.abs(targetScale - shownScale) < camera.snap) shownScale = targetScale;
+    if (sceneSize !== null) updateCamera();
+  }
+
+  /**
+   * Ogłasza wielkość (zdarzenie 'scale'), gdy docelowa albo granica się zmieniły — jak zmianę trybu:
+   * słuchacz, który sam zmienia wielkość, nie zagnieżdża ogłoszeń, tylko dostaje kolejne zdarzenie po
+   * bieżącym, a jego błąd nie zatrzymuje pozostałych ani animacji (§4.1).
+   */
+  function announceScale() {
+    if (announcingScale) return;
+    announcingScale = true;
+    try {
+      while (!destroyed && (targetScale !== announcedScale || scaleMax !== announcedMax)) {
+        announcedScale = targetScale;
+        announcedMax = scaleMax;
+        const event = Object.freeze({ type: 'scale', value: announcedScale, min: camera.minScale, max: announcedMax });
+        for (const listener of listeners) {
+          try {
+            listener(event);
+          } catch (error) {
+            logger.error('creature', error);
+          }
+        }
+      }
+    } finally {
+      announcingScale = false;
+    }
   }
 
   /** Prostokąt płótna sceny na ekranie — null, gdy scena nie ma rozmiaru albo stworka zniszczono. */
@@ -188,7 +269,10 @@ export function createCreature(snapshot, { container, config = CREATURE_CONFIG }
   const onFrame = (time) => {
     frameRequest = requestAnimationFrame(onFrame);
     // Pierwsza klatka po starcie i po wznowieniu nie ma poprzedniej — bez skoku czasu.
-    const repaired = rig.update(lastFrameTime === 0 ? 0 : time - lastFrameTime, behaviors.step);
+    const elapsed = lastFrameTime === 0 ? 0 : time - lastFrameTime;
+    // Kamera przed fizyką: nowe granice ślizgu obowiązują już w tym kroku.
+    if (shownScale !== targetScale) easeScale(elapsed);
+    const repaired = rig.update(elapsed, behaviors.step);
     // Zdrowy stan nie potrzebuje napraw: wartość nieskończona w łańcuchu to błąd kodu, który go
     // ruszał (np. zachowania), więc ma zostawić ślad (§4.1); logger sam tłumi powtórki.
     if (repaired > 0) logger.warn('creature', `wartości nieskończone w łańcuchu — naprawione węzły: ${repaired}`);
@@ -235,11 +319,48 @@ export function createCreature(snapshot, { container, config = CREATURE_CONFIG }
      */
     behavior: () => behaviors.current(),
     /**
+     * Wielkość stworka (K-3 wersja 7, E8-05) względem rysunku: 1 — kartka wpisana w scenę, jak w wersji 6.
+     * Wartość spoza zakresu jest przycinana: od camera.minScale do największej wielkości, w której stworek
+     * z tego rysunku mieści się w scenie (scale().max). Wybrana wartość zostaje — po zmianie rozmiaru sceny
+     * wielkość przycina się do nowej granicy. Żywy stworek dochodzi do nowej wielkości płynnie, zatrzymany
+     * i jeszcze nienarysowany — od razu. Zmianę słuchacze dostają przed powrotem z metody (subscribe).
+     * Nie-liczba, wartość nieskończona albo niedodatnia — wpis do dziennika i false, wielkość bez zmian.
+     * @param {number} value
+     * @returns {boolean} czy przyjęto
+     */
+    setScale(value) {
+      if (destroyed) return false;
+      if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+        logger.warn('creature', `błędna wielkość stworka: ${String(value)}`);
+        return false;
+      }
+      requestedScale = value;
+      retarget();
+      if (!running || sceneSize === null) {
+        shownScale = targetScale;
+        if (sceneSize !== null) {
+          updateCamera();
+          scene.redraw();
+        }
+      }
+      announceScale();
+      return true;
+    },
+    /**
+     * Wielkość (K-3 wersja 7): value — docelowa (wybrana, przycięta do zakresu), min i max — zakres dla
+     * bieżącej sceny; przed pierwszym rysowaniem max to górna granica z ustawień. Po destroy() — ostatnia.
+     */
+    scale: () => Object.freeze({ value: targetScale, min: camera.minScale, max: scaleMax }),
+    /**
      * Zdarzenia stworka (K-3 wersja 4): { type: 'behavior', name } — zmiana wybranego zachowania.
      * Przychodzi po setBehavior (synchronicznie) i po powrocie do spoczynku po błędzie trybu (po klatce,
      * w której zaszedł); nieudany wybór — nieznana nazwa albo tryb, który nie wszedł — zmianą nie jest.
+     * Wersja 7 (E8-05): { type: 'scale', value, min, max } — zmiana docelowej wielkości albo jej granicy:
+     * po setScale (synchronicznie) i po zmianie rozmiaru sceny, także przy pierwszym rysowaniu. Słuchacz
+     * sprawdza `type` — kolejne wersje mogą dodać zdarzenia.
      * Błąd słuchacza trafia do dziennika. Po destroy() zdarzeń już nie ma.
-     * @param {(event: { type: 'behavior', name: string }) => void} listener
+     * @param {(event: { type: 'behavior', name: string }
+     *   | { type: 'scale', value: number, min: number, max: number }) => void} listener
      * @returns {() => void} wypisanie się
      */
     subscribe(listener) {
@@ -262,8 +383,8 @@ export function createCreature(snapshot, { container, config = CREATURE_CONFIG }
       if (rect === null) return null;
       // Płótno pokazuje obraz narysowany w rozmiarze sceny, rozciągnięty na swój prostokąt na ekranie
       // (różnią się np. o obramowanie kontenera), więc położenie przenosimy ułamkami prostokąta.
-      const point = sceneToSheet(
-        sheet,
+      const point = sceneToFrame(
+        view,
         sceneSize,
         ((clientX - rect.left) / rect.width) * sceneSize.width,
         ((clientY - rect.top) / rect.height) * sceneSize.height,
@@ -274,7 +395,7 @@ export function createCreature(snapshot, { container, config = CREATURE_CONFIG }
     drawingToClient(x, y) {
       const rect = sceneRect();
       if (rect === null) return null;
-      const inScene = sheetToScene(sheet, sceneSize, x, y);
+      const inScene = frameToScene(view, sceneSize, x, y);
       const point = {
         x: rect.left + (inScene.x / sceneSize.width) * rect.width,
         y: rect.top + (inScene.y / sceneSize.height) * rect.height,
@@ -309,9 +430,9 @@ export function createCreature(snapshot, { container, config = CREATURE_CONFIG }
       }
       if (!running) return false;
       // Zapas trafienia w pikselach ekranu przeliczony na jednostki rysunku w skali sceny z ostatniego
-      // rysowania (także sceny już ukrytej); przed pierwszym rysowaniem — bez zapasu.
-      const scale = sceneSize === null ? 0 : sheetScale(sheet, sceneSize);
-      const slop = reach ?? (scale > 0 ? config.poke.hitSlopPx / scale : 0);
+      // rysowania (także sceny już ukrytej) i bieżącej kamery; przed pierwszym rysowaniem — bez zapasu.
+      const pixelsPerUnit = sceneSize === null ? 0 : sheetScale(view, sceneSize);
+      const slop = reach ?? (pixelsPerUnit > 0 ? config.poke.hitSlopPx / pixelsPerUnit : 0);
       if (seenAt === undefined) return rig.poke(x, y, slop, mode);
       const shift = trail.shiftSince(seenAt);
       return rig.poke(x + shift.x, y + shift.y, slop, mode);

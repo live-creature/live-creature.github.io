@@ -9,6 +9,25 @@ export const CREATURE_CONFIG = Object.freeze({
     // stworek nie może zniknąć przez brak stylu, np. na stronie osadzonej bez arkuszy aplikacji.
     fallbackInk: '#1b1d22',
   }),
+  camera: Object.freeze({
+    // Wielkość stworka (E8-05, K-3 wersja 7, camera.js) — kamera sceny, nie fizyka: 1 to kartka wpisana
+    // w scenę jak przed E8-05. Zakres to decyzja użytkownika (2026-12-12): od 20% do 150% wielkości
+    // z rysunku, a powyżej 100% najwyżej tyle, ile mieści się w scenie (maxCameraScale).
+    minScale: 0.2,
+    maxScale: 1.5,
+    // Przy powiększeniu kamera trzyma w scenie ramkę tuszu najgrubszego ciała z zapasem kotwicy
+    // (anchor.edgeMarginAxes) i dodatkowo z takim miejscem na ślizg w każdą stronę (ułamek osi). Bez niego
+    // kotwica w ciasnej osi stoi w miejscu i nie odbija się od brzegu, więc stuknięcie w stronę ściany
+    // wyrzuca ciało dalej niż w dużej scenie (pomiar E8-05: grube ciało czworonoga 11% osi za sceną, gdy
+    // w dużej scenie 0%; przy zapasie 0,15 osi zamiast zapasu kotwicy — 7% w marszu i 18% przy ścianie).
+    roomAxes: 0.1,
+    // Stała czasowa dojścia do nowej wielkości (s): suwak przesuwany palcem zmienia stworka płynnie,
+    // a większość drogi przy skoku wielkości mija w 0,3 s.
+    easeS: 0.1,
+    // Różnica wielkości, poniżej której przejście kończy się dokładnie na celu: po powrocie do 100%
+    // kamera wraca co do bitu do kartki wpisanej w scenę.
+    snap: 0.001,
+  }),
   physics: Object.freeze({
     // Stały krok fizyki (§4.4): 8 ms = 125 kroków na sekundę, niezależnie od częstotliwości klatek.
     // Krótki krok trzyma sprężyny daleko od granicy stabilności całkowania (ω·dt ≪ 2).

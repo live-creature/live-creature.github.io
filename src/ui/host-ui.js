@@ -1,19 +1,24 @@
-// Widok hosta: scena-tło na całe okno, panel pokoju, panel trybów, kartka gościa, pole stworka i OŻYW.
+// Widok hosta: scena-tło na całe okno, panel pokoju (w nagłówku stan i wyciszenie), panel trybów, kartka gościa,
+// pole stworka i OŻYW.
 // Kartka gościa stoi w wolnej części ekranu obok panelu i pojawia się z pierwszym rysunkiem od gościa
 // (migawka po połączeniu) — wcześniej nie wiadomo, jakie ma proporcje (D-14). Po OŻYW kartka się chowa,
 // a stworek staje w jej polu siatki (decyzja E4-06): dostaje całą wolną przestrzeń i nic na niego nie
 // nachodzi; kolejne OŻYW podmienia stworka na aktualny rysunek, więc kartka nie musi wracać sama.
 // Panel trybów (E6-05, D-06) stoi pod panelem pokoju, poza paskiem OŻYW — na telefonie w poziomie
-// pasek akcji zostawiał stworkowi ok. 90 px wysokości.
+// pasek akcji zostawiał stworkowi ok. 90 px wysokości. Na telefonie panel trybów wysuwa się z lewej (E8-03,
+// ui/drawer.js) spod uchwytu w rogu pola stworka, więc nie zabiera stworkowi miejsca. Ostatni w panelu stoi
+// suwak wielkości stworka (E8-05).
 // Silnikiem stworka zarządza app.js (cykl życia ekranu) — widok tylko zgłasza kliknięcie OŻYW,
 // wybór zachowania, stuknięcie w pole stworka (E6-00: szturchnięcie, z wybranym trybem — D-20),
-// punkt wskazany nad nim kursorem lub palcem (E6-05: podążanie) i przełącznik sterów (E6-07, D-21),
-// pokazuje tryb i stery, które podaje app.js, oraz przełącza pola (§3.3: ui bez fizyki). O tym, czyje
-// polecenia dochodzą do stworka, decyduje app.js — widok przy sterach u gościa tylko wyłącza swoje
-// przyciski trybów.
+// punkt wskazany nad nim kursorem lub palcem (E6-05: podążanie), przełącznik sterów (E6-07, D-21) i suwak
+// wielkości (E8-05), pokazuje tryb, stery i wielkość, które podaje app.js, oraz przełącza pola (§3.3: ui bez
+// fizyki). O tym, czyje polecenia dochodzą do stworka, decyduje app.js — widok przy sterach u gościa tylko
+// wyłącza swoje przyciski trybów.
 
 import { createCanvas, drawStrokes } from '../drawing/canvas.js';
+import { createDrawer } from './drawer.js';
 import { behaviorLabel, createModeButton, POKE_MODES, pressMode } from './mode-buttons.js';
+import { createMuteButton } from './mute-button.js';
 import { createRoomPanel } from './room-ui.js';
 import { createNotice, createStatusIndicator } from './status-ui.js';
 
@@ -28,6 +33,9 @@ import { createNotice, createStatusIndicator } from './status-ui.js';
  *   onPoint?: (clientX: number, clientY: number) => void,
  *   onPointGone?: () => void,
  *   onControl?: (granted: boolean) => void,
+ *   onScale?: (value: number) => void,
+ *   canMute?: boolean,
+ *   onMute?: (muted: boolean) => void,
  * }} options
  *   drawing — rysunek gościa u hosta (K-1), który tworzy app.js, a wypełnia sesja sieci;
  *   behaviors — nazwy zachowań stworka w kolejności przycisków (z silnika, K-3);
@@ -38,7 +46,11 @@ import { createNotice, createStatusIndicator } from './status-ui.js';
  *   onPoint — punkt wskazany nad polem stworka, w pikselach CSS okna (app.js podaje go silnikowi
  *   jako wejście 'point', K-3); onPointGone — wskazanego punktu już nie ma;
  *   onControl — kliknięcie przełącznika sterów (E6-07, D-21): true — oddaj gościowi, false — odbierz
- *   (app.js zmienia stery i pokazuje je przez setControl)
+ *   (app.js zmienia stery i pokazuje je przez setControl);
+ *   onScale — przesunięcie suwaka wielkości (E8-05): wielkość względem rysunku, 1 to 100% (app.js zmienia
+ *   wtedy stworka, K-3, a suwak pokazuje wielkość z silnika przez setScale);
+ *   canMute — przeglądarka ma dźwięk, więc nagłówek panelu ma przycisk wyciszenia (E8-03); onMute — jego
+ *   kliknięcie: true — wycisz, false — przywróć dźwięk (app.js zmienia dźwięk i pokazuje go przez setMuted)
  * @returns {{
  *   setStatus: (state: string) => void,
  *   setRoom: (room: { code: string, link: string } | null) => void,
@@ -46,6 +58,8 @@ import { createNotice, createStatusIndicator } from './status-ui.js';
  *   setCreatureVisible: (visible: boolean) => void,
  *   setBehavior: (name: string) => void,
  *   setControl: (control: { available: boolean, granted: boolean }) => void,
+ *   setScale: (scale: { value: number, min: number, max: number }) => void,
+ *   setMuted: (muted: boolean) => void,
  *   creatureMount: HTMLElement,
  *   showNotice: ReturnType<typeof createNotice>['show'],
  *   hideNotice: () => void,
@@ -56,11 +70,25 @@ import { createNotice, createStatusIndicator } from './status-ui.js';
  *   creatureMount — kontener sceny stworka (K-3), setCreatureVisible przełącza kartkę ↔ stworka
  *   (z panelem trybów); setBehavior — zachowanie, w którym stworek jest (wciśnięty przycisk);
  *   setControl — stery (E6-07): available — jest połączony gość, któremu można je oddać, granted — steruje
- *   gość (przyciski zachowań i szturchnięcia wyłączone, wciśnięty zostaje bieżący tryb)
+ *   gość (przyciski zachowań i szturchnięcia wyłączone, wciśnięty zostaje bieżący tryb); setScale — wielkość
+ *   stworka z silnika i jej zakres dla tego rysunku i sceny (suwak i podpis w procentach); setMuted — dźwięk
+ *   ekranu wyciszony albo nie (wciśnięty przycisk wyciszenia)
  */
 export function createHostView(
   container,
-  { drawing, behaviors = [], onAnimate, onBehavior, onPoke, onPoint, onPointGone, onControl },
+  {
+    drawing,
+    behaviors = [],
+    onAnimate,
+    onBehavior,
+    onPoke,
+    onPoint,
+    onPointGone,
+    onControl,
+    onScale,
+    canMute = false,
+    onMute,
+  },
 ) {
   const view = document.createElement('section');
   view.className = 'host';
@@ -74,7 +102,7 @@ export function createHostView(
           <div class="host__status"></div>
         </header>
       </aside>
-      <div class="host__modes" hidden>
+      <div class="host__modes" id="host-modes" hidden>
         <div class="host__mode-group host__control" role="group" aria-labelledby="host-control-label">
           <span id="host-control-label" class="host__mode-label">Stery</span>
           <div class="host__mode-buttons">
@@ -89,6 +117,13 @@ export function createHostView(
         <div class="host__mode-group host__poke" role="group" aria-labelledby="host-poke-label">
           <span id="host-poke-label" class="host__mode-label">Szturchnięcie</span>
           <div class="host__mode-buttons host__poke-buttons"></div>
+        </div>
+        <div class="host__mode-group host__size">
+          <label class="host__mode-label" for="host-size">Wielkość</label>
+          <div class="host__size-control">
+            <input type="range" id="host-size" class="host__size-slider" step="1">
+            <span class="host__size-value" aria-hidden="true"></span>
+          </div>
         </div>
       </div>
     </div>
@@ -110,6 +145,10 @@ export function createHostView(
   panel.append(notice.element, roomPanel.element);
   const status = createStatusIndicator('host');
   view.querySelector('.host__status').append(status.element);
+  // Wyciszenie (E8-03) tuż przed stanem połączenia: host nie ma pełnego ekranu, przy którym stoi ten przycisk
+  // u gościa, a nagłówek panelu to jego odpowiednik — oba przyciski i stan w jednym pasku u góry.
+  const mute = canMute ? createMuteButton({ className: 'host__mute', onToggle: (muted) => onMute?.(muted) }) : null;
+  if (mute) view.querySelector('.host__status').before(mute.element);
   container.append(view);
 
   const title = view.querySelector('.host__title');
@@ -211,6 +250,28 @@ export function createHostView(
   const onControlClick = (event) => onControl?.(event.currentTarget.dataset.steer === 'guest');
   for (const button of controlButtons) button.addEventListener('click', onControlClick);
 
+  // Wielkość stworka (E8-05, decyzja użytkownika 2026-12-12): suwak w pełnych procentach wielkości z rysunku, od
+  // najmniejszej do największej, w której stworek z tego rysunku mieści się w scenie — zakres i wielkość podaje
+  // silnik przez app.js (setScale), więc suwak pokazuje wielkość, w którą stworek naprawdę idzie. Przesuwanie od razu
+  // zmienia stworka, także przy sterach u gościa: wielkość ustawia tylko host.
+  const sizeSlider = view.querySelector('.host__size-slider');
+  const sizeValue = view.querySelector('.host__size-value');
+  const onSizeInput = () => onScale?.(Number(sizeSlider.value) / 100);
+  sizeSlider.addEventListener('input', onSizeInput);
+
+  // Panel wysuwany (E8-03): na telefonie uchwyt „Tryby” stoi w lewym górnym rogu pola stworka — w kolejności
+  // czytania po polu, a przed OŻYW — a wybór sterów, zachowania albo szturchnięcia od razu działa i zamyka panel.
+  // Suwak wielkości panelu nie zamyka (E8-05): to nie wybór jednej opcji — wielkość dobiera się kilkoma ruchami.
+  // Na komputerze uchwytu nie ma, a panel stoi pod panelem pokoju jak dotąd.
+  const drawer = createDrawer({
+    root: view,
+    panel: modes,
+    title: 'Tryby',
+    className: 'host__drawer-handle',
+    choices: '.mode-button',
+  });
+  creatureMount.after(drawer.handle);
+
   // Stuknięcie w pole stworka (E6-00): widok podaje tylko miejsce na ekranie i tryb, a trafienie
   // i szturchnięcie liczy silnik. Wciśnięcie, nie kliknięcie: stworek reaguje od razu, także
   // na palec przytrzymany dłużej. Główny przycisk: lewy myszy, palec albo czubek pióra.
@@ -264,7 +325,7 @@ export function createHostView(
     setCreatureVisible: (visible) => {
       creatureShown = visible;
       creatureMount.hidden = !visible;
-      modes.hidden = !visible; // stery, zachowanie i szturchnięcie mają sens tylko przy stworku
+      drawer.setAvailable(visible); // stery, zachowanie i szturchnięcie mają sens tylko przy stworku
       showStage();
       animateState = ''; // wymuś odświeżenie podpowiedzi OŻYW
       showAnimateState();
@@ -277,6 +338,17 @@ export function createHostView(
       for (const button of [...behaviorButtons, ...pokeButtons]) button.disabled = granted;
       showAnimateState();
     },
+    setScale: ({ value, min, max }) => {
+      // Granica silnika w pełnych procentach (np. 125,9% → 126): wartość ponad nią silnik i tak przytnie, a suwak
+      // dojdzie wtedy do końca. Zapis bez zmiany wartości pomijamy — nie przeszkadza w przeciąganiu.
+      const percent = String(Math.round(value * 100));
+      sizeSlider.min = String(Math.round(min * 100));
+      sizeSlider.max = String(Math.round(max * 100));
+      if (sizeSlider.value !== percent) sizeSlider.value = percent;
+      sizeSlider.setAttribute('aria-valuetext', `${percent}%`);
+      sizeValue.textContent = `${percent}%`;
+    },
+    setMuted: (muted) => mute?.set(muted),
     creatureMount,
     showNotice: notice.show,
     hideNotice: notice.hide,
@@ -293,6 +365,9 @@ export function createHostView(
       for (const button of behaviorButtons) button.removeEventListener('click', onBehaviorClick);
       for (const button of pokeButtons) button.removeEventListener('click', onPokeMode);
       for (const button of controlButtons) button.removeEventListener('click', onControlClick);
+      sizeSlider.removeEventListener('input', onSizeInput);
+      drawer.destroy();
+      mute?.destroy();
       sheet.destroy();
       roomPanel.destroy();
       view.remove();

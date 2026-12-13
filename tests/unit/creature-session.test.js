@@ -182,10 +182,35 @@ function createFakeNetwork() {
 // Atrapa stworka hosta (uchwyt K-3) z zapisem poleceń: zmiana trybu ogłaszana zdarzeniem od razu w setBehavior,
 // a ten sam tryb i tryb, który nie wszedł (`refuse`), zmianą nie są; poza z czasem `time` ustawianym przez test
 // (`brokenPose` — poza, której koder K-2 nie przyjmie); punkt ekranu → jednostki rysunku: połowa pikseli,
-// a poza sceną (x < 0) — null.
+// a poza sceną (x < 0) — null. Wielkość jak w silniku (K-3 wersja 7): setScale przycina wybraną do zakresu
+// od 0,2 do granicy sceny (do pierwszego rysowania 1,5) i od razu ogłasza zmianę wartości albo granicy;
+// `resize(max)` — nowa granica sceny (pierwsze rysowanie, zmiana rozmiaru), wybrana wielkość zostaje.
 function createFakeCreature(snapshot, refuse) {
   const listeners = new Set();
+  let announcedMax = 1.5;
+  const fitScale = () => {
+    const value = Math.min(creature.scaleMax, Math.max(0.2, creature.requestedScale));
+    if (value === creature.scaleValue && creature.scaleMax === announcedMax) return;
+    creature.scaleValue = value;
+    announcedMax = creature.scaleMax;
+    for (const listener of [...listeners]) listener(Object.freeze({ type: 'scale', value, min: 0.2, max: announcedMax }));
+  };
   const creature = {
+    requestedScale: 1,
+    scaleValue: 1,
+    scaleMax: 1.5,
+    scale: () => Object.freeze({ value: creature.scaleValue, min: 0.2, max: creature.scaleMax }),
+    setScale(value) {
+      creature.calls.push(['setScale', value]);
+      if (creature.destroyed || typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return false;
+      creature.requestedScale = value;
+      fitScale();
+      return true;
+    },
+    resize(max) {
+      creature.scaleMax = max;
+      fitScale();
+    },
     snapshot,
     calls: [],
     current: 'idle',
@@ -311,12 +336,13 @@ function createFakeGuestView() {
 }
 
 // Host i gość z sesjami stworka na jednej atrapie sieci i jednym zegarze. `refuse` — tryby, które nie wejdą
-// na kolejnych stworkach; `failCreature`, `failMirror` — błąd, którym fabryka odrzuci następny rysunek.
+// na kolejnych stworkach; `failCreature`, `failMirror` — błąd, którym fabryka odrzuci następny rysunek;
+// `announced` — ile razy gość oznajmił OŻYW (dźwięk ożywienia, E8-02).
 function setup() {
-  const ctx = { refuse: [], failCreature: null, failMirror: null, creatures: [], mirrors: [] };
+  const ctx = { refuse: [], failCreature: null, failMirror: null, creatures: [], mirrors: [], announced: 0 };
   ctx.clock = createFakeClock();
   ctx.net = createFakeNetwork();
-  ctx.hostView = { behaviors: [], controls: [] };
+  ctx.hostView = { behaviors: [], controls: [], scales: [] };
   ctx.host = createHostCreatureSession({
     createCreature(snapshot) {
       if (ctx.failCreature) throw ctx.failCreature;
@@ -327,6 +353,7 @@ function setup() {
     clock: ctx.clock,
     showBehavior: (name) => ctx.hostView.behaviors.push(name),
     showControl: (control) => ctx.hostView.controls.push(control),
+    showScale: (scale) => ctx.hostView.scales.push(scale),
   });
   ctx.detachHost = ctx.host.attach(ctx.net.host);
   ctx.guestView = createFakeGuestView();
@@ -342,16 +369,21 @@ function setup() {
     showSheet: () => ctx.guestView.showSheet(),
     showBehavior: (name) => ctx.guestView.showBehavior(name),
     showControl: (granted) => ctx.guestView.showControl(granted),
+    announceCreature: () => {
+      ctx.announced += 1;
+    },
   });
   ctx.guestView.session = ctx.guest;
   ctx.detachGuest = ctx.guest.attach(ctx.net.guest);
   return ctx;
 }
 
-// Scena z życiem: gość przyjęty, stworek z OŻYW (numer 1), u gościa widoczne lustro z pierwszą pozą (czas 1000).
+// Scena z życiem: gość przyjęty, stworek z OŻYW (numer 1) po pierwszej klatce, u gościa widoczne lustro
+// z pierwszą pozą (czas 1016).
 function live(ctx) {
   ctx.net.connect();
   ctx.host.animate(DRAWING);
+  ctx.creatures.at(-1).time += 16; // pierwsza klatka — poza sprzed niej nie wychodzi
   ctx.clock.advance(poseIntervalMs);
   ctx.net.deliver();
   return ctx;
@@ -367,14 +399,15 @@ function steer(ctx) {
 const ofType = (messages, type) => messages.filter((message) => message.type === type);
 const inputs = (creature) => creature.calls.filter(([name]) => name === 'input');
 
-test('host bez gościa: OŻYW uruchamia stworka w spoczynku i pokazuje tryb, a do sieci nic nie idzie', () => {
+test('host bez gościa: OŻYW uruchamia stworka w spoczynku i 100% i pokazuje tryb i wielkość, a do sieci nic nie idzie', () => {
   const ctx = setup();
   assert.equal(ctx.host.animate(DRAWING), true);
   const [creature] = ctx.creatures;
   assert.equal(creature.snapshot, DRAWING);
   assert.equal(creature.running, true);
-  assert.deepEqual(creature.calls, [['setBehavior', 'idle']]);
+  assert.deepEqual(creature.calls, [['setBehavior', 'idle'], ['setScale', 1]]);
   assert.deepEqual(ctx.hostView.behaviors, ['idle']);
+  assert.deepEqual(ctx.hostView.scales, [{ value: 1, min: 0.2, max: 1.5 }]);
   ctx.clock.advance(10 * poseIntervalMs);
   assert.deepEqual(ctx.net.host.sent, []);
   assert.deepEqual(ctx.hostView.controls, []);
@@ -418,7 +451,7 @@ test('zmiana trybu idzie samym trybem; kolejne OŻYW: nowy numer, tryb przechodz
   assert.equal(ctx.host.animate(SECOND_DRAWING), true);
   const second = ctx.creatures[1];
   assert.equal(first.destroyed, true);
-  assert.deepEqual(second.calls, [['setBehavior', 'party']]);
+  assert.deepEqual(second.calls, [['setBehavior', 'party'], ['setScale', 1]]);
   assert.equal(second.running, true);
   assert.deepEqual(ctx.hostView.behaviors, ['idle', 'party', 'party']);
   assert.deepEqual(ctx.net.host.sent.at(-1), {
@@ -454,9 +487,65 @@ test('tryb, który nie wszedł na nowym rysunku, nie zostaje: panel i gość dos
   // Pamiętany jest tryb, w którym stworek naprawdę jest: kolejne OŻYW startuje w spoczynku.
   ctx.refuse.length = 0;
   ctx.host.animate(DRAWING);
-  assert.deepEqual(ctx.creatures[2].calls, [['setBehavior', 'idle']]);
+  assert.deepEqual(ctx.creatures[2].calls, [['setBehavior', 'idle'], ['setScale', 1]]);
   ctx.net.deliver();
   assert.equal(ctx.guestView.behavior, 'idle');
+});
+
+test('wielkość stworka (E8-05): suwak zmienia ją także przy sterach u gościa, panel dostaje wielkość i granicę z silnika, a do gościa nic osobno nie idzie', () => {
+  const ctx = live(setup());
+  const [creature] = ctx.creatures;
+  assert.deepEqual(ctx.hostView.scales, [{ value: 1, min: 0.2, max: 1.5 }]);
+  // Pierwsze rysowanie sceny: granica dla tego rysunku i ekranu.
+  creature.resize(1.25);
+  assert.deepEqual(ctx.hostView.scales.at(-1), { value: 1, min: 0.2, max: 1.25 });
+  const sent = ctx.net.host.sent.length;
+  ctx.host.setScale(1.1);
+  assert.deepEqual(creature.calls.at(-1), ['setScale', 1.1]);
+  assert.deepEqual(ctx.hostView.scales.at(-1), { value: 1.1, min: 0.2, max: 1.25 });
+
+  // Przy sterach u gościa panel trybów hosta nie steruje, ale wielkość ustawia tylko host; silnik przycina ją
+  // do granicy, a panel pokazuje przyciętą.
+  steer(ctx);
+  ctx.host.requestBehavior('party');
+  ctx.host.setScale(2);
+  assert.deepEqual(creature.calls.at(-1), ['setScale', 2]);
+  assert.equal(creature.current, 'idle');
+  assert.deepEqual(ctx.hostView.scales.at(-1), { value: 1.25, min: 0.2, max: 1.25 });
+  // Mniejsza scena: nowa granica przycina wielkość.
+  creature.resize(1.2);
+  assert.deepEqual(ctx.hostView.scales.at(-1), { value: 1.2, min: 0.2, max: 1.2 });
+  // Lustro gościa dostaje wielkość w kadrze pozy — osobnej wiadomości nie ma: poszły tylko stery i nowa poza.
+  creature.time += 16;
+  ctx.clock.advance(poseIntervalMs);
+  assert.deepEqual(
+    ctx.net.host.sent.slice(sent).map(({ type }) => type),
+    ['control', 'pose'],
+  );
+});
+
+test('wielkość przechodzi na kolejne stworki z OŻYW — wybrana, nie przycięta granicą poprzedniego; stary stworek nie zmienia panelu, a wartość odrzucona przez silnik nie zostaje', () => {
+  const ctx = live(setup());
+  const [first] = ctx.creatures;
+  first.resize(1.25);
+  ctx.host.setScale(1.4);
+  assert.equal(first.scaleValue, 1.25);
+
+  ctx.host.animate(SECOND_DRAWING);
+  const second = ctx.creatures[1];
+  assert.deepEqual(second.calls, [['setBehavior', 'idle'], ['setScale', 1.4]]);
+  // Do pierwszego rysowania sceny silnik nie zna granicy: panel dostaje wybraną z odczytu, a potem przyciętą.
+  assert.deepEqual(ctx.hostView.scales.at(-1), { value: 1.4, min: 0.2, max: 1.5 });
+  second.resize(1.3);
+  assert.deepEqual(ctx.hostView.scales.at(-1), { value: 1.3, min: 0.2, max: 1.3 });
+  const shown = ctx.hostView.scales.length;
+  first.resize(1.1);
+  assert.equal(ctx.hostView.scales.length, shown);
+
+  ctx.host.setScale(Number.NaN);
+  assert.deepEqual(second.calls.at(-1), ['setScale', Number.NaN]);
+  ctx.host.animate(DRAWING);
+  assert.deepEqual(ctx.creatures[2].calls, [['setBehavior', 'idle'], ['setScale', 1.4]]);
 });
 
 test('silnik odrzuca rysunek: zostaje dotychczasowy stworek, błąd trafia do dziennika, a gość nic nie dostaje', (t) => {
@@ -505,6 +594,18 @@ test('pozy co poseIntervalMs: tylko przy gościu i tylko nowe; zatkane łącze g
   assert.deepEqual(ctx.mirrors[0].poses.map((pose) => pose.time), [1000, 1132]);
 });
 
+test('poza sprzed pierwszej klatki nowego stworka nie wychodzi — jego kadr to jeszcze kartka (audyt E8); pierwsza idzie po klatce', () => {
+  const ctx = live(setup());
+  const poses = () => ofType(ctx.net.host.sent, 'pose');
+  ctx.host.animate(SECOND_DRAWING); // nowy stworek przy połączonym gościu
+  const before = poses().length;
+  ctx.clock.advance(3 * poseIntervalMs);
+  assert.equal(poses().length, before, 'poza sprzed pierwszej klatki');
+  ctx.creatures[1].time += 16;
+  ctx.clock.advance(poseIntervalMs);
+  assert.deepEqual(poses().slice(before).map((pose) => [pose.number, pose.time]), [[2, 1016]]);
+});
+
 test('poza, której koder K-2 nie przyjmie, nie zatrzymuje sesji: wpis w dzienniku, a następna dobra poza idzie', (t) => {
   const errors = t.mock.method(console, 'error', () => {});
   const ctx = live(setup());
@@ -518,7 +619,7 @@ test('poza, której koder K-2 nie przyjmie, nie zatrzymuje sesji: wpis w dzienni
   creature.time = 1132;
   ctx.clock.advance(poseIntervalMs);
   ctx.net.deliver();
-  assert.deepEqual(ctx.mirrors[0].poses.map((pose) => pose.time), [1000, 1132]);
+  assert.deepEqual(ctx.mirrors[0].poses.map((pose) => pose.time), [1016, 1132]);
 });
 
 test('ponowne powitanie tego samego gościa: pełny stan od nowa, stery u hosta bez wiadomości, a ta sama poza jeszcze raz', () => {
@@ -543,7 +644,7 @@ test('ponowne powitanie tego samego gościa: pełny stan od nowa, stery u hosta 
     ['input', 'point', null],
   ]);
   ctx.clock.advance(poseIntervalMs);
-  assert.deepEqual(ofType(sent, 'pose').map((pose) => pose.time), [1000, 1000]);
+  assert.deepEqual(ofType(sent, 'pose').map((pose) => pose.time), [1016, 1016]);
 });
 
 test('stery: oddać można tylko połączonemu gościowi, a każda zmiana wysyła control i kasuje punkt', () => {
@@ -622,11 +723,11 @@ test('polecenia gościa przez koder K-2 tylko przy sterach: tryb, szturchnięcie
   ctx.net.deliver();
   assert.deepEqual(ctx.net.guest.sent, [
     { type: 'behavior-request', name: 'party' },
-    { type: 'poke', x: 10, y: 20, mode: 'spring', reach: 9, seenAt: 1000 },
+    { type: 'poke', x: 10, y: 20, mode: 'spring', reach: 9, seenAt: 1016 },
   ]);
   assert.deepEqual(creature.calls, [
     ['setBehavior', 'party'],
-    ['poke', 10, 20, 'spring', { reach: 9, seenAt: 1000 }],
+    ['poke', 10, 20, 'spring', { reach: 9, seenAt: 1016 }],
   ]);
   assert.equal(ctx.guestView.behavior, 'party'); // tryb przyszedł od hosta
 
@@ -687,6 +788,65 @@ test('pełny stan: nowy numer pokazuje stworka, ten sam (powitanie po zerwaniu) 
   assert.equal(next.running, true);
 });
 
+test('dźwięk ożywienia u gościa (E8-02): każde OŻYW w trakcie połączenia, nigdy stan z powitania — także z nowym stworkiem po zerwaniu', () => {
+  const ctx = setup();
+  ctx.net.connect();
+  ctx.net.deliver(); // powitanie bez stworka u hosta: kartka
+  assert.equal(ctx.announced, 0);
+
+  ctx.host.animate(DRAWING);
+  ctx.net.deliver();
+  assert.equal(ctx.announced, 1);
+  ctx.host.animate(SECOND_DRAWING);
+  ctx.host.animate(DRAWING);
+  ctx.net.deliver();
+  assert.equal(ctx.announced, 3); // każde OŻYW osobno — szybkie powtórki scala dopiero menedżer dźwięku
+
+  ctx.net.cut();
+  ctx.net.connect();
+  ctx.net.deliver(); // ten sam stworek: powitanie tylko odbudowuje lustro
+  assert.equal(ctx.mirrors.length, 4);
+  assert.equal(ctx.announced, 3);
+
+  ctx.guestView.drawAgain();
+  ctx.net.cut();
+  ctx.host.animate(SECOND_DRAWING); // OŻYW, gdy gościa nie ma
+  ctx.net.connect();
+  ctx.net.deliver(); // nowy stworek przychodzi z powitaniem: gość go widzi, ale spóźnionego dźwięku nie ma
+  assert.deepEqual(ctx.mirrors.at(-1).drawing, SECOND_DRAWING);
+  assert.equal(ctx.guestView.shown, true);
+  assert.equal(ctx.announced, 3);
+
+  ctx.host.animate(DRAWING);
+  ctx.net.deliver();
+  assert.equal(ctx.announced, 4); // po powitaniu znowu na żywo
+});
+
+test('bez dźwięku ożywienia u gościa: zmiana trybu, stery wracające do lustra, lustro, którego nie da się zbudować, i brak stworka', (t) => {
+  const errors = t.mock.method(console, 'error', () => {});
+  const ctx = live(setup());
+  assert.equal(ctx.announced, 1);
+
+  ctx.host.requestBehavior('explorer');
+  ctx.net.deliver();
+  assert.equal(ctx.guestView.behavior, 'explorer');
+  ctx.guestView.drawAgain();
+  steer(ctx);
+  assert.equal(ctx.guestView.shown, true); // oddane stery wróciły gościa do lustra
+  assert.equal(ctx.announced, 1);
+
+  // Własny tekst błędu: dziennik pomija powtórzenia tej samej wiadomości, więc wspólny zabrałby go innemu testowi.
+  ctx.failMirror = new TypeError('Atrapa lustra: szkielet nie pasuje do migawki (test dźwięku ożywienia).');
+  ctx.host.animate(SECOND_DRAWING);
+  ctx.net.deliver();
+  assert.equal(errors.mock.callCount(), 1);
+  assert.equal(ctx.guestView.shown, false);
+  ctx.failMirror = null;
+  ctx.net.fromHost({ type: 'creature', alive: false });
+  ctx.net.deliver();
+  assert.equal(ctx.announced, 1);
+});
+
 test('OŻYW w trakcie kreski gościa: lustro czeka na koniec kreski i dopiero wtedy rusza jego pętla', () => {
   const ctx = setup();
   ctx.net.connect();
@@ -696,6 +856,7 @@ test('OŻYW w trakcie kreski gościa: lustro czeka na koniec kreski i dopiero wt
   const [mirror] = ctx.mirrors;
   assert.equal(ctx.guestView.shown, false);
   assert.equal(mirror.running, false);
+  assert.equal(ctx.announced, 1); // dźwięk od razu: OŻYW u hosta już się stało, czeka tylko lustro
   ctx.guestView.finishStroke();
   assert.equal(ctx.guestView.shown, true);
   assert.equal(mirror.running, true);
@@ -732,7 +893,7 @@ test('pozy trafiają tylko do lustra stworka o ich numerze, a tryb — tylko z n
   ctx.net.fromHost({ type: 'pose', number: 7, time: 5000, ...POSE });
   ctx.net.fromHost({ type: 'creature', alive: true, number: 7, behavior: 'party' });
   ctx.net.deliver();
-  assert.deepEqual(mirror.poses.map((pose) => pose.time), [1000]);
+  assert.deepEqual(mirror.poses.map((pose) => pose.time), [1016]);
   assert.equal(ctx.guestView.behavior, 'idle');
 
   ctx.host.requestBehavior('explorer');
@@ -740,7 +901,7 @@ test('pozy trafiają tylko do lustra stworka o ich numerze, a tryb — tylko z n
   ctx.clock.advance(poseIntervalMs);
   ctx.net.deliver();
   assert.equal(ctx.guestView.behavior, 'explorer');
-  assert.deepEqual(mirror.poses.map((pose) => pose.time), [1000, 1066]);
+  assert.deepEqual(mirror.poses.map((pose) => pose.time), [1016, 1066]);
 });
 
 test('pętla lustra działa tylko przy widocznym lustrze i połączeniu: zerwanie ją zatrzymuje, powitanie wznawia', () => {
@@ -927,6 +1088,7 @@ test('destroy: host kończy takt póz, niszczy stworka i odpina sesję; gość n
     ctx.net.guest.sent.length,
     ctx.hostView.behaviors.length,
     ctx.hostView.controls.length,
+    ctx.hostView.scales.length,
     ctx.guestView.controls.length,
     ctx.guestView.calls.length,
     ctx.creatures.length,
@@ -937,6 +1099,7 @@ test('destroy: host kończy takt póz, niszczy stworka i odpina sesję; gość n
   ctx.host.attach(ctx.net.host);
   ctx.host.grantControl(false);
   ctx.host.requestBehavior('party');
+  ctx.host.setScale(1.2);
   ctx.host.poke(10, 10, 'push');
   ctx.host.point(10, 10);
   ctx.host.pointGone();

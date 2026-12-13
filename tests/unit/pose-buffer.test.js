@@ -70,13 +70,14 @@ test('odtwarzanie o delayMs za najszybszą dostawą, z interpolacją między są
   assertClose(sample.lookY, -0.015, 1e-12, 'spojrzenie y');
   assert.deepEqual([sample.frameX, sample.frameY, sample.frameWidth, sample.frameHeight], [50, 0, 900, 1000]);
   assert.equal(buffer.size(), 2, 'pozy starsze niż odtwarzana wypadają');
-  // Kadr skokiem: między pozą z kartką a pozą z nowym kadrem — jeszcze kartka (nie „rozjeżdża się”).
-  const early = createPoseBuffer(OPTIONS);
-  early.push(poseAt(0, 0, [0, 0, 1000, 1000]), 1000);
-  early.push(poseAt(100, 10, [50, 0, 900, 1000]), 1100);
-  const between = early.sample(1150);
+  // Kadr płynnie jak węzły (audyt E8): wielkość stworka z suwaka hosta zmienia kadr w każdej klatce, a lustro
+  // dostaje go co poseIntervalMs — skokiem zmieniałoby wielkość lustra skokami.
+  const zoom = createPoseBuffer(OPTIONS);
+  zoom.push(poseAt(0, 0, [0, 0, 1000, 1000]), 1000);
+  zoom.push(poseAt(100, 10, [250, 200, 500, 600]), 1100);
+  const between = zoom.sample(1150);
   assertClose(valueOf(between), 5, 1e-9, 'węzły w pół drogi');
-  assert.deepEqual([between.frameX, between.frameWidth], [0, 1000], 'kadr z pozy, która już nastała');
+  assert.deepEqual([between.frameX, between.frameY, between.frameWidth, between.frameHeight], [125, 100, 750, 800], 'kadr w pół drogi');
 });
 
 test('próbka to zawsze ten sam obiekt — odczyt w klatce niczego nie tworzy (§4.4)', () => {

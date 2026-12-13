@@ -72,24 +72,31 @@ function createAttachment(onEvent) {
  * D-21). Stworek jest jeden: kolejne OŻYW podmienia go w całości, a wybrany tryb przechodzi na nowego. Stery
  * domyślnie ma host; oddane gościowi trwają tyle, co jego połączenie — rozłączenie i każde powitanie (nowy gość,
  * odświeżenie, powrót po zerwaniu) oddają je hostowi, a gość po powitaniu sam zaczyna bez nich (K-2). Przy sterach
- * u gościa do stworka dochodzą tylko jego polecenia: panel i kursor hosta nie sterują. OŻYW zostaje u hosta,
- * a stery przechodzą na nowego stworka.
+ * u gościa do stworka dochodzą tylko jego polecenia: panel i kursor hosta nie sterują — poza wielkością stworka,
+ * którą ustawia tylko host (E8-05). OŻYW zostaje u hosta, a stery przechodzą na nowego stworka.
  * @param {{
  *   createCreature: (snapshot: object) => ReturnType<typeof import('../creature/creature.js').createCreature>,
  *   clock: Pick<Clock, 'every'>,
  *   showBehavior: (name: string) => void,
  *   showControl: (control: { available: boolean, granted: boolean }) => void,
+ *   showScale: (scale: { value: number, min: number, max: number }) => void,
  * }} options
  *   createCreature — silnik w scenie hosta (K-3; rzuca, gdy nie przyjmie rysunku); clock — takt póz;
  *   showBehavior — tryb, w którym stworek naprawdę jest (wciśnięty przycisk panelu); showControl — stery:
- *   available — jest połączony gość, któremu można je oddać, granted — steruje gość
+ *   available — jest połączony gość, któremu można je oddać, granted — steruje gość; showScale — wielkość
+ *   stworka z silnika (K-3 wersja 7): docelowa i zakres dla tego rysunku i sceny (suwak panelu)
  */
-export function createHostCreatureSession({ createCreature, clock, showBehavior, showControl }) {
+export function createHostCreatureSession({ createCreature, clock, showBehavior, showControl, showScale }) {
   let creature = null;
   // Tryb stworka (E6-05): nowy stworek startuje w spoczynku (K-3), więc wybrany tryb przechodzi na każdego
   // kolejnego z OŻYW. Pamiętany jest tryb, w którym stworek naprawdę jest (zdarzenie silnika), a nie kliknięty —
   // po błędzie trybu panel pokazuje spoczynek i kolejne OŻYW startuje w spoczynku.
   let behavior = 'idle';
+  // Wielkość stworka (E8-05): nowy stworek startuje w 100% (K-3), więc wybrana suwakiem przechodzi na każdego
+  // kolejnego z OŻYW, jak tryb. Pamiętana jest wybrana, a nie przycięta przez silnik: granica zależy od rysunku
+  // i sceny, więc stworek z innego rysunku albo w większej scenie dostaje tyle, ile host wybrał. Gość jej nie
+  // dostaje osobno — lustro wpisuje kadr hosta z pozy, więc pokazuje tę samą wielkość.
+  let scale = 1;
   // Stan dla gościa (K-2): numer rośnie z każdym OŻYW tej strony — po nowym numerze gość pokazuje stworka
   // zamiast kartki, a pozy innego stworka odrzuca.
   let creatureNumber = 0;
@@ -219,17 +226,29 @@ export function createHostCreatureSession({ createCreature, clock, showBehavior,
       creatureNumber += 1;
       creatureDrawing = snapshot;
       creatureSkeleton = creature.skeleton();
-      sentPoseTime = null;
-      // Tryb przechodzi na nowego stworka, zanim zapisze się słuchacz: gość dostaje go w pełnym stanie niżej,
-      // a nie osobną zmianą trybu przed stanem stworka, którego jeszcze nie zna.
+      // Poza sprzed pierwszej klatki nie wychodzi: do pierwszego rysowania sceny kadr to jeszcze kartka (K-3), a lustro
+      // pokazałoby w nim stworka do następnej pozy (ok. 0,2 s) — w złej wielkości przy wielkości innej niż 100% albo
+      // w scenie o innych proporcjach niż kartka (audyt E8). Pierwsza klatka i pierwsze rysowanie sceny idą w tym
+      // samym kroku odświeżania strony, więc następna poza ma już kadr sceny.
+      sentPoseTime = creature.pose().time;
+      // Tryb i wielkość przechodzą na nowego stworka, zanim zapisze się słuchacz: gość dostaje tryb w pełnym
+      // stanie niżej, a nie osobną zmianą trybu przed stanem stworka, którego jeszcze nie zna.
       creature.setBehavior(behavior);
+      creature.setScale(scale);
       creature.subscribe((event) => {
-        if (event.type !== 'behavior') return;
-        adoptBehavior(event.name);
-        sendCreature(false);
+        if (event.type === 'behavior') {
+          adoptBehavior(event.name);
+          sendCreature(false);
+        } else if (event.type === 'scale') {
+          // Granica wielkości dla sceny (pierwsze rysowanie, zmiana rozmiaru) albo nowa wielkość z suwaka.
+          showScale({ value: event.value, min: event.min, max: event.max });
+        }
       });
-      // Tryb, który na tym rysunku nie wszedł, nie daje zdarzenia — panel bierze stan z odczytu.
+      // Tryb, który na tym rysunku nie wszedł, nie daje zdarzenia — panel bierze stan z odczytu; wielkość też,
+      // bo do pierwszego rysowania sceny silnik nie zna jej granicy (zdarzenie przyjdzie wtedy).
       adoptBehavior(creature.behavior());
+      const shown = creature.scale();
+      showScale({ value: shown.value, min: shown.min, max: shown.max });
       creature.start();
       sendCreature(true);
       return true;
@@ -242,6 +261,17 @@ export function createHostCreatureSession({ createCreature, clock, showBehavior,
      */
     requestBehavior(name) {
       if (!guestSteers) creature?.setBehavior(name);
+    },
+
+    /**
+     * Suwak wielkości (E8-05): wielkość względem rysunku (1 — 100%) dla stworka i kolejnych z OŻYW — także przy
+     * sterach u gościa, bo wielkość ustawia tylko host. Silnik przycina ją do granicy dla rysunku i sceny, a suwak
+     * pokazuje wynik ze zdarzenia (showScale). Bez stworka — nic, jak przycisk trybu; wartość, której silnik nie
+     * przyjął (wpis w dzienniku), nie zostaje zapamiętana.
+     * @param {number} value
+     */
+    setScale(value) {
+      if (creature?.setScale(value)) scale = value;
     },
 
     /**
@@ -313,17 +343,30 @@ export function createHostCreatureSession({ createCreature, clock, showBehavior,
  *   showSheet: () => void,
  *   showBehavior: (name: string) => void,
  *   showControl: (granted: boolean) => void,
+ *   announceCreature: () => void,
  * }} options
  *   createMirror — lustro na migawce i szkielecie hosta (K-3; rzuca, gdy szkielet nie pasuje do migawki);
  *   clock — klatki pompy punktu; showCreature — lustro zamiast kartki (widok może je odłożyć do końca kreski);
- *   showSheet — kartka; showBehavior — tryb stworka hosta; showControl — stery od hosta. Widok zgłasza
- *   pokazanie i schowanie lustra przez setMirrorShown — także w środku showCreature i showSheet.
+ *   showSheet — kartka; showBehavior — tryb stworka hosta; showControl — stery od hosta; announceCreature —
+ *   OŻYW hosta, które gość przeżywa na żywo (dźwięk ożywienia, E8-02). Widok zgłasza pokazanie i schowanie
+ *   lustra przez setMirrorShown — także w środku showCreature i showSheet.
  */
-export function createGuestCreatureSession({ createMirror, clock, showCreature, showSheet, showBehavior, showControl }) {
+export function createGuestCreatureSession({
+  createMirror,
+  clock,
+  showCreature,
+  showSheet,
+  showBehavior,
+  showControl,
+  announceCreature,
+}) {
   let mirror = null;
   let mirrorNumber = 0; // numer stworka w lustrze (K-2); 0 — lustra nie ma
   let mirrorShown = false;
   let connected = false;
+  // Stan stworka z powitania tego połączenia już przyszedł (host wysyła go zaraz po welcome, K-2). Dopiero
+  // późniejszy nowy numer to OŻYW na żywo — tamten tylko odtwarza, co host już ma.
+  let welcomeStateSeen = false;
   let steering = false;
   let destroyed = false;
 
@@ -405,7 +448,12 @@ export function createGuestCreatureSession({ createMirror, clock, showCreature, 
   // Stan stworka hosta (K-2 `creature`). Pełny buduje nowe lustro (najpierw nowe, potem zniszczenie starego,
   // jak OŻYW u hosta): nowy numer — kolejne OŻYW — pokazuje stworka zamiast kartki, a ten sam (ponowne
   // powitanie) tylko odbudowuje lustro i zostawia gościa przy tym, co oglądał. Bez stworka u hosta — kartka.
+  // Dźwięk ożywienia gra przy nowym numerze w trakcie połączenia, nie przy stanie z powitania — także wtedy, gdy
+  // host ożywił nowego stworka w czasie zerwania: spóźniony o całe zerwanie dźwięk nie zgadzałby się z niczym.
+  // Gra od razu, choć widok może odłożyć lustro do końca kreski — oznajmia OŻYW, które u hosta już się stało.
   const showHostCreature = (message) => {
+    const fromWelcome = !welcomeStateSeen;
+    welcomeStateSeen = true;
     if (!message.alive) {
       dropMirror();
       showSheet();
@@ -428,6 +476,7 @@ export function createGuestCreatureSession({ createMirror, clock, showCreature, 
       mirrorNumber = message.number;
       if (isNew) showCreature();
       runMirror();
+      if (isNew && !fromWelcome) announceCreature();
     }
     if (message.number === mirrorNumber && message.behavior) showBehavior(message.behavior);
   };
@@ -442,7 +491,10 @@ export function createGuestCreatureSession({ createMirror, clock, showCreature, 
   // Stan połączenia — z jego zdarzeń, a także przy podpięciu i odpięciu sieci (bez sieci: brak połączenia).
   const followState = (state) => {
     connected = state === 'connected';
-    if (!connected) setSteering(false); // zerwanie kończy stery, a następne powitanie zaczyna bez nich
+    if (!connected) {
+      setSteering(false); // zerwanie kończy stery, a następne powitanie zaczyna bez nich
+      welcomeStateSeen = false; // następne połączenie zacznie od stanu z powitania (network.js: welcome → connected)
+    }
     runMirror();
   };
 

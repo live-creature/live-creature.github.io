@@ -31,13 +31,23 @@
     var(--bg);
 }
 
-/* Scena-tło jest pozycjonowana, więc bez własnej warstwy przykryłaby panele, kartkę, stworka i OŻYW. */
+/* Scena-tło jest pozycjonowana, więc bez własnej warstwy przykryłaby panele, kartkę, stworka, uchwyt trybów i OŻYW. */
 .host__side,
 .host__stage,
 .host__creature,
+.host__drawer-handle,
 .host__actions {
   position: relative;
   z-index: 1;
+}
+
+/* Uchwyt panelu trybów (E8-03, tylko na telefonie — base.css): w lewym górnym rogu pola stworka, nad stworkiem (stoi
+   po nim w kolejności strony). Stworek stoi zwykle na środku pola, więc róg rzadko go zasłania. */
+.host__drawer-handle {
+  grid-area: stage;
+  align-self: start;
+  justify-self: start;
+  margin: var(--space-2);
 }
 
 /* Pole stworka (E4-06): ta sama komórka siatki co kartka gościa — po OŻYW kartka się chowa,
@@ -53,9 +63,9 @@
   user-select: none;
 }
 
-/* Kolumna paneli: panel pokoju, a pod nim panel trybów (E6-05). Gdy okno jest za niskie na oba (telefon
-   w poziomie), kurczy się i przewija panel pokoju — przyciski trybów zostają całe na ekranie, a pole
-   stworka obok nie traci miejsca. */
+/* Kolumna paneli: panel pokoju, a pod nim panel trybów (E6-05; na telefonie panel trybów wysuwa się z lewej, E8-03).
+   Gdy okno jest za niskie na oba, kurczy się i przewija panel pokoju — przyciski trybów zostają całe na ekranie,
+   a pole stworka obok nie traci miejsca. */
 .host__side {
   grid-area: panel;
   align-self: start;
@@ -88,15 +98,23 @@
   gap: var(--space-4);
 }
 
+/* Nagłówek panelu: tytuł po lewej, a po prawej wyciszenie (E8-03) i stan połączenia. Odstęp mniejszy niż w panelu,
+   jak w pasku gościa, a przycisk mniejszy niż tam (32 px, wciąż wygodny dla palca): w panelu 360 px obok tytułu
+   mieści się cały najdłuższy stan, „Przygotowuję pokój”. */
 .host__panel-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
+  gap: var(--space-2);
+}
+
+.host__mute {
+  width: 32px;
+  min-height: 32px;
 }
 
 .host__title {
   flex: none;
+  margin-right: auto;
   font: 700 1.125rem/1.2 var(--font-display);
   letter-spacing: -0.01em;
 }
@@ -310,6 +328,35 @@
   gap: var(--space-2);
 }
 
+/* Wielkość stworka (E8-05): suwak w miejscu przycisków, w wysokości ich rzędu — wygodny cel dla palca — i w kolorze
+   wciśniętego trybu; obok wielkość w procentach o stałej szerokości, żeby suwak nie skakał przy zmianie liczby cyfr. */
+.host__size-control {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.host__size-slider {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.host__size-value {
+  flex: none;
+  min-width: 3.5em; /* „150%” */
+  text-align: right;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
 /* Mało miejsca: wąski ekran (host na telefonie w pionie — rzadki przypadek) albo niski (telefon
    w poziomie, małe okno). Mniejsze odstępy, kod i QR, żeby panel mieścił się bez przewijania. */
 @media (max-width: 600px), (max-height: 500px) {
@@ -327,8 +374,7 @@
     gap: var(--space-3);
   }
 
-  .host__panel,
-  .host__modes {
+  .host__panel {
     padding: var(--space-3);
   }
 
@@ -340,31 +386,30 @@
     width: 88px;
     height: 88px;
   }
-}
 
-/* Niski ekran (telefon w poziomie: kolumna paneli ok. 260 px): zwarty panel trybów. Z wierszem sterów (E6-07)
-   pełny panel ma ok. 210 px i panel pokoju chowałby stan połączenia; tu ma ok. 176 px. Przyciski po 34 px
-   to wciąż wygodny cel dla palca (WCAG 2.5.8: co najmniej 24 px). */
-@media (max-height: 500px) {
+  /* Panel trybów wysuwa się z lewej (E8-03, base.css): ma całą wysokość ekranu, więc przyciski zostają pełnej
+     wielkości także w poziomie. Kolumna paneli idzie nad pole stworka i OŻYW, bo w niej stoją panel i tło pod nim —
+     inaczej przykryłyby je elementy dalej w siatce. Panel od krawędzi ekranu: wcięcia ekranu w odstępach,
+     zaokrąglony tylko prawy bok. */
+  .host__side {
+    z-index: 2;
+  }
+
   .host__modes {
-    padding: var(--space-2);
-    gap: 6px;
-  }
-
-  .host__mode-buttons {
-    gap: 6px;
-  }
-
-  .host__mode-label,
-  .host__modes .mode-button {
-    min-height: 34px;
+    padding:
+      calc(var(--space-3) + var(--safe-top))
+      var(--space-3)
+      calc(var(--space-3) + var(--safe-bottom))
+      calc(var(--space-3) + var(--safe-left));
+    border-width: 0 1px 0 0;
+    border-radius: 0 var(--radius) var(--radius) 0;
   }
 }
 
-/* Wąski ekran: panele na całą szerokość, pod nimi kartka, na dole OŻYW. Wiersz paneli może zmaleć poniżej
-   ich treści (minmax(0, auto)) — wtedy przewija się panel pokoju, a OŻYW zostaje na ekranie. Pole kartki
-   i stworka ma co najmniej 30% wysokości ekranu: bez tego panel trybów pod panelem pokoju zabrałby
-   stworkowi prawie całe miejsce. */
+/* Wąski ekran: panel pokoju na całą szerokość, pod nim kartka, na dole OŻYW. Wiersz paneli może zmaleć poniżej
+   treści (minmax(0, auto)) — wtedy przewija się panel pokoju, a OŻYW zostaje na ekranie. Pole kartki
+   i stworka ma co najmniej 30% wysokości ekranu (przed E8-03 panel trybów pod panelem pokoju zabierał
+   stworkowi prawie całe miejsce; teraz się wysuwa). */
 @media (max-width: 600px) {
   .host {
     grid-template-columns: minmax(0, 1fr);
@@ -378,6 +423,12 @@
   .host__side {
     justify-self: stretch;
     width: auto;
+  }
+
+  /* Panel na całą szerokość telefonu jest węższy niż 360 px: mniejszy tytuł zostawia miejsce na wyciszenie
+     i cały stan połączenia w jednym wierszu nagłówka (E8-03). */
+  .host__title {
+    font-size: 1rem;
   }
 }
 

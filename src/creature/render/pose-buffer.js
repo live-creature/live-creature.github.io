@@ -168,17 +168,19 @@ export function createPoseBuffer({ count, delayMs, clockWindowMs, clockSlew, res
     shownTo = to.time;
     shownFraction = fraction;
 
-    // Interpolacja liniowa między sąsiednimi pozami; kadr skokiem — z pozy, która już nastała.
+    // Interpolacja liniowa między sąsiednimi pozami — także kadru: u hosta kadr zmienia się płynnie w każdej klatce
+    // (wielkość stworka z suwaka, E8-05), a pozy przychodzą co poseIntervalMs, więc kadr skokiem zmieniałby wielkość
+    // lustra skokami (audyt E8). Kadr sprzed pierwszego rysowania sceny hosta (kartka) nie przychodzi (sesja stworka).
     out.time = from.time + (to.time - from.time) * fraction;
     for (let i = 0; i < out.nodes.length; i += 1) out.nodes[i] = from.nodes[i] + (to.nodes[i] - from.nodes[i]) * fraction;
     for (let i = 0; i < out.widths.length; i += 1) out.widths[i] = from.widths[i] + (to.widths[i] - from.widths[i]) * fraction;
     out.open = from.open + (to.open - from.open) * fraction;
     out.lookX = from.lookX + (to.lookX - from.lookX) * fraction;
     out.lookY = from.lookY + (to.lookY - from.lookY) * fraction;
-    out.frameX = from.frameX;
-    out.frameY = from.frameY;
-    out.frameWidth = from.frameWidth;
-    out.frameHeight = from.frameHeight;
+    out.frameX = from.frameX + (to.frameX - from.frameX) * fraction;
+    out.frameY = from.frameY + (to.frameY - from.frameY) * fraction;
+    out.frameWidth = from.frameWidth + (to.frameWidth - from.frameWidth) * fraction;
+    out.frameHeight = from.frameHeight + (to.frameHeight - from.frameHeight) * fraction;
     return out;
   }
 

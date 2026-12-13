@@ -1,0 +1,135 @@
+{
+  "signaling": true,
+  "prelude": "/* Dźwięk (E8, D-17): kiedy ekran tworzy AudioContext, co się z nim dzieje i kiedy gra dźwięk. Szpiedzy podmieniają konstruktor kontekstu i start oscylatora przed skryptami strony — także w ramce gościa: audioContexts to konteksty tej strony, toneStarts — uruchomione tony. Kroki „pointer” to prawdziwe wejście przeglądarki (aktywacja użytkownika), a kliknięcia z eval aktywacji nie dają — jak skrypt strony. Edge bez okna ma wyłączony dźwięk (--mute-audio), ale konteksty i tony działają naprawdę; ostrzeżenie autoodtwarzania w konsoli byłoby problemem testu. Ramka gościa stoi z lewej, na panelu pokoju, więc nie zasłania OŻYW. Szpieg kanałów danych (jak w mirror.json) pozwala zerwać połączenie gościa zamknięciem jego kanału. „noaudio” w adresie strony (tylko w tym teście) usuwa Web Audio API przed skryptami strony — przeglądarka bez dźwięku (P11). */ if (new URLSearchParams(location.search).has('noaudio')) { delete window.AudioContext; delete window.webkitAudioContext; } window.audioContexts = []; { const Native = window.AudioContext; if (Native) window.AudioContext = class extends Native { constructor(...args) { super(...args); window.audioContexts.push(this); } }; } window.toneStarts = 0; window.toneLog = []; if (window.OscillatorNode) { const start = OscillatorNode.prototype.start; OscillatorNode.prototype.start = function (...args) { window.toneStarts += 1; window.toneLog.push(args[0] ?? 0); return start.apply(this, args); }; } /* chwile startu kolejnych dźwięków w czasie kontekstu: głos uruchamia swoje tony po kolei, pierwszy w chwili wyzwolenia */ window.soundStarts = (log, from, perSound) => log.slice(from).filter((_, i) => i % perSound === 0); window.audioStates = (w = window) => w.audioContexts.map((c) => c.state).join(',') || 'brak'; window.waitUntil = (check, what, ms = 5000) => new Promise((done, fail) => { const start = Date.now(); const tick = () => { let ok = false; try { ok = check(); } catch {} if (ok) done(Date.now() - start); else if (Date.now() - start > ms) fail(new Error('nie doczekałem się: ' + what + ' (konteksty: ' + audioStates() + ')')); else setTimeout(tick, 50); }; tick(); }); window.clickOn = (sel) => document.querySelector(sel).click(); window.pause = (ms) => new Promise((done) => setTimeout(done, ms)); window.hostState = () => document.querySelector('.host__status [role=status]')?.dataset.state; window.guestWindow = (name) => document.querySelector('iframe[name=\"' + name + '\"]')?.contentWindow; window.guestState = (name) => guestWindow(name)?.document.querySelector('.guest__status [role=status]')?.dataset.state; window.openGuest = (name, code) => { sessionStorage.removeItem('live-creature.guestId'); sessionStorage.removeItem('live-creature.guestDrawing'); const f = document.createElement('iframe'); f.name = name; f.src = './?room=' + code; f.style.cssText = 'position:fixed;bottom:0;left:0;width:360px;height:620px;border:0;z-index:10'; document.body.append(f); }; window.dataChannels = []; if (window.RTCPeerConnection) { const create = RTCPeerConnection.prototype.createDataChannel; RTCPeerConnection.prototype.createDataChannel = function (...args) { const channel = create.apply(this, args); window.dataChannels.push(channel); return channel; }; } window.mirrorCanvas = () => guestWindow('g1')?.document.querySelector('.guest__creature canvas'); window.uncovered = (sel) => { const r = document.querySelector(sel).getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); if (!hit?.closest(sel)) throw new Error(sel + ' zasłania ' + (hit ? hit.tagName + '.' + hit.className : 'nic')); };",
+  "steps": [
+    {
+      "label": "host bez gestu użytkownika: kontekstu dźwięku nie ma (widok otwarty kliknięciem z kodu, bez aktywacji)",
+      "viewport": "desktop",
+      "goto": "./",
+      "eval": "(async () => { clickOn('.start__create'); await waitUntil(() => document.querySelector('.host'), 'widoku hosta'); await pause(300); if (audioContexts.length) throw new Error('kontekst bez gestu: ' + audioStates()); return 'widok hosta, konteksty: ' + audioStates(); })()"
+    },
+    {
+      "label": "host: pierwszy gest myszą tworzy jeden działający kontekst",
+      "pointer": { "type": "mouse", "target": ".host__title", "path": [[0.5, 0.5]] },
+      "eval": "(async () => { const ms = await waitUntil(() => audioContexts.length === 1 && audioContexts[0].state === 'running', 'działającego kontekstu'); return 'kontekst działa po ' + ms + ' ms'; })()"
+    },
+    {
+      "label": "host: kolejne gesty (mysz, palec) nie tworzą nowego kontekstu",
+      "pointer": [{ "type": "mouse", "target": ".host__title", "path": [[0.3, 0.5]] }, { "type": "touch", "target": ".host__title", "path": [[0.6, 0.5]] }],
+      "eval": "(() => { if (audioStates() !== 'running') throw new Error('konteksty: ' + audioStates()); return 'nadal jeden działający kontekst'; })()"
+    },
+    {
+      "label": "Wstecz: koniec ekranu hosta zamyka jego kontekst",
+      "eval": "(async () => { history.back(); await waitUntil(() => document.querySelector('.start__create'), 'ekranu startowego'); const ms = await waitUntil(() => audioContexts[0].state === 'closed', 'zamknięcia kontekstu'); return 'kontekst zamknięty po ' + ms + ' ms'; })()"
+    },
+    {
+      "label": "nowy ekran hosta bez gestu: nowego kontekstu nie ma",
+      "eval": "(async () => { clickOn('.start__create'); await waitUntil(() => document.querySelector('.host'), 'widoku hosta'); await pause(300); if (audioStates() !== 'closed') throw new Error('konteksty: ' + audioStates()); return 'konteksty: ' + audioStates(); })()"
+    },
+    {
+      "label": "nowy ekran hosta: gest palcem tworzy jego własny kontekst",
+      "pointer": { "type": "touch", "target": ".host__title", "path": [[0.5, 0.5]] },
+      "eval": "(async () => { await waitUntil(() => audioStates() === 'closed,running', 'nowego działającego kontekstu'); return 'konteksty: ' + audioStates(); })()"
+    },
+    {
+      "label": "gość bez gestu użytkownika: kontekstu dźwięku nie ma",
+      "viewport": "phone",
+      "goto": "./?room=K7QM",
+      "eval": "(async () => { await waitUntil(() => document.querySelector('.guest'), 'widoku gościa'); await pause(300); if (audioContexts.length) throw new Error('kontekst bez gestu: ' + audioStates()); return 'widok gościa, konteksty: ' + audioStates(); })()"
+    },
+    {
+      "label": "gość: pierwszy gest to kreska palcem na kartce — puszczenie palca po przeciągnięciu tworzy działający kontekst (audyt E8: typowy gość tylko rysuje)",
+      "pointer": { "type": "touch", "target": ".guest__sheet canvas", "path": [[0.3, 0.3], [0.6, 0.6]] },
+      "eval": "(async () => { const ms = await waitUntil(() => audioStates() === 'running', 'działającego kontekstu'); return 'kontekst działa po ' + ms + ' ms'; })()"
+    },
+    {
+      "label": "gość: stuknięcie palcem — ten sam kontekst",
+      "pointer": { "type": "touch", "target": ".guest__room", "path": [[0.5, 0.5]] },
+      "eval": "(() => { if (audioStates() !== 'running') throw new Error('konteksty: ' + audioStates()); return 'nadal jeden działający kontekst'; })()",
+      "shot": "guest-sound"
+    },
+    {
+      "label": "ożywienie z dźwiękiem (E8-02): host tworzy pokój, gość dołącza w ramce",
+      "viewport": "desktop",
+      "goto": "./",
+      "eval": "(async () => { clickOn('.start__create'); await waitUntil(() => hostState() === 'waiting', 'pokoju hosta', 12000); window.roomCode = document.querySelector('.room__code').textContent; openGuest('g1', roomCode); const ms = await waitUntil(() => guestState('g1') === 'connected' && hostState() === 'connected', 'połączenia', 20000); return 'pokój ' + roomCode + ', połączeni po ' + ms + ' ms'; })()"
+    },
+    {
+      "label": "gość rysuje prawdziwą myszą: dźwięk rusza w jego ramce, a host bez własnego gestu go nie ma",
+      "pointer": { "type": "mouse", "target": ".guest__sheet canvas", "frame": "iframe[name=g1]", "path": [[0.35, 0.2], [0.6, 0.5], [0.45, 0.85]] },
+      "eval": "(async () => { await waitUntil(() => !document.querySelector('.host__animate').disabled, 'czynnego OŻYW', 8000); if (audioContexts.length) throw new Error('kontekst hosta bez jego gestu: ' + audioStates()); if (audioStates(guestWindow('g1')) !== 'running') throw new Error('kontekst gościa: ' + audioStates(guestWindow('g1'))); uncovered('.host__animate'); return 'gość: ' + audioStates(guestWindow('g1')) + ', host: ' + audioStates(); })()"
+    },
+    {
+      "label": "OŻYW prawdziwym kliknięciem: kontekst hosta rusza i gra dźwięk ożywienia",
+      "pointer": { "type": "mouse", "target": ".host__animate", "path": [[0.5, 0.5]] },
+      "eval": "(async () => { await waitUntil(() => toneStarts > 0, 'dźwięku ożywienia'); if (audioStates() !== 'running') throw new Error('kontekst hosta: ' + audioStates()); if (!document.querySelector('.host__creature canvas')) throw new Error('brak stworka po OŻYW'); window.perSound = toneStarts; return 'dźwięk ożywienia, tonów: ' + perSound; })()",
+      "shot": "host-animate-sound"
+    },
+    {
+      "label": "gość (D-17): ten sam dźwięk gra w jego ramce — z wiadomości o nowym stworku, bo wcześniej rysował",
+      "eval": "(async () => { const g = guestWindow('g1'); await waitUntil(() => g.toneStarts >= perSound, 'dźwięku ożywienia u gościa'); await pause(300); if (g.toneStarts !== perSound) throw new Error('tonów u gościa: ' + g.toneStarts + ', jeden dźwięk to ' + perSound); if (!mirrorCanvas()) throw new Error('brak lustra u gościa'); return 'gość: dźwięk ożywienia, tonów: ' + g.toneStarts + ', kontekst: ' + audioStates(g); })()"
+    },
+    {
+      "label": "szybkie klikanie OŻYW (5 synchronicznie, każde buduje stworka): dźwięki u hosta i u gościa się nie piętrzą — następny najwcześniej retriggerS po poprzednim, więc w jednej chwili jeden",
+      "eval": "(async () => { await pause(300); const { APP_CONFIG } = await import('./src/config/app-config.js'); const retrigger = APP_CONFIG.audio.retriggerS; const g = guestWindow('g1'); const hostFrom = toneLog.length; const guestFrom = g.toneLog.length; const t0 = audioContexts[0].currentTime; for (let i = 0; i < 5; i += 1) clickOn('.host__animate'); const spent = audioContexts[0].currentTime - t0; await pause(1000); const check = (who, log, from) => { const tones = log.length - from; if (tones === 0 || tones % perSound !== 0) throw new Error(who + ': tonów ' + tones + ' (jeden dźwięk to ' + perSound + '; seria trwała ' + (spent * 1000).toFixed(0) + ' ms czasu dźwięku)'); const starts = soundStarts(log, from, perSound); for (let i = 1; i < starts.length; i += 1) { const gap = starts[i] - starts[i - 1]; if (gap < retrigger - 1e-6) throw new Error(who + ': dźwięk ' + (gap * 1000).toFixed(0) + ' ms po poprzednim, a najwcześniej po ' + retrigger * 1000 + ' ms'); } return starts.length; }; const host = check('host', toneLog, hostFrom); const guest = check('gość', g.toneLog, guestFrom); return '5 × OŻYW w ' + (spent * 1000).toFixed(0) + ' ms czasu dźwięku: liczba dźwięków u hosta ' + host + ', u gościa ' + guest + ' (kolejne co najmniej ' + retrigger * 1000 + ' ms po sobie)'; })()"
+    },
+    {
+      "label": "OŻYW po przerwie: dźwięk od nowa u hosta i u gościa",
+      "eval": "(async () => { await pause(300); const g = guestWindow('g1'); const guestBefore = g.toneStarts; const before = toneStarts; clickOn('.host__animate'); const added = toneStarts - before; if (added !== perSound) throw new Error('tonów: ' + added + ', jeden dźwięk to ' + perSound); await waitUntil(() => g.toneStarts - guestBefore >= perSound, 'dźwięku u gościa'); await pause(300); const guestAdded = g.toneStarts - guestBefore; if (guestAdded !== perSound) throw new Error('tonów u gościa: ' + guestAdded + ', jeden dźwięk to ' + perSound); return 'po przerwie dźwięk od nowa, tonów u hosta: ' + added + ', u gościa: ' + guestAdded; })()"
+    },
+    {
+      "label": "zerwanie u gościa, a w tym czasie OŻYW u hosta: po powrocie gość widzi nowego stworka, ale spóźnionego dźwięku nie ma (E8-02)",
+      "eval": "(async () => { const g = guestWindow('g1'); const open = g.dataChannels.filter((c) => c.readyState === 'open'); if (open.length !== 1) throw new Error('otwarte kanały gościa: ' + open.length); const old = mirrorCanvas(); open[0].close(); await waitUntil(() => hostState() === 'waiting', 'hosta bez gościa', 8000); await pause(300); if (document.querySelector('.host__animate').disabled) throw new Error('OŻYW nieczynny bez gościa'); const before = g.toneStarts; const hostBefore = toneStarts; clickOn('.host__animate'); if (toneStarts - hostBefore !== perSound) throw new Error('u hosta bez gościa tonów: ' + (toneStarts - hostBefore)); const ms = await waitUntil(() => guestState('g1') === 'connected' && mirrorCanvas() && mirrorCanvas() !== old, 'nowego stworka u gościa po powrocie', 20000); await pause(800); const added = g.toneStarts - before; if (added !== 0) throw new Error('dźwięk u gościa po powrocie, tonów: ' + added); return 'host zagrał sam; nowy stworek u gościa po ' + ms + ' ms od OŻYW, bez dźwięku'; })()"
+    },
+    {
+      "label": "po powrocie OŻYW hosta znowu gra u gościa",
+      "eval": "(async () => { await pause(300); const g = guestWindow('g1'); const before = g.toneStarts; clickOn('.host__animate'); await waitUntil(() => g.toneStarts - before >= perSound, 'dźwięku u gościa po powrocie'); await pause(300); const added = g.toneStarts - before; if (added !== perSound) throw new Error('tonów u gościa: ' + added + ', jeden dźwięk to ' + perSound); return 'po powrocie OŻYW znowu gra u gościa, tonów: ' + added; })()"
+    },
+    {
+      "label": "wyciszenie (E8-03): ramka gościa na prawo, więc nagłówek panelu hosta z przyciskiem wyciszenia i OŻYW są odsłonięte",
+      "eval": "(() => { const f = document.querySelector('iframe[name=g1]'); f.style.left = 'auto'; f.style.right = '0'; uncovered('.host__mute'); uncovered('.host__animate'); const mute = document.querySelector('.host__mute'); if (!mute.nextElementSibling?.classList.contains('host__status')) throw new Error('wyciszenie hosta nie stoi tuż przed stanem połączenia'); if (mute.getAttribute('aria-pressed') !== 'false') throw new Error('host zaczyna wyciszony'); return 'przycisk wyciszenia hosta obok stanu połączenia, odsłonięty'; })()"
+    },
+    {
+      "label": "wyciszenie u hosta: wyciszony host przy OŻYW milczy, a gość gra dalej — każdy ma własne wyciszenie (D-17)",
+      "pointer": { "type": "mouse", "target": ".host__mute", "path": [[0.5, 0.5]] },
+      "eval": "(async () => { if (document.querySelector('.host__mute').getAttribute('aria-pressed') !== 'true') throw new Error('przycisk hosta niewciśnięty po kliknięciu'); await pause(300); const g = guestWindow('g1'); const before = toneStarts; const guestBefore = g.toneStarts; clickOn('.host__animate'); await waitUntil(() => g.toneStarts - guestBefore >= perSound, 'dźwięku u gościa'); await pause(300); if (toneStarts !== before) throw new Error('wyciszony host zagrał, tonów: ' + (toneStarts - before)); return 'host wyciszony: OŻYW bez dźwięku u hosta, a gość zagrał (tonów: ' + (g.toneStarts - guestBefore) + ')'; })()",
+      "shot": "host-muted"
+    },
+    {
+      "label": "wyciszenie u gościa: przycisk w jego pasku tuż za pełnym ekranem; host zdejmuje swoje — OŻYW gra u hosta, a wyciszony gość milczy",
+      "pointer": [{ "type": "mouse", "target": ".guest__mute", "frame": "iframe[name=g1]", "path": [[0.5, 0.5]] }, { "type": "mouse", "target": ".host__mute", "path": [[0.5, 0.5]] }],
+      "eval": "(async () => { const g = guestWindow('g1'); const mute = g.document.querySelector('.guest__mute'); if (mute.getAttribute('aria-pressed') !== 'true') throw new Error('przycisk gościa niewciśnięty po kliknięciu'); if (!mute.previousElementSibling?.classList.contains('guest__fullscreen')) throw new Error('wyciszenie gościa nie stoi tuż za pełnym ekranem'); if (document.querySelector('.host__mute').getAttribute('aria-pressed') !== 'false') throw new Error('host dalej wyciszony'); await pause(300); const old = mirrorCanvas(); const before = toneStarts; const guestBefore = g.toneStarts; clickOn('.host__animate'); if (toneStarts - before !== perSound) throw new Error('host po zdjęciu wyciszenia, tonów: ' + (toneStarts - before)); await waitUntil(() => mirrorCanvas() && mirrorCanvas() !== old, 'nowego stworka u gościa'); await pause(300); if (g.toneStarts !== guestBefore) throw new Error('wyciszony gość zagrał, tonów: ' + (g.toneStarts - guestBefore)); return 'gość wyciszony: host zagrał (tonów: ' + (toneStarts - before) + '), a gość przy nowym stworku milczy'; })()"
+    },
+    {
+      "label": "gość zdejmuje wyciszenie: następne OŻYW znowu gra u gościa",
+      "pointer": { "type": "mouse", "target": ".guest__mute", "frame": "iframe[name=g1]", "path": [[0.5, 0.5]] },
+      "eval": "(async () => { const g = guestWindow('g1'); if (g.document.querySelector('.guest__mute').getAttribute('aria-pressed') !== 'false') throw new Error('gość dalej wyciszony'); await pause(300); const guestBefore = g.toneStarts; clickOn('.host__animate'); await waitUntil(() => g.toneStarts - guestBefore >= perSound, 'dźwięku u gościa'); return 'gość znowu gra, tonów: ' + (g.toneStarts - guestBefore); })()"
+    },
+    {
+      "label": "telefon 360 px: w pasku gościa kod pokoju, pełny ekran, wyciszenie i każdy stan połączenia — bez ucięcia; wyciszenie palcem",
+      "viewport": "phone",
+      "goto": "./?room=K7QM",
+      "pointer": { "type": "touch", "target": ".guest__mute", "path": [[0.5, 0.5]] },
+      "eval": "(async () => { const { STATUS_STATES, statusLabel } = await import('./src/ui/status-ui.js'); const bar = document.querySelector('.guest__bar'); const room = bar.querySelector('.guest__room'); if (room.scrollWidth > room.clientWidth) throw new Error('kod pokoju ucięty'); if (bar.querySelector('.guest__fullscreen').hidden) throw new Error('brak pełnego ekranu — pasek sprawdzony bez niego'); const text = bar.querySelector('.status__text'); const shown = text.textContent; const cut = STATUS_STATES.map((state) => statusLabel('guest', state)).filter((label) => { text.textContent = label; return text.scrollWidth > text.clientWidth; }); text.textContent = shown; if (cut.length) throw new Error('ucięte stany: ' + cut.join(', ')); if (bar.querySelector('.guest__mute').getAttribute('aria-pressed') !== 'true') throw new Error('wyciszenie palcem nie zadziałało'); return 'pasek ' + bar.clientWidth + ' px: kod, oba przyciski i każdy stan całe; wyciszone palcem'; })()",
+      "shot": "guest-muted-phone"
+    },
+    {
+      "label": "wyciszenie pamięta karta: odświeżona strona gościa zaczyna wyciszona, a zdjęcie wyciszenia zapomina wpis",
+      "goto": "./?room=K7QM",
+      "eval": "(async () => { await waitUntil(() => document.querySelector('.guest__mute'), 'przycisku wyciszenia'); const mute = document.querySelector('.guest__mute'); if (mute.getAttribute('aria-pressed') !== 'true') throw new Error('po odświeżeniu dźwięk włączony'); mute.click(); if (mute.getAttribute('aria-pressed') !== 'false') throw new Error('kliknięcie nie zdjęło wyciszenia'); if (sessionStorage.getItem('live-creature.muted') !== null) throw new Error('wpis wyciszenia został w pamięci karty'); return 'po odświeżeniu wyciszone; po zdjęciu wyciszenia wpis zapomniany'; })()"
+    },
+    {
+      "label": "brak dźwięku (P11): gość w przeglądarce bez Web Audio — bez przycisku wyciszenia, a gest i kreska bez błędów",
+      "goto": "./?room=K7QM&noaudio",
+      "pointer": [{ "type": "touch", "target": ".guest__room", "path": [[0.5, 0.5]] }, { "type": "touch", "target": ".guest__sheet canvas", "path": [[0.3, 0.3], [0.6, 0.6]] }],
+      "eval": "(() => { /* następny krok tworzy pokój od nowa, a nie odzyskuje pokoju strony hosta sprzed kilku kroków */ sessionStorage.removeItem('live-creature.hostRoom'); if (typeof window.AudioContext !== 'undefined') throw new Error('test: Web Audio API nie zniknęło'); if (document.querySelector('.guest__mute')) throw new Error('przycisk wyciszenia bez Web Audio'); if (!document.querySelector('.guest__fullscreen').nextElementSibling?.classList.contains('guest__status')) throw new Error('pasek bez wyciszenia: za pełnym ekranem nie stoi stan'); return 'gość bez Web Audio: bez przycisku wyciszenia, gest i kreska bez błędów'; })()"
+    },
+    {
+      "label": "brak dźwięku: host w przeglądarce bez Web Audio — bez przycisku wyciszenia, a gesty bez błędów",
+      "viewport": "desktop",
+      "goto": "./?noaudio",
+      "pointer": [{ "type": "mouse", "target": ".start__create", "path": [[0.5, 0.5]] }, { "type": "mouse", "target": ".host__title", "path": [[0.5, 0.5]] }],
+      "eval": "(() => { if (!document.querySelector('.host')) throw new Error('brak widoku hosta'); if (document.querySelector('.host__mute')) throw new Error('przycisk wyciszenia bez Web Audio'); return 'host bez Web Audio: bez przycisku wyciszenia, gesty bez błędów'; })()"
+    }
+  ]
+}

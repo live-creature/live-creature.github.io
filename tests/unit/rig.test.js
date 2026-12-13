@@ -848,3 +848,28 @@ test('mnożnik grubości trybu poszerza ramkę tuszu kotwicy: napuszony stworek 
   assert.ok(puffed.limits.highX < plain.limits.highX && puffed.limits.lowX > plain.limits.lowX, 'węższy zakres w poprzek osi');
   assert.deepEqual(fitted(0.8).limits, plain.limits, 'chudszy tryb zostawia zakres rysunku');
 });
+
+test('ramka tuszu dla mnożnika grubości (E8-05, frameFor): przy 1 ramka z rysunku, z mnożnikiem rośnie w poprzek osi i obejmuje grube ciało', () => {
+  const description = describeBody();
+  const rig = createRig(description, CALM);
+  const { bounds } = description;
+  const plain = rig.frameFor(1);
+  assert.deepEqual(plain, { minX: bounds.minX, minY: bounds.minY, maxX: bounds.maxX, maxY: bounds.maxY });
+  // Pionowe ciało: tusz odsunięty od osi leży w poziomie, więc grubsze ciało poszerza ramkę w poziomie.
+  const heavy = rig.frameFor(CREATURE_CONFIG.squashStretch.maxScale);
+  assert.ok(heavy.minX < bounds.minX && heavy.maxX > bounds.maxX, 'szersza w poprzek osi');
+  assert.ok(heavy.minY <= bounds.minY && heavy.maxY >= bounds.maxY, 'obejmuje ramkę z rysunku');
+  const out = { minX: 0, minY: 0, maxX: 0, maxY: 0 };
+  assert.equal(rig.frameFor(1.2, out), out, 'zapis do podanego obiektu, bez alokacji');
+  // Tusz ciała pogrubionego do granicy squash & stretch mieści się w tej ramce (z połową grubości kreski).
+  rig.controls.girth.fill(CREATURE_CONFIG.squashStretch.maxScale);
+  for (let step = 0; step < 200; step += 1) rig.update(CREATURE_CONFIG.physics.stepMs);
+  rig.pose();
+  const slack = 1e-6;
+  for (const { points } of rig.strokes) {
+    for (let i = 0; i < points.length; i += 2) {
+      assert.ok(points[i] >= heavy.minX - slack && points[i] <= heavy.maxX + slack, `x ${points[i]} poza ramką`);
+      assert.ok(points[i + 1] >= heavy.minY - slack && points[i + 1] <= heavy.maxY + slack, `y ${points[i + 1]} poza ramką`);
+    }
+  }
+});

@@ -1,11 +1,12 @@
-// Widok gościa: pasek statusu z przełącznikiem pełnego ekranu, kartka do rysowania, pióro i przyciski
+// Widok gościa: pasek statusu z przełącznikiem pełnego ekranu i wyciszeniem, kartka do rysowania, pióro i przyciski
 // poprawiania — razem na ekranie telefonu.
 // Pusta kartka przyjmuje proporcje wolnego miejsca w bieżącej orientacji; pierwsza kreska je zamraża
 // aż do wyczyszczenia (D-14) — potem obrót telefonu tylko zmniejsza kartkę, nie zmienia jej kształtu.
 // Po OŻYW u hosta (E6-06, D-02) w miejscu kartki staje lustro stworka hosta, a pasek narzędzi ma tylko
 // „Rysuj dalej”, który wraca do kartki. Lustrem zarządza app.js — widok daje mu kontener i mówi, kiedy
 // lustro widać. Gdy host odda stery (E6-07, D-21), przy lustrze pojawiają się przyciski zachowań
-// i szturchnięcia, a widok zgłasza stuknięcia i palec na lustrze — co z nich idzie do hosta, decyduje app.js.
+// i szturchnięcia (na telefonie w panelu wysuwanym z lewej, E8-03), a widok zgłasza stuknięcia i palec
+// na lustrze — co z nich idzie do hosta, decyduje app.js.
 
 import { APP_CONFIG } from '../config/app-config.js';
 import { createCanvas, drawStrokes } from '../drawing/canvas.js';
@@ -14,7 +15,9 @@ import { attachPointerInput } from '../drawing/input.js';
 import { sheetFrame } from '../drawing/strokes.js';
 import { logger } from '../utils/logger.js';
 import { createConfirmDialog } from './confirm-dialog.js';
+import { createDrawer } from './drawer.js';
 import { behaviorLabel, createModeButton, POKE_MODES, pressMode } from './mode-buttons.js';
+import { createMuteButton } from './mute-button.js';
 import { createNotice, createStatusIndicator } from './status-ui.js';
 
 // Nazwy rozmiarów pióra z APP_CONFIG.drawing.penLineWidths — dla czytnika ekranu i w podpowiedzi myszy.
@@ -34,13 +37,17 @@ const FULLSCREEN_LABEL = 'Pełny ekran';
  *   onPoke?: (clientX: number, clientY: number, mode: 'push' | 'spring') => void,
  *   onPoint?: (clientX: number, clientY: number) => void,
  *   onPointGone?: () => void,
+ *   canMute?: boolean,
+ *   onMute?: (muted: boolean) => void,
  * }} options
  *   drawing — model rysunku (K-1), który tworzy app.js; behaviors — nazwy zachowań stworka w kolejności
  *   przycisków sterów (z silnika, K-3); onCreatureShown — lustro stworka pojawiło się albo zniknęło (app.js
  *   uruchamia wtedy albo zatrzymuje jego pętlę); onBehavior — kliknięcie przycisku zachowania w sterach;
  *   onPoke — stuknięcie w lustro (piksele CSS okna i tryb szturchnięcia wybrany w sterach); onPoint — punkt
  *   wskazany palcem lub kursorem nad lustrem; onPointGone — wskazanego punktu już nie ma. Stuknięcia i punkt
- *   widok zgłasza zawsze — app.js wysyła je hostowi tylko przy sterach
+ *   widok zgłasza zawsze — app.js wysyła je hostowi tylko przy sterach; canMute — przeglądarka ma dźwięk,
+ *   więc pasek ma przycisk wyciszenia (E8-03); onMute — jego kliknięcie: true — wycisz, false — przywróć dźwięk
+ *   (app.js zmienia dźwięk i pokazuje go przez setMuted)
  * @returns {{
  *   setStatus: (state: string) => void,
  *   showNotice: ReturnType<typeof createNotice>['show'],
@@ -50,24 +57,37 @@ const FULLSCREEN_LABEL = 'Pełny ekran';
  *   showSheet: () => void,
  *   setCreatureBehavior: (name: string) => void,
  *   setControl: (granted: boolean) => void,
+ *   setMuted: (muted: boolean) => void,
  *   destroy: () => void,
  * }} komunikat o połączeniu stoi nad kartką i nie blokuje rysowania — rysunek czeka na połączenie;
  *   w trakcie kreski zmiana komunikatu czeka na jej koniec. creatureMount — kontener sceny lustra (K-3);
  *   showCreature — lustro zamiast kartki, w trakcie kreski albo starcia dopiero po jego końcu; showSheet —
  *   kartka od razu (odwołuje czekające lustro); setCreatureBehavior — tryb stworka hosta (atrybut
  *   data-behavior pola lustra i wciśnięty przycisk sterów); setControl — stery od hosta (E6-07): przyciski
- *   sterów widać przy sterach i przy stworku
+ *   sterów (na telefonie uchwyt ich panelu) widać przy sterach i przy stworku; setMuted — dźwięk ekranu
+ *   wyciszony albo nie (wciśnięty przycisk wyciszenia)
  */
 export function createGuestView(
   container,
-  { roomCode, drawing, behaviors = [], onCreatureShown, onBehavior, onPoke, onPoint, onPointGone },
+  {
+    roomCode,
+    drawing,
+    behaviors = [],
+    onCreatureShown,
+    onBehavior,
+    onPoke,
+    onPoint,
+    onPointGone,
+    canMute = false,
+    onMute,
+  },
 ) {
   const view = document.createElement('section');
   view.className = 'guest';
   view.setAttribute('aria-label', 'Widok gościa');
   view.innerHTML = `
     <header class="guest__bar">
-      <p class="guest__room">Pokój <strong class="guest__code"></strong></p>
+      <p class="guest__room"><span class="guest__room-label">Pokój </span><strong class="guest__code"></strong></p>
       <button type="button" class="button button--small guest__fullscreen" aria-pressed="false"
         aria-label="${FULLSCREEN_LABEL}" title="${FULLSCREEN_LABEL}" hidden>
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"
@@ -84,7 +104,7 @@ export function createGuestView(
       </div>
       <div class="guest__creature" hidden></div>
     </div>
-    <div class="guest__steer" role="group" aria-label="Stery stworka" hidden>
+    <div class="guest__steer" id="guest-steer" role="group" aria-label="Stery stworka" hidden>
       <div class="guest__steer-group" role="group" aria-labelledby="guest-behavior-label">
         <span id="guest-behavior-label" class="guest__steer-label">Zachowanie</span>
         <div class="guest__steer-buttons guest__behavior"></div>
@@ -129,6 +149,11 @@ export function createGuestView(
   });
   document.addEventListener('fullscreenchange', showFullscreen);
   showFullscreen();
+
+  // Wyciszenie (E8-03, decyzja użytkownika): tuż za pełnym ekranem — dwa kwadratowe przełączniki obok kodu pokoju.
+  // Na iPhonie, gdzie pełnego ekranu nie ma, zostaje samo wyciszenie.
+  const mute = canMute ? createMuteButton({ className: 'guest__mute', onToggle: (muted) => onMute?.(muted) }) : null;
+  if (mute) fullscreenButton.after(mute.element);
 
   // Kolor tuszu z motywu (--ink w base.css), żeby kreski i podpowiedź miały jedno źródło koloru.
   const strokeStyle = {
@@ -303,8 +328,9 @@ export function createGuestView(
   drawButton.addEventListener('click', showSheetAgain);
 
   // Stery od hosta (E6-07, D-21): przyciski zachowań i szturchnięcia przy lustrze, widoczne tylko przy sterach
-  // i przy stworku — przed oddaniem sterów gość ich nie widzi (niespodzianka). W pionie stoją między lustrem
-  // a „Rysuj dalej”, w poziomie obok lustra (klasa guest--steer przestawia siatkę, guest.css). Wciśnięte
+  // i przy stworku — przed oddaniem sterów gość ich nie widzi (niespodzianka). Na większym ekranie w pionie stoją
+  // między lustrem a „Rysuj dalej”, w poziomie obok lustra (klasa guest--steer przestawia siatkę, guest.css);
+  // na telefonie — w panelu wysuwanym (niżej). Wciśnięte
   // zachowanie to tryb stworka hosta (setCreatureBehavior), więc kliknięcie tylko prosi app.js o zmianę;
   // tryb szturchnięcia należy do gościa jak pióro i idzie z każdym stuknięciem.
   const steerPanel = view.querySelector('.guest__steer');
@@ -325,10 +351,22 @@ export function createGuestView(
     pressMode(pokeButtons, 'mode', pokeMode);
   };
   for (const button of pokeButtons) button.addEventListener('click', onPokeMode);
+  // Panel wysuwany (E8-03): na telefonie stery nie zabierają lustru miejsca — stoją w panelu z lewej, a uchwyt
+  // „Stery” w lewym górnym rogu lustra (w kolejności czytania po lustrze). Wybór zachowania albo szturchnięcia
+  // od razu działa i zamyka panel; odebranie sterów zamyka go razem z przyciskami. Na większym ekranie uchwytu
+  // nie ma, a stery stoją przy lustrze jak dotąd.
+  const drawer = createDrawer({
+    root: view,
+    panel: steerPanel,
+    title: 'Stery',
+    className: 'guest__drawer-handle',
+    choices: '.mode-button',
+  });
+  stage.after(drawer.handle);
   let steerGranted = false;
   function showSteer() {
     const visible = steerGranted && creatureShown;
-    steerPanel.hidden = !visible;
+    drawer.setAvailable(visible);
     view.classList.toggle('guest--steer', visible);
   }
 
@@ -456,14 +494,17 @@ export function createGuestView(
         ? 'Host oddał ci stery: wybierz zachowanie albo stuknij stworka.'
         : 'Stery wróciły do hosta.';
     },
+    setMuted: (muted) => mute?.set(muted),
     destroy() {
       drawButton.removeEventListener('click', showSheetAgain);
       for (const button of behaviorButtons) button.removeEventListener('click', onBehaviorClick);
       for (const button of pokeButtons) button.removeEventListener('click', onPokeMode);
+      drawer.destroy();
       for (const [type, listener] of mirrorEvents) creatureMount.removeEventListener(type, listener);
       creatureMount.removeEventListener('contextmenu', preventDefault);
       creatureMount.removeEventListener('touchstart', preventDefault);
       document.removeEventListener('fullscreenchange', showFullscreen);
+      mute?.destroy();
       // Pełny ekran należy do widoku gościa — następny ekran zaczyna w zwykłym oknie.
       if (document.fullscreenElement) document.exitFullscreen().catch(fullscreenFailed);
       for (const [type, listener] of ringEvents) sheet.canvas.removeEventListener(type, listener);

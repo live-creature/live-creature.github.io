@@ -15,7 +15,7 @@
 // Scenariusz (JSON): { "block": ["*wzorzec*"], "signaling": false, "prelude": "kod JS", "steps": [ { "label": "…", "viewport": {…}, "goto": "./?room=K7QM",
 //   "wait": 300, "pointer": {…} albo [{…}, …], "eval": "wyrażenie JS", "checkOverflow": true,
 //   "separate": [".a", ".b"], "shot": "nazwa" } ] }
-// Kolejność w kroku: viewport → goto → wait → pointer → pinch → eval → przepełnienie i nachodzenie → zrzut.
+// Kolejność w kroku: viewport → goto → wait → pointer → pinch → key → eval → przepełnienie i nachodzenie → zrzut.
 // "pointer": { "type": "mouse" | "touch" | "hover", "target": ".selektor", "path": [[0.2, 0.3], [0.8, 0.5]], "steps": 8, "holdMs": 0 } —
 //   przeciągnięcie prawdziwym wejściem przeglądarki (przechwycenie wskaźnika i touch-action działają jak
 //   na urządzeniu, inaczej niż przy zdarzeniach z eval). Punkty to ułamki prostokąta elementu: [0, 0] to
@@ -34,6 +34,8 @@
 //   Uwaga: po geście dwoma palcami Edge bez okna nie przekazuje już dotyku stronom wczytanym później
 //   (zdarzenia nie docierają, a następny gest powiększa ponad miarę). Kroki z "pinch" dawaj więc na koniec
 //   scenariusza, na jednej wczytanej stronie, a w eval sprawdzaj, że oba palce do niej dotarły.
+// "key": "Escape" — naciśnięcie klawisza z KEYS prawdziwym wejściem przeglądarki. Zdarzenie z eval nie wystarcza:
+//   Esc zamyka okna i panele przez CloseWatcher, a ten słucha tylko prawdziwych klawiszy.
 // "separate": selektory widocznych elementów, z których żadne dwa nie mogą na siebie nachodzić.
 // "prelude": kod wykonywany na każdej wczytanej stronie przed jej skryptami — pomocnicze funkcje dla "eval".
 // viewport: { "width": 412, "height": 915, "dpr": 2.625, "mobile": true } albo nazwa z VIEWPORTS.
@@ -72,6 +74,7 @@ const AFTER_EVAL_MS = 150; // czas na odmalowanie po kliknięciu wykonanym w eva
 const AFTER_POINTER_MS = 150; // czas na odmalowanie po przeciągnięciu
 const POINTER_STEPS = 8; // ruchy na odcinek ścieżki przeciągnięcia, gdy scenariusz nie poda "steps"
 const FRAME_MS = 16; // odstęp między ruchami palców w geście dwoma palcami (klatka ekranu 60 Hz)
+const KEYS = Object.freeze({ Escape: 27 }); // klawisze kroku "key" i ich kody wirtualne (Windows)
 const EXIT_FAIL = 1;
 const EXIT_BLOCKED = 2;
 
@@ -488,6 +491,15 @@ async function runScenario(cdp, scenario, baseUrl) {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   };
 
+  // Klawisz bez znaku (np. Esc): wciśnięcie jako rawKeyDown, tak jak go podaje klawiatura.
+  const pressKey = async (key) => {
+    const code = KEYS[key];
+    if (!code) throw new Error(`nieznany klawisz „${key}” (są: ${Object.keys(KEYS).join(', ')})`);
+    for (const type of ['rawKeyDown', 'keyUp']) {
+      await cdp.send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: code, nativeVirtualKeyCode: code });
+    }
+  };
+
   for (const [index, step] of scenario.steps.entries()) {
     label = step.label ?? step.shot ?? `krok ${index + 1}`;
     const problemsBefore = problems.length;
@@ -528,6 +540,14 @@ async function runScenario(cdp, scenario, baseUrl) {
         await pinch(step.pinch);
       } catch (error) {
         problems.push(`[${label}] gest dwoma palcami: ${error.message.split('\n')[0]}`);
+      }
+      await sleep(AFTER_POINTER_MS);
+    }
+    if (step.key) {
+      try {
+        await pressKey(step.key);
+      } catch (error) {
+        problems.push(`[${label}] klawisz: ${error.message.split('\n')[0]}`);
       }
       await sleep(AFTER_POINTER_MS);
     }

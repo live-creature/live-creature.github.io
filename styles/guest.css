@@ -1,7 +1,7 @@
 /* Widok gościa: pasek statusu u góry, pod nim kartka o proporcjach rysunku, wpisana w resztę ekranu,
    oraz pióro i przyciski poprawiania (w pionie pod kartką, w poziomie w pasku u góry). Po OŻYW u hosta
    w miejscu kartki stoi lustro stworka, a w miejscu narzędzi — „Rysuj dalej”; przy sterach od hosta
-   (E6-07) przy lustrze stoją przyciski zachowań i szturchnięcia. */
+   (E6-07) przy lustrze stoją przyciski zachowań i szturchnięcia — na telefonie w panelu wysuwanym (E8-03). */
 
 /* Odświeżenie przeciągnięciem w dół przerwałoby kreskę i połączenie z pokojem (rysunek przetrwa w pamięci
    karty, D-05, ale gość czekałby na ponowne połączenie). Na kartce blokuje je już touch-action z input.js;
@@ -39,7 +39,8 @@ html:has(.guest) body {
 }
 
 /* Margines boczny jak kartki, komunikatu i narzędzi (12 px), a odstęp mniejszy niż gdzie indziej: obok kodu
-   pokoju i przycisku pełnego ekranu najdłuższy status mieści się bez ucięcia na telefonie 360 px. */
+   pokoju, pełnego ekranu i wyciszenia najdłuższy status mieści się bez ucięcia na telefonie 360 px (z „Pokój”
+   tylko dla czytnika ekranu — niżej). */
 .guest__bar {
   grid-area: bar;
   display: flex;
@@ -75,6 +76,25 @@ html:has(.guest) body {
 .guest__fullscreen[aria-pressed='true'] .fullscreen-enter,
 .guest__fullscreen[aria-pressed='false'] .fullscreen-exit {
   display: none;
+}
+
+/* Wąski telefon w pionie: obok pełnego ekranu i wyciszenia (E8-03) pasek nie zmieści słowa „Pokój”, kodu
+   i najdłuższego stanu naraz (do ok. 410 px szerokości). Kod mówi sam za siebie, więc „Pokój” zostaje tylko
+   dla czytnika ekranu (jak .visually-hidden), a kod i stan są całe. */
+@media (max-width: 420px) {
+  .guest__room-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .guest__code {
+    margin-left: 0;
+  }
 }
 
 /* Status przy prawej krawędzi paska, kod pokoju i przycisk pełnego ekranu — razem po lewej */
@@ -155,6 +175,17 @@ html:has(.guest) body {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
+}
+
+/* Uchwyt panelu sterów (E8-03, tylko na telefonie — base.css): w lewym górnym rogu lustra (scena ma boczny odstęp
+   12 px), nad nim. Stworek stoi zwykle na środku lustra, więc róg rzadko go zasłania. */
+.guest__drawer-handle {
+  grid-area: stage;
+  align-self: start;
+  justify-self: start;
+  position: relative;
+  z-index: 1;
+  margin: var(--space-2) 0 0 calc(var(--space-3) + var(--space-2));
 }
 
 /* Podpowiedź pod płótnem: tekst HTML skaluje się z kartką i nie przechwytuje dotyku */
@@ -300,5 +331,39 @@ html:has(.guest) body {
     align-self: center;
     width: 20rem;
     padding: 0 var(--space-4) var(--space-3) 0;
+  }
+}
+
+/* Mało miejsca — jak panel trybów hosta (E8-03): stery wysuwają się z lewej spod uchwytu w rogu lustra
+   (ui/drawer.js, base.css), więc lustro dostaje całą scenę. Szerokość jak .drawer w base.css (zwykłe stery
+   mają własną), wygląd jak panele hosta: od krawędzi ekranu, wcięcia ekranu w odstępach, zaokrąglony prawy bok. */
+@media (max-width: 600px), (max-height: 500px) {
+  /* Wyrównanie wprost: przeglądarki z wyrównaniem elementów pozycjonowanych wzięłyby środek ze zwykłych sterów
+     (justify-self, a w poziomie align-self) i przesunęły panel z krawędzi albo skróciły go do treści. */
+  .guest__steer {
+    justify-self: start;
+    align-self: stretch;
+    width: min(360px, 100vw - 40px);
+    max-width: none;
+    gap: var(--space-2);
+    padding:
+      calc(var(--space-3) + var(--safe-top))
+      var(--space-3)
+      calc(var(--space-3) + var(--safe-bottom))
+      calc(var(--space-3) + var(--safe-left));
+    border-right: 1px solid var(--border);
+    border-radius: 0 var(--radius) var(--radius) 0;
+    background: color-mix(in srgb, var(--surface) 88%, transparent);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
+  }
+}
+
+/* W poziomie na telefonie stery są w panelu, więc lustro zostaje na całą szerokość — kolumna sterów obok niego
+   (.guest--steer wyżej) zabrałaby mu szerokość paska narzędzi. */
+@media (orientation: landscape) and (max-width: 600px), (orientation: landscape) and (max-height: 500px) {
+  .guest--steer {
+    grid-template-areas: "bar tools" "notice notice" "stage stage";
   }
 }

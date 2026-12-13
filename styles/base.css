@@ -316,6 +316,97 @@ input {
   cursor: not-allowed;
 }
 
+/* Przycisk wyciszenia (ui/mute-button.js, E8-03): kwadrat w wysokości paska, jak pełny ekran u gościa. Ikona
+   pokazuje stan dźwięku, jak w odtwarzaczach: głośnik z falami — gra, przekreślony — wyciszony. */
+.mute-button {
+  flex: none;
+  width: 36px;
+  padding: 0;
+}
+
+.mute-button[aria-pressed='true'] .mute-button__waves,
+.mute-button[aria-pressed='false'] .mute-button__cross {
+  display: none;
+}
+
+/* Panel wysuwany z lewej (ui/drawer.js, E8-03): tryby hosta i stery gościa na telefonie. Na większym ekranie panel
+   stoi w układzie widoku, a uchwyt, nagłówek panelu i tło pod nim są schowane. */
+.drawer-handle,
+.drawer-header,
+.drawer-scrim {
+  display: none;
+}
+
+/* Mało miejsca — ten sam warunek co układ telefonu w host.css i guest.css: panel wjeżdża z lewej na całą wysokość
+   ekranu, a tło przyciemnia resztę widoku i przejmuje stuknięcie obok panelu. Tło i panel mają warstwę 1 i stoją po
+   reszcie widoku (drawer.js wstawia tło tuż przed panelem), więc przykrywają także uchwyt i inne elementy z warstwą 1;
+   panel leży nad tłem. Host podnosi jeszcze kolumnę paneli, w której stoją, nad pole stworka (host.css). Z prawej
+   zostaje pas tła (co najmniej 40 px), w który łatwo stuknąć. Zamknięty panel chowa się dopiero po wyjeździe
+   (visibility z opóźnieniem), a otwierany pokazuje od razu — fokus może wejść w niego od pierwszej chwili. */
+@media (max-width: 600px), (max-height: 500px) {
+  .drawer-handle {
+    display: inline-flex;
+    background: color-mix(in srgb, var(--surface) 88%, transparent);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  }
+
+  .drawer-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+
+  .drawer-header__title {
+    font: 700 1rem/1.2 var(--font-display);
+  }
+
+  .drawer-close {
+    flex: none;
+    width: 36px;
+    padding: 0;
+  }
+
+  .drawer {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 1;
+    width: min(360px, 100vw - 40px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    transform: translateX(-100%);
+    visibility: hidden;
+    transition: transform 200ms ease, visibility 0s 200ms;
+  }
+
+  .drawer[data-open] {
+    transform: none;
+    visibility: visible;
+    transition: transform 200ms ease;
+  }
+
+  .drawer-scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 1;
+    background: rgba(5, 6, 8, 0.65);
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 200ms, visibility 0s 200ms;
+  }
+
+  .drawer-scrim[data-open] {
+    opacity: 1;
+    visibility: visible;
+    transition: opacity 200ms;
+  }
+}
+
 /* Pola tekstowe: fokus pokazuje ramka pola zamiast obrysu */
 .input {
   min-height: 48px;

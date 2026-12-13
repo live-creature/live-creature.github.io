@@ -7,9 +7,9 @@
 // Oko dorysowane to otwór w tuszu, przez który widać tło sceny, z obwódką i źrenicą w kolorze tuszu:
 // jest widoczne także na tuszu ciała i przy każdym zestawie kolorów sceny. Wzrok: źrenica oka
 // dorysowanego i cała kreska oka narysowanego przesuwają się o lookX/lookY z blinking.js.
-// Kadr (E6-06): u hosta w scenę wpisana jest kartka, a lustro u gościa wpisuje w swoją scenę kadr —
-// widoczną scenę hosta w jednostkach rysunku — żeby gość widział stworka w tym miejscu pola hosta,
-// w którym ten naprawdę jest.
+// Kadr (E6-06): lustro u gościa wpisuje w swoją scenę kadr — widoczną scenę hosta w jednostkach rysunku —
+// żeby gość widział stworka w tym miejscu pola hosta, w którym ten naprawdę jest. U hosta w scenę wpisany
+// jest prostokąt kamery (E8-05, camera.js): przy 100% wielkości to kartka.
 // Wszystko, co klatkowe, jest nadpisywane w miejscu (poza w rig.strokes, stan oczu z blinking.js, kadr
 // lustra) — klatka niczego nie tworzy (§4.4).
 
@@ -46,15 +46,15 @@ function squeezeAlongLids(ctx, eye) {
  *   frame?: { x: number, y: number, width: number, height: number },
  * }} options wymiary kartki z migawki K-1 (skala stworka), zdeformowane kreski z rig-a,
  *   styl atramentu sceny, stan oczu z blinking.js (aktualizowany w miejscu) i parametry wyglądu oczu;
- *   frame — prostokąt w jednostkach rysunku wpisywany w scenę zamiast kartki (lustro u gościa
- *   nadpisuje go w miejscu, renderer czyta przy każdym rysowaniu); bez niego — kartka
+ *   frame — prostokąt w jednostkach rysunku wpisywany w scenę zamiast kartki (kadr lustra u gościa,
+ *   kamera u hosta — obaj nadpisują go w miejscu, renderer czyta przy każdym rysowaniu); bez niego — kartka
  * @returns {{ draw: (ctx: CanvasRenderingContext2D, size: { width: number, height: number }) => void }}
  *   draw pasuje do wywołania z createCanvas: scena w pikselach CSS, kartka (albo kadr) wpisana
  *   i wyśrodkowana.
  */
 export function createCreatureRenderer({ width, height, strokes, style, eyes = [], config = CREATURE_CONFIG, frame }) {
-  // Wpisywany prostokąt: kadr lustra albo kartka. U hosta (bez kadru) rysowanie zostaje wywołanie
-  // w wywołanie takie jak przed E6-06 — bez przesunięcia o zerowy róg kadru.
+  // Wpisywany prostokąt: kadr lustra, kamera hosta albo kartka. Kamera przy 100% to kartka z rogiem
+  // w zerze, a przesunięcie o zero nie zmienia przekształcenia — obraz co do piksela jak przed E8-05.
   const view = frame ?? { width, height };
   const { outlineFraction, pupilFraction } = config.eyes;
   // Rola kresek narysowanych oczu — raz, nie w klatce: obrys oka albo jego źrenica (blinking.js

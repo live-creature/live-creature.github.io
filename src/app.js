@@ -1,7 +1,8 @@
 // Punkt wejścia aplikacji: inicjalizacja, łączenie modułów i cykl życia widoków.
 // Nie zawiera fizyki ani szczegółów protokołu (§3.3). Nic nie robi przy imporcie —
 // startuje dopiero po wywołaniu startApp() z index.html. Jako punkt wejścia dotyka przeglądarki
-// wprost: adresu strony, historii, pamięci karty (sessionStorage) i globalnych błędów (§4.1).
+// wprost: adresu strony, historii, pamięci karty (sessionStorage), gestów na oknie (odblokowanie dźwięku)
+// i globalnych błędów (§4.1).
 
 import { APP_CONFIG } from './config/app-config.js';
 import { logger } from './utils/logger.js';
@@ -17,6 +18,8 @@ import {
   roomCodeFromSearch,
 } from './network/network.js';
 import { createGuestCreatureSession, createHostCreatureSession } from './network/creature-session.js';
+import { UNLOCK_EVENTS, audioSupported, createAudioManager } from './audio/audio-manager.js';
+import { playAnimate } from './audio/sounds.js';
 import { keepDrawing } from './drawing/drawing-storage.js';
 import { createDrawing } from './drawing/strokes.js';
 import { BEHAVIOR_NAMES, createCreature, createCreatureMirror } from './creature/creature.js';
@@ -45,6 +48,10 @@ const DEBUG_KEY = 'live-creature.debug';
 // Kod pokoju hosta w pamięci karty: odświeżona strona hosta odzyskuje ten sam pokój, a gość — który zna tylko
 // ten kod — wraca do niego sam. „Wstecz” (wyjście z widoku hosta) zamyka pokój i zapomina kod.
 const HOST_ROOM_KEY = 'live-creature.hostRoom';
+
+// Wyciszenie w pamięci karty (E8-03): odświeżenie strony ani przejście na inny ekran nie włącza dźwięku z powrotem;
+// nowa karta zaczyna z dźwiękiem.
+const MUTED_KEY = 'live-creature.muted';
 
 // Zegar strony dla sesji stworka (E7-00): takt póz hosta (setInterval) i klatki pompy punktu gościa
 // (requestAnimationFrame). Sesja stworka nie zna przeglądarki — dostaje go stąd, a w testach atrapę.
@@ -142,15 +149,20 @@ export function startApp(root) {
  * @param {HTMLElement} root
  */
 function openHostScreen(root) {
+  const storage = tabStorage();
+  const sound = openScreenSound(storage);
   const drawing = createDrawing();
   // Widok powstaje pierwszy: jego przyciski i pole stworka sięgają po sesję stworka dopiero przy zdarzeniu.
   const view = createHostView(root, {
     drawing,
     behaviors: BEHAVIOR_NAMES,
     // OŻYW (K-3): stworek z migawki aktualnego rysunku; pole stworka odsłania się dopiero, gdy stworek
-    // powstał — rysunek, którego silnik nie przyjął, zostawia scenę bez zmian.
+    // powstał — rysunek, którego silnik nie przyjął, zostawia scenę bez zmian. Nowy stworek wita się dźwiękiem
+    // ożywienia (E8-02): kliknięcie OŻYW jest gestem, więc zagra nawet jako pierwszy dźwięk na ekranie.
     onAnimate: () => {
-      if (!drawing.isEmpty && creatures.animate(drawing.snapshot())) view.setCreatureVisible(true);
+      if (drawing.isEmpty || !creatures.animate(drawing.snapshot())) return;
+      view.setCreatureVisible(true);
+      playAnimate(sound.audio);
     },
     // Panel, pole stworka i przełącznik sterów: co z nich dochodzi do stworka (przy sterach u gościa — nic),
     // rozstrzyga sesja stworka.
@@ -159,14 +171,22 @@ function openHostScreen(root) {
     onPoint: (clientX, clientY) => creatures.point(clientX, clientY),
     onPointGone: () => creatures.pointGone(),
     onControl: (granted) => creatures.grantControl(granted),
+    onScale: (value) => creatures.setScale(value),
+    // Wyciszenie (E8-03): przycisk pokazuje stan menedżera dźwięku, a nie samo kliknięcie.
+    canMute: sound.canMute,
+    onMute: (muted) => {
+      sound.setMuted(muted);
+      view.setMuted(sound.audio.muted());
+    },
   });
+  view.setMuted(sound.audio.muted());
   const creatures = createHostCreatureSession({
     createCreature: (snapshot) => createCreature(snapshot, { container: view.creatureMount }),
     clock: PAGE_CLOCK,
     showBehavior: (name) => view.setBehavior(name),
     showControl: (control) => view.setControl(control),
+    showScale: (scale) => view.setScale(scale),
   });
-  const storage = tabStorage();
   let session = null;
   let unsubscribe = () => {};
 
@@ -225,6 +245,7 @@ function openHostScreen(root) {
       unsubscribe();
       session.close();
       removeTabItem(storage, HOST_ROOM_KEY);
+      sound.destroy();
       view.destroy();
     },
   };
@@ -242,6 +263,7 @@ function openHostScreen(root) {
  */
 function openGuestScreen(root, roomCode, { onChangeCode }) {
   const storage = tabStorage();
+  const sound = openScreenSound(storage);
   const drawing = createDrawing();
   // Rysunek tej karty sprzed odświeżenia (D-05) — zanim powstanie widok i połączenie, które wyśle go hostowi.
   const kept = keepDrawing(drawing, { roomCode, storage });
@@ -258,7 +280,13 @@ function openGuestScreen(root, roomCode, { onChangeCode }) {
     onPoke: (clientX, clientY, mode) => creatures.poke(clientX, clientY, mode),
     onPoint: (clientX, clientY) => creatures.point(clientX, clientY),
     onPointGone: () => creatures.pointGone(),
+    canMute: sound.canMute,
+    onMute: (muted) => {
+      sound.setMuted(muted);
+      view.setMuted(sound.audio.muted());
+    },
   });
+  view.setMuted(sound.audio.muted());
   const creatures = createGuestCreatureSession({
     createMirror: (snapshot, skeleton) => createCreatureMirror(snapshot, { container: view.creatureMount, skeleton }),
     clock: PAGE_CLOCK,
@@ -266,6 +294,9 @@ function openGuestScreen(root, roomCode, { onChangeCode }) {
     showSheet: () => view.showSheet(),
     showBehavior: (name) => view.setCreatureBehavior(name),
     showControl: (granted) => view.setControl(granted),
+    // Dźwięk ożywienia u gościa (E8-02, D-17) wyzwala wiadomość z sieci, nie gest: zagra, jeśli gość dotknął już
+    // strony (rysował) — bez tego przeglądarka nie pozwala uruchomić dźwięku, a menedżer po cichu go pomija.
+    announceCreature: () => playAnimate(sound.audio),
   });
 
   /** @type {ReturnType<typeof createGuestConnection> | null} powstaje, gdy identyfikator jest sprawdzony */
@@ -326,7 +357,37 @@ function openGuestScreen(root, roomCode, { onChangeCode }) {
       unsubscribe();
       connection?.close();
       kept.destroy();
+      sound.destroy();
       view.destroy();
+    },
+  };
+}
+
+/**
+ * Dźwięk ekranu (E8-01; host i gość — D-17): menedżer dźwięku i jego odblokowanie gestem. Przeglądarka uruchamia
+ * dźwięk tylko w obsłudze gestu użytkownika, a dźwięki grają później — po OŻYW, u gościa po wiadomości z sieci —
+ * więc kontekst powstaje przy pierwszym geście na ekranie, a wstrzymany przez system wraca przy kolejnym. Nasłuch
+ * w fazie przechwytywania na oknie: przed przyciskami i płótnem, które mogą zatrzymać zdarzenie; bierny, więc nie
+ * opóźnia przewijania ani rysowania. Wyciszenie (E8-03) ekran bierze z pamięci karty i tam je zapisuje.
+ * @param {Storage | null} storage pamięć karty (tabStorage)
+ */
+function openScreenSound(storage) {
+  const audio = createAudioManager();
+  audio.setMuted(readTabItem(storage, MUTED_KEY) !== null);
+  const unlock = () => audio.unlock();
+  for (const type of UNLOCK_EVENTS) window.addEventListener(type, unlock, { capture: true, passive: true });
+  return {
+    audio,
+    // Bez Web Audio nie ma czego wyciszać, więc ekran nie pokazuje przycisku.
+    canMute: audioSupported(),
+    setMuted(muted) {
+      audio.setMuted(muted);
+      if (muted) writeTabItem(storage, MUTED_KEY, '1');
+      else removeTabItem(storage, MUTED_KEY);
+    },
+    destroy() {
+      for (const type of UNLOCK_EVENTS) window.removeEventListener(type, unlock, { capture: true });
+      audio.destroy();
     },
   };
 }
