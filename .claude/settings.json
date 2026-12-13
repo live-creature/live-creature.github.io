@@ -1,4 +1,11 @@
 {
+  "effortLevel": "xhigh",
+  "permissions": {
+    "ask": [
+      "Edit(/.claude/**)",
+      "Edit(/CLAUDE.md)"
+    ]
+  },
   "hooks": {
     "SessionStart": [
       {

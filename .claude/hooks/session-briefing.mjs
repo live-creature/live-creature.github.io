@@ -35,7 +35,7 @@ const HARD_LIMIT = 10000; // limit Claude Code na kontekst z jednego hooka
 const BUDGET = 9600; // celujemy niżej, żeby różnica w liczeniu znaków nie skończyła się ucięciem
 const DRIFT_RESERVE = 350; // miejsce na ostrzeżenie o plikach nowszych niż plan
 const SUMMARY_LIMIT = 300; // podsumowanie etapu ma być krótkie; dłuższe to już dziennik
-const PLAN_LINE_LIMIT = 750; // powyżej tego plan zaczyna puchnąć od dopisków
+const PLAN_LINE_LIMIT = 1100; // powyżej tego plan zaczyna puchnąć od dopisków (19 etapów: ok. 1000 wierszy)
 const MARK_START = '<!-- BRIEFING:START';
 const MARK_END = '<!-- BRIEFING:END';
 // .cache to pliki robocze narzędzi (profil przeglądarki: tysiące plików) — nie są stanem projektu.
@@ -46,10 +46,10 @@ const STDIN_TIMEOUT_MS = 500; // nie czekamy dłużej na dane wejściowe hooka
 // Rodziny rozpoznawane w identyfikatorze modelu rozmowy (do porównania).
 const MODEL_FAMILIES = ['fable', 'opus', 'sonnet', 'haiku'];
 // Co wolno wpisać w wierszu „Model i moc” — decyzja D-19 użytkownika: opus do
-// budowy, fable do kreatywnego podejścia, moc nie niższa niż high. Zmiana tej
-// decyzji to zmiana tych dwóch list.
+// budowy, fable do kreatywnego podejścia, moc nie niższa niż xhigh (od 2026-12-13
+// także bez high). Zmiana tej decyzji to zmiana tych dwóch list.
 const ALLOWED_MODELS = ['opus', 'fable'];
-const ALLOWED_EFFORTS = ['high', 'xhigh', 'max'];
+const ALLOWED_EFFORTS = ['xhigh', 'max'];
 const STAGE_STATUSES = ['TODO', 'IN PROGRESS', 'BLOCKED', 'DONE'];
 
 function parsePlan(text) {
@@ -417,10 +417,14 @@ function check() {
   for (const number of stageNumbers) {
     const stage = stageInfo(plan, number);
     const status = plan.statuses.get(number);
+    // Etap zakończony nie wystartuje już z briefingiem: jego rozmiar niczego nie blokuje (a mapa i sekcja 0
+    // rosną razem z planem), a wiersz „Model i moc” to zapis dawnego zalecenia, nie obowiązująca decyzja.
+    // Pilnujemy etapów, które jeszcze będą otwierane: aktywnego i następnych.
+    const finished = Boolean(status) && status.status === 'DONE' && number !== plan.activeStage;
 
     if (!stage.model) {
       errors.push(`Etap ${number}: brak wiersza „**Model i moc:** model · moc”.`);
-    } else {
+    } else if (!finished) {
       if (!ALLOWED_MODELS.includes(stage.model.model)) {
         errors.push(`Etap ${number}: model „${stage.model.model}” jest poza decyzją D-19 (dozwolone: ${ALLOWED_MODELS.join(', ')}).`);
       }
@@ -456,7 +460,9 @@ function check() {
     const previous = plan.statuses.get(number - 1);
     const reserve = DRIFT_RESERVE + (number > 0 && !(previous && previous.summary) ? SUMMARY_LIMIT + 40 : 0);
     let verdict = 'OK';
-    if (level > 0) {
+    if (finished) {
+      verdict = 'zakończony, rozmiaru nie pilnuję';
+    } else if (level > 0) {
       verdict = 'ZA DŁUGI';
       errors.push(`Briefing dla etapu ${number} nie mieści się w ${BUDGET} znakach — skróć sekcję 0 albo sekcję tego etapu.`);
     } else if (text.length + reserve > BUDGET) {

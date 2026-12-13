@@ -10,7 +10,7 @@
 
 <!-- BRIEFING:START — treść do znacznika END trafia do każdego nowego okna rozmowy; pilnuj zwięzłości (kontrola: --sprawdz) -->
 
-**Live Creature** to aplikacja webowa: host tworzy pokój (kod, link, QR), gość dołącza z telefonu i rysuje stworka, rysunek płynie na żywo do hosta, a po kliknięciu **OŻYW** zamienia się na ekranie hosta w organicznie poruszającą się postać. Technika: czyste ES Modules bez bundlera, Canvas 2D, WebRTC przez PeerJS, hosting statyczny. Zakres pierwszej wersji: jeden gość, stworek u hosta i gościa, sesja tymczasowa, zero kosztów (decyzje: §2).
+**Live Creature** to aplikacja webowa z dwoma trybami (§1). **Zabawa:** host tworzy pokój (kod, link, QR), gość rysuje na telefonie stworka, a po **OŻYW** rysunek ożywa u obu jako organicznie poruszająca się postać. **Pojedynek** (etapy 9–17): host i gość rysują zawodników i walczą 1 na 1. Technika: czyste ES Modules bez bundlera, Canvas 2D, WebRTC przez PeerJS, hosting statyczny. Jeden gość, sesja tymczasowa, zero kosztów (decyzje: §2).
 
 ### 0.1 Stan bieżący
 
@@ -28,11 +28,12 @@
 5. **Oszczędzaj kontekst.** Plan i kod czytaj punktowo, nie całymi plikami bez potrzeby.
 6. **Najpierw czytaj.** Kod zmienianych plików, ich zależności i miejsca wywołań. Nie przebudowuj działającego modułu, nie zmieniaj publicznego API i nie usuwaj funkcji bez sprawdzenia użyć i bez uzasadnienia.
 7. **Nic dużego „przy okazji”.** Refaktoring, zmiana architektury lub protokołu, przebudowa fizyki to osobne zadania: najpierw plan, ryzyka i sposób wycofania.
-8. **Fizyka.** Parametry tylko w `creature-config.js`. Zmiana algorytmu wymaga testów, porównania przed/po i opisu wpływu na stabilność.
+8. **Fizyka.** Parametry tylko w `creature-config.js` (Zabawa) i `fight-config.js` (Pojedynek). Zmiana algorytmu wymaga testów, porównania przed/po i opisu wpływu na stabilność.
 9. **Testy uczciwie.** Po zmianie uruchom testy modułu i test podstawowy (§6.1; T1–T2: `node tools/browser-check.mjs`). Wynik to PASS, FAIL, BLOCKED albo NOT RUN — nie zgłaszaj testu, którego nie wykonano. Prawdziwy telefon i sieć ważą więcej niż emulacja czy dwie karty przeglądarki.
 10. **Zależności i usługi** tylko z uzasadnieniem i zgodą użytkownika; żadnych płatnych (D-07).
 11. **Kod.** Jeden plik — jedna odpowiedzialność (granice: §3.3). Komentarze po polsku, wyjaśniają „dlaczego”; identyfikatory i nazwy plików po angielsku.
 12. **Decyduj w granicach planu.** Decyzje techniczne podejmuj sam i nazwij je jednym zdaniem. Pytaj tylko o zakres, koszty, konta, instalacje, zmianę decyzji z §2 i testy, których nie zrobisz sam (telefon, sieć). Faktów nie zgaduj — sprawdzaj; ZAŁOŻENIE z §2 potwierdź w zadaniu rewizji danymi albo pytaniem.
+13. **System pracy pod kluczem.** Sekcji 0, §6.4, §8, `.claude/` i `CLAUDE.md` nie zmieniasz bez zgody użytkownika: propozycja, zgoda, potem odciski (§8.3).
 
 ### 0.3 Przebieg rozmowy
 
@@ -70,6 +71,7 @@ Live Creature to aplikacja webowa działająca w przeglądarce, bez instalacji:
 - Host klika **OŻYW**. Aplikacja analizuje rysunek i zamienia go w poruszającą się postać na ekranie hosta.
 - Host przełącza zachowania stworka: autonomiczne odkrywanie, podążanie za kursorem, tryb impreza.
 - Projekt rośnie modułowo: nowe animacje i zachowania nie wymagają przebudowy całości.
+- Od etapu 9 aplikacja ma dwa tryby wybierane w oknie startowym (D-22): **Zabawa** — wszystko powyżej — i **Pojedynek**, czyli gra 1 na 1 (§1.5).
 
 ### 1.2 Role i przepływ pokoju
 
@@ -118,11 +120,22 @@ Pierwsza wersja (MVP) jest gotowa, gdy:
 - aplikacja działa przez HTTPS na darmowym hostingu;
 - lista testów regresji i stan w tym pliku są aktualne.
 
-Odpowiada to etapom 0–4 razem z wdrożeniem testowym z E3-07. Etapy 5–9 podnoszą jakość ruchu, dodają zachowania, hosting docelowy i dźwięk oraz zamykają publikację.
+Odpowiada to etapom 0–4 razem z wdrożeniem testowym z E3-07. Etapy 5–8 podnoszą jakość ruchu, dodają zachowania, hosting docelowy i dźwięk; etapy 9–17 budują tryb Pojedynek (§1.5), a etap 18 zamyka publikację obu trybów.
 
 Kolejność priorytetów: najpierw niezawodny przepływ host–gość i poprawne dane rysunku, potem stabilne ożywienie, dopiero potem zachowania, efekty i muzyka.
 
-Poza pierwszą wersją (świadomie odłożone, lista w §7.4): wielu gości, zapis stworków, suwaki fizyki na żywo, oznaczanie części rysunku, gwarancja działania na iOS, jakiekolwiek płatne usługi.
+Poza pierwszą wersją (świadomie odłożone, lista w §7.4): wielu gości, zapis stworków, suwaki fizyki na żywo, gwarancja działania na iOS, jakiekolwiek płatne usługi.
+
+### 1.5 Pojedynek
+
+Drugi tryb aplikacji (D-22…D-28): własna gra w gatunku fizycznych pojedynków. Bierzemy reguły gatunku — starcie 1 na 1, rundy, arena, z której można spaść — a wygląd, arenę i nazwy mamy własne. Do E18-06 tryb jest ukryty na publicznej stronie.
+
+1. Host wybiera „Pojedynek” w oknie startowym i dostaje pokój jak w Zabawie; gość dołącza tym samym linkiem albo kodem, a tryb poznaje od hosta.
+2. Każdy rysuje własnego zawodnika: wybiera część z palety (głowa, kręgosłup, ręka, noga, oczy), a kreska w kolorze części od razu nią jest (D-24). Limit tuszu jest wspólny, a proporcje dają cechy (D-27). Podgląd pokazuje, jak silnik zrozumiał rysunek; przeciwnika widać dopiero na arenie.
+3. Gdy obaj potwierdzą gotowość, zawodnicy stają na arenie: jedna platforma z krawędziami, grawitacja, widok z boku (D-23).
+4. Walka toczy się w czasie rzeczywistym (D-25): stuknięcie odpycha własnego zawodnika od miejsca stuknięcia, a przytrzymanie ładuje siłę; „Szarża” to przycisk, a potem proca; „Obrona” to krótko parowanie, a przytrzymana — blok. Każde działanie kosztuje energię, która wraca z czasem.
+5. Rani rozpędzona część ciała. Rundę przegrywa ten, komu skończy się życie albo kto wypadnie z areny; mecz trwa do 3 wygranych rund (D-26).
+6. Bez drugiego gracza można walczyć z botem (D-28).
 
 ## 2. Decyzje
 
@@ -148,9 +161,16 @@ Statusy: **POTWIERDZONA** — wybór użytkownika. **ZAŁOŻENIE** — przyjęte
 | D-16 | Testy jednostkowe wbudowanym `node --test`, bez zależności | ZAŁOŻENIE | — | Logika jest oddzielona od DOM, żeby dało się ją uruchomić w Node. Sprawdzone w E0-02: działa bez `package.json`. |
 | D-17 | Dźwięk gra u hosta i u gościa, każdy z własnym wyciszeniem (zmiana z 2026-12-12: pierwotnie tylko u hosta, bo stworka pokazywał tylko host) | POTWIERDZONA 2026-12-12 | — | Moduł `audio/` nie zna roli: każda strona ma własny menedżer dźwięku i kontrolki (E8-03). U gościa dźwięk wyzwala wiadomość z sieci (nowy stworek w lustrze), a przeglądarka uruchamia dźwięk dopiero po geście na stronie — zagra, jeśli gość wcześniej jej dotknął (rysował, stuknął). W jednym pokoju telefon gra z opóźnieniem lustra; to echo gość wycisza u siebie. |
 | D-18 | Komentarze i dokumentacja po polsku; identyfikatory i nazwy plików po angielsku | ZAŁOŻENIE | na życzenie | Zasada 11 w §0.2. |
-| D-19 | Liczy się efekt, nie oszczędność: opus do budowy, fable tylko do etapów wymagających kreatywnego podejścia; moc high, xhigh albo max — bez sonnet i bez niższych mocy | POTWIERDZONA 2026-12-09 | — | Zalecenie stoi w wierszu „Model i moc” każdego etapu (przydział do etapów zaproponował asystent); hook pokazuje je na starcie okna i zgłasza inny model, a `--sprawdz` odrzuca wartości spoza tej decyzji. |
+| D-19 | Liczy się efekt, nie oszczędność: opus do budowy, fable tylko do etapów wymagających kreatywnego podejścia; moc xhigh albo max — bez sonnet i bez niższych mocy (zmiana z 2026-12-13: odpadło też high — z obserwacji użytkownika model się na nim męczy) | POTWIERDZONA 2026-12-13 | — | Zalecenie stoi w wierszu „Model i moc” każdego etapu (przydział do etapów zaproponował asystent); hook pokazuje je na starcie okna i zgłasza inny model, a `--sprawdz` odrzuca wartości spoza tej decyzji w etapach do zrobienia. Nowe okno startuje domyślnie na xhigh (`effortLevel` w `.claude/settings.json`); max użytkownik wybiera sam poleceniem `/effort`. |
 | D-20 | Szturchnięcie ma dwa tryby do przełączania: sprężysty — stworek odskakuje i wraca w miejsce z rysunku; przesuwający — stworek sunie po scenie i w nowym miejscu wraca do kształtu z rysunku (do pionu, bez obrotu). Docelowo przesuwający | POTWIERDZONA 2026-12-10 | — | K-3: `poke` dostaje tryb. Silnik dostaje ruchomą kotwicę (przesunięcie pozy spoczynkowej) i granice sceny w jednostkach rysunku już w E6-00, nie w E6-02 — Odkrywca i Podążanie użyją tej samej kotwicy. Przełącznik w piaskownicy i u hosta (w E6-05 trafia do panelu trybów). Gość widzi przesunięcia w lustrze stworka hosta (D-02). |
 | D-21 | Host może oddać gościowi stery stworka: wtedy steruje tylko gość — tryby, szturchnięcie i palec — a host ogląda jak gość; host w każdej chwili odbiera stery i całe sterowanie znika u gościa. Zanim host odda stery, gość go nie widzi („niespodzianka”) | POTWIERDZONA 2026-12-10 | — | Polecenia gościa idą do hosta (K-2), który prowadzi jedyny silnik (D-02), a gość widzi skutek w lustrze. Stery wracają do hosta także po rozłączeniu gościa; nowy gość zaczyna bez sterów. OŻYW zostaje u hosta. Realizacja: E6-07. |
+| D-22 | Aplikacja ma dwa tryby wybierane w oknie startowym: „Zabawa” (wszystko sprzed etapu 9, bez zmian) i „Pojedynek” (gra). Najpierw powstaje Pojedynek, a etap publikacji jest ostatni i obejmuje oba tryby | POTWIERDZONA 2026-12-13 | — | Tryb jest cechą pokoju: wybiera go host, a gość dostaje go od hosta (E9-02). Pojedynek w budowie jest ukryty na publicznej stronie do E18-06 — odsłonięcie następuje po testach przed publikacją. Złożenie każdego trybu ma własny moduł w `src/modes/`. |
+| D-23 | Pojedynek: host i gość rysują własnych zawodników i walczą 1 na 1 w czasie rzeczywistym, w widoku z boku, na arenie z grawitacją. To własna gra w gatunku fizycznych pojedynków: bierzemy reguły gatunku, a wygląd, arenę i nazwy mamy własne | POTWIERDZONA 2026-12-13 | — | Własny silnik w `src/fight/` obok silnika Zabawy (§3.6); walkę liczy host, a gość widzi lustro (D-02); D-01 bez zmian. Pierwsza wersja: jedna prosta arena (platforma z krawędziami) i bez broni — reszta w §7.4. |
+| D-24 | Zawodnik ma oznaczone części ciała: gracz wybiera część z palety — głowa, kręgosłup, ręka, noga, oczy, każda w swoim kolorze — a narysowana kreska od razu nią jest | POTWIERDZONA 2026-12-13 | E10-02 | Role kresek (K-1) są w Pojedynku obowiązkowe; w Zabawie dalej zgaduje heurystyka (D-03). ZAŁOŻENIE asystenta do potwierdzenia w E10-02: jedna głowa, jeden kręgosłup, najwyżej dwie ręce i dwie nogi. |
+| D-25 | Sterowanie szturchnięciem: stuknięcie odpycha własnego zawodnika od miejsca stuknięcia (jak tryb przesuwający, D-20), a przytrzymanie ładuje siłę. Atak specjalny „szarża”: przycisk z boku ekranu, potem proca — odciągnij od zawodnika i puść. Przycisk obrony: krótko — parowanie (odbija cios i ogłusza atakującego), przytrzymany — blok (mniej obrażeń i odrzutu, bez ruchu) | POTWIERDZONA 2026-12-13 | — | Każde działanie kosztuje energię, która wraca z czasem. Ten sam gest palcem i myszą; zamiary gościa idą do hosta od początku meczu (stery z D-21 dotyczą tylko Zabawy). Realizacja: E12, skutki ciosów — E13. |
+| D-26 | Rundę przegrywa ten, komu skończy się życie albo kto wypadnie z areny; mecz do 3 wygranych rund | POTWIERDZONA 2026-12-13 | — | Pasek życia: mocniejsze uderzenie zabiera więcej. Limit czasu rundy i dogrywka to ustawienia meczu (E15-01). |
+| D-27 | Kształt rysunku wpływa na walkę: limit tuszu jest wspólny, a proporcje dają cechy (zasięg, masa, siła ciosu) | POTWIERDZONA 2026-12-13 | E17-02 | Limit i miernik tuszu na kartce (E14-03); cechy i ich wyważenie w E17, sprawdzane testami bot kontra bot. |
+| D-28 | Przeciwnik-bot: trening bez drugiego gracza i automatyczne testy balansu | POTWIERDZONA 2026-12-13 | — | Bot steruje tymi samymi zamiarami co gracz (E15-02), więc testuje prawdziwą grę. |
 
 ## 3. Architektura
 
@@ -175,9 +195,9 @@ Struktura docelowa. Pliki powstają dopiero wtedy, gdy pojawia się realna odpow
 live_creature/
 ├── plan_pracy_live_creature.md   # jedyne źródło prawdy (ten plik)
 ├── CLAUDE.md                     # awaryjny wskaźnik do planu dla asystenta
-├── .claude/                      # mechanizm sesji: hook i skrypt briefingu (§8)
+├── .claude/                      # mechanizm sesji: hook, skrypt briefingu, agent audytu, ustawienia, odciski (§8)
 ├── index.html
-├── README.md                     # instrukcja dla hosta i gościa (E9-05)
+├── README.md                     # instrukcja dla hosta i gościa (E18-05)
 ├── assets/
 │   ├── images/
 │   └── audio/
@@ -188,6 +208,9 @@ live_creature/
 │   └── host.css
 ├── src/
 │   ├── app.js                    # inicjalizacja i łączenie modułów
+│   ├── modes/                    # złożenie trybu z widoków, sesji i silnika (D-22)
+│   │   ├── play-mode.js          # Zabawa: dotychczasowy przepływ, wydzielony z app.js (E9-01)
+│   │   └── fight-mode.js         # Pojedynek: kartka zawodnika, mecz, sieć
 │   ├── config/
 │   │   └── app-config.js         # ustawienia aplikacji, limity, flagi
 │   ├── ui/
@@ -200,6 +223,10 @@ live_creature/
 │   │   ├── room-ui.js            # kod, link, QR
 │   │   ├── qr-code.js            # kod QR z linku: biblioteka z vendor/ i obraz SVG
 │   │   ├── status-ui.js          # komunikaty i stan połączenia
+│   │   ├── sheet-ui.js           # kartka z narzędziami: gość w Zabawie i obaj gracze w Pojedynku (E14-01)
+│   │   ├── part-palette.js       # paleta części ciała na kartce zawodnika (E14-02)
+│   │   ├── fight-input.js        # mysz i dotyk → zamiary gracza: piaskownica, host i gość (E12-05)
+│   │   ├── fight-ui.js           # ekran walki: paski, wynik, przyciski szarży i obrony (E15-03)
 │   │   └── confirm-dialog.js     # okno potwierdzenia nieodwracalnej akcji
 │   ├── drawing/
 │   │   ├── canvas.js             # płótno: rozdzielczość, skalowanie, rysowanie kresek
@@ -216,6 +243,7 @@ live_creature/
 │   │   ├── protocol.js           # format i wersja wiadomości (kontrakt K-2)
 │   │   ├── drawing-receiver.js   # u hosta: zmiany rysunku gościa do modelu, mapa kresek, prośba o migawkę
 │   │   ├── creature-session.js   # stworek hosta i lustro gościa: OŻYW, tryby, pozy, stery, palec (bez DOM, zegar z app.js)
+│   │   ├── fight-session.js      # pojedynek host–gość: gotowość, zamiary gościa, pozy, zdarzenia, wstrzymanie (bez DOM, od E14-05)
 │   │   └── transport-queue.js    # kolejka, grupowanie, kontrola przepływu
 │   ├── creature/
 │   │   ├── creature.js           # publiczne API silnika (kontrakt K-3)
@@ -250,6 +278,18 @@ live_creature/
 │   │   └── render/
 │   │       ├── creature-renderer.js
 │   │       └── pose-buffer.js    # bufor póz lustra: opóźnienie i interpolacja
+│   ├── fight/                    # Pojedynek (§3.6): własny silnik obok creature/
+│   │   ├── fight-config.js       # wszystkie parametry pojedynku
+│   │   ├── fighter-parser.js     # rysunek z rolami → opis zawodnika: łańcuchy, oczy, cechy
+│   │   ├── fighter-body.js       # ciało zawodnika: węzły, poza z rysunku, równowaga
+│   │   ├── arena.js              # platforma, kolizje z podłożem, granice wypadnięcia
+│   │   ├── controls.js           # zamiary gracza: stuknięcie z ładowaniem, szarża, obrona, energia
+│   │   ├── hits.js               # kolizje zawodników, ciosy, życie
+│   │   ├── fight-world.js        # symulacja walki stałym krokiem: arena i zawodnicy (E11-02, drugi zawodnik E13-01)
+│   │   ├── match.js              # stan meczu: odliczanie, rundy, wynik
+│   │   ├── bot.js                # przeciwnik sterowany przez program (D-28)
+│   │   ├── fight-scene.js        # scena walki u hosta: płótno i pętla (od E10-04)
+│   │   └── fight-mirror.js       # lustro walki u gościa
 │   ├── audio/
 │   │   ├── audio-manager.js      # Web Audio API
 │   │   └── sounds.js             # dźwięki syntezowane, bez plików (E8-02)
@@ -261,14 +301,18 @@ live_creature/
 │   ├── peerjs/
 │   └── qrcode-generator/
 ├── dev/
-│   └── sandbox.html              # próby silnika stworka bez sieci (E4-01)
+│   ├── sandbox.html              # próby silnika stworka bez sieci (E4-01)
+│   └── fight-sandbox.html        # próby zawodnika i walki bez sieci (E10-04)
 ├── tools/
 │   ├── dev-server.mjs            # lokalny serwer statyczny, dostępny z telefonu (§3.5)
 │   ├── browser-check.mjs         # test stron w Edge bez okna: konsola, przepełnienia, zrzuty (§3.5)
 │   ├── stamp-assets.mjs          # wersje modułów i stylów w adresach w index.html (§3.1, §3.5)
-│   └── creature-stage-tests.mjs  # ruch i oczy stworka na realistycznych rysunkach, bez przeglądarki (§3.5)
+│   ├── check-all.mjs             # wszystkie sprawdzenia jednym poleceniem, z tabelą wyników (§3.5)
+│   ├── system-lock.mjs           # odciski systemu pracy: co zmieniło się bez zatwierdzenia (§8.3)
+│   ├── creature-stage-tests.mjs  # ruch i oczy stworka na realistycznych rysunkach, bez przeglądarki (§3.5)
+│   └── fight-stage-tests.mjs     # fizyka, sterowanie, starcie i balans pojedynku bez przeglądarki (§3.6)
 └── tests/
-    ├── unit/                     # testy `node --test`, plik `nazwa.test.js` na moduł; `fake-*.js` to wspólne atrapy (np. Web Audio)
+    ├── unit/                     # testy `node --test`, plik `nazwa.test.js` na moduł; `fake-*.js` to wspólne atrapy (np. Web Audio); `structure`, `plan`, `session-briefing` i `system-lock` pilnują struktury i systemu pracy
     └── browser/                  # scenariusze `browser-check` (np. rysowanie prawdziwym wejściem)
 ```
 
@@ -283,6 +327,8 @@ live_creature/
 | `ui/` | wyświetlanie stanu i obsługę kontrolek | nie zawiera algorytmów fizyki |
 | `audio/` | dźwięki i `AudioContext` | nie steruje siecią |
 | `utils/` | małe wspólne narzędzia | nie jest schowkiem na dowolny kod |
+| `modes/` | złożenie jednego trybu: jego widoki, sesja i silnik (D-22) | nie zawiera fizyki, protokołu ani tras aplikacji |
+| `fight/` | Pojedynek: opis zawodnika, fizykę walki, ciosy, mecz, scenę i lustro walki (§3.6) | nie zmienia silnika Zabawy (`creature/`) i nie zna PeerJS |
 
 ### 3.4 Kontrakty danych
 
@@ -294,6 +340,8 @@ Kontrakt to ustalony kształt danych lub API na styku modułów. Zadanie, które
 | K-2 | Protokół wiadomości | E3-02, E6-06, E6-07 | obowiązuje (wersja 1) |
 | K-3 | API silnika stworka | E4-01, E6-00, E6-03, E6-05, E6-06, E6-07, E8-05 | obowiązuje (wersja 7) |
 | K-4 | Interfejs zachowania | E6-01, E6-03 | obowiązuje (wersja 2) |
+| K-5 | Opis zawodnika (Pojedynek) | E10-02 | planowany |
+| K-6 | API walki: świat, zamiary gracza, zdarzenia | E11-02, E12-01, E13-03 | planowany |
 
 Wymagania znane już teraz:
 
@@ -320,15 +368,30 @@ Wymagania znane już teraz:
 - Test w przeglądarce: `node tools/browser-check.mjs` — Edge wbudowany w Windows, bez okna i bez instalacji. Sam startuje serwer na 127.0.0.1, otwiera start, hosta i gościa w rozmiarach telefonu (pion, poziom) i laptopa, zgłasza błędy konsoli, nieudane żądania, poziome przepełnienie i nachodzące na siebie elementy. Wynik: PASS, FAIL (kod 1) albo BLOCKED (kod 2); zrzuty w `.cache/browser-check/shots/`. `--url https://live-creature.github.io/` sprawdza wdrożenie, `--scenario plik.json` — własne kroki (format w nagłówku narzędzia), w tym przeciągnięcia prawdziwą myszą i dotykiem, sam ruch myszy (`"hover"`) oraz gest dwoma palcami (`"pinch"`; po nim Edge bez okna nie przekazuje dotyku stronom wczytanym później, więc takie kroki idą na koniec scenariusza); rysowanie: `--scenario tests/browser/drawing.json` (pełnego ekranu Edge bez okna zawsze odmawia, więc kroki E3-11 podstawiają przeglądarkę — prawdziwe przełączenie sprawdza telefon); dźwięk: `--scenario tests/browser/sound.json` (E8: kontekst dźwięku powstaje dopiero przy prawdziwym geście, jeden na ekran hosta i gościa, i zamyka się razem z ekranem; ostrzeżenie autoodtwarzania w konsoli to FAIL). Serwer sygnalizacji PeerJS jest w testach zablokowany, chyba że scenariusz ma `"signaling": true` — jak `tests/browser/joining.json` (host i goście w ramkach jednej karty, prawdziwy serwer; wynik zależy od internetu) , `tests/browser/sharing.json` (link, kopiowanie, QR) i `tests/browser/live-drawing.json` (gość w ramce rysuje prawdziwą myszą — `"frame"` w kroku; host ma ten sam rysunek po kreskach, cofnięciu, wyczyszczeniu, starciu gumką, zerwaniu połączenia (gość wraca sam) i odświeżeniu strony gościa, opóźnienie mierzone od puszczenia myszy) i `tests/browser/host-recovery.json` (host i gość w osobnych ramkach: odświeżenie hosta z tym samym kodem, utrata serwera sygnalizacji, zamknięcie pokoju „Wstecz” i zamknięciem karty hosta — ten krok czeka na koniec serii prób, ok. 50 s) i `tests/browser/mirror.json` (lustro stworka u gościa, E6-06: host i gość w osobnych ramkach; ruch lustra porównany z hostem klatka po klatce — opóźnienie, odchylenie środka tuszu, skoki poza klatkami mrugnięcia — w spoczynku, marszu, tańcu, po szturchnięciu, zmianie kadru i wielkości stworka (E8-05); „Rysuj dalej”, OŻYW w trakcie kreski, szybkie przełączanie trybów i OŻYW, opóźnienia sieci z zatorami, zerwanie, odświeżenie gościa i hosta; ok. 1,5 min) i `tests/browser/steering.json` (stery dla gościa, E6-07: przed oddaniem sterów gość nie ma przycisków; po oddaniu jego przyciski, stuknięcia oraz palec i kursor na lustrze — prawdziwym wejściem — sterują stworkiem hosta, a panel i kursor hosta nie; punkt palca najwyżej co 66 ms, stery oddane przy kartce wracają gościa do lustra; odebranie sterów, zerwanie, odświeżenie gościa i nowy gość oddają stery hostowi i kasują punkt gościa (próba kontrolna na żywym punkcie); szybkie przełączanie sterów przy opóźnieniach sieci, układ w pionie i poziomie — na telefonie stery w panelu wysuwanym z lewej (E8-03; panel trybów hosta sprawdza `tests/browser/animate.json`): otwarcie uchwytem, zamknięcie wyborem, Esc (krok `"key"` — prawdziwy klawisz, bo `CloseWatcher` pomija zdarzenia z kodu), stuknięciem w tło i odebraniem sterów; ok. 80 s). Emulacja nie zastępuje telefonu: dotyk, gesty i sieć sprawdza użytkownik (§6.3).
 - Testy ruchu stworka: `node tools/creature-stage-tests.mjs` (ok. 55 s) — parser i szkielet na realistycznych rysunkach, bez przeglądarki: wybór oczu i głowy, ruchy łagodne i gwałtowne, rozciąg tuszu, energia, gładkość pozy, wydajność przy limitach K-1, szturchnięcie (oba tryby, brzeg sceny) i zachowania (prawdziwy rejestr i tryby testowe: przełączanie w ruchu i szybkie, bez błędów trybów; odkrywca: minuta zwiedzania sceny i szturchnięcie w marszu; podążanie: minuta kursora po scenie, punkt za sceną i szturchnięcie w marszu; grubość trybu ×1,45: seria kopnięć i stuknięć w ścianę z progami ciała z rysunku; impreza: minuta tańca, takt i wzrok, szturchnięcie w tańcu, wyjście z tańca) oraz lustro u gościa (poza hosta przez JSON i sieć z rozrzutem, zatorami i luką do bufora i ciała lustra: wierność tuszu, płynność, opóźnienie, koszt przy limicie K-1) i największą wielkość stworka (E8-05: scena laptopa i telefonu w pionie i poziomie — uderzenia w ścianę, odkrywca, impreza i podążanie zostają w scenie). Wynik PASS albo FAIL (kod 1); progi z uzasadnieniem w nagłówku narzędzia. Uruchamiaj po zmianach w fizyce, deformacji, oczach, szturchnięciu, zachowaniach albo ich parametrach i na koniec etapu.
 - Kontrola planu i briefingu: `node .claude/hooks/session-briefing.mjs --sprawdz`.
+- Wszystkie sprawdzenia jednym poleceniem: `node tools/check-all.mjs` — zestaw szybki (ok. 20 s): wersje plików, testy jednostkowe (ze strukturą, planem i odciskami systemu pracy), kontrola planu i test podstawowy T1–T2. `--pelny` dokłada testy etapu (`tools/*-stage-tests.mjs`) i wszystkie scenariusze z `tests/browser/` — kilkanaście minut, po kolei, bo dzielą profil przeglądarki; `--tylko nazwa,nazwa` wybiera pozycje. Na końcu tabela PASS, FAIL albo BLOCKED z czasem każdej pozycji i kod 1, gdy cokolwiek nie ma PASS; pełne wyjście pozycji leży w `.cache/check-all/`.
+- Struktura repozytorium ma testy w `node --test` (`tests/unit/structure.test.js`): kto kogo może importować (§3.3, wejście do silnika z K-3, lista z §3.6), brak cykli importów, globale przeglądarki tylko w modułach z prawem do DOM (§4.1), moduły bez DOM importowalne w Node, test na moduł, drzewo z §3.2 zgodne z plikami. Nowa zależność między obszarami albo nowy wyjątek to zmiana w tym teście — czyli zmiana systemu pracy (§8.3).
+
+### 3.6 Pojedynek — konstrukcja
+
+Ustalenia konstrukcyjne trybu Pojedynek (D-22…D-28) — punkt wyjścia dla etapów 9–17. Etap, który zmienia któreś z nich, poprawia je tutaj; kontrakty (opis zawodnika, API walki, wiadomości) trafiają do §3.4, gdy powstaną.
+
+- **Osobny silnik.** Pojedynek żyje w `src/fight/`, a silnik Zabawy (`creature/`, K-3) zostaje bez zmian. Rdzeń fizyki walki jest własny, bo sprężyny i ograniczenia Zabawy trzymają jeden łańcuch przy stałej pozie, bez sił zewnętrznych. Z `creature/` Pojedynek importuje tylko gotowe klocki, bez ich zmiany — to wyjątek od K-3 z listą: `skin.js`, `render/creature-renderer.js`, `render/pose-buffer.js`, `animation/blinking.js`, `animation/gaze.js` i `body-trail.js`. Etap, który potrzebuje innego modułu albo zmiany wspólnego, dopisuje go tutaj i dowodzi testami, że Zabawa działa jak dotąd.
+- **Świat.** Arena ma własne jednostki i widok z boku; kamera wpisuje całą arenę w ekran (jak `camera.js`), a zawodnik jest skalowany z kartki do wielkości areny. Dane areny — platforma, miejsca startu, granice wypadnięcia — stoją w ustawieniach.
+- **Zawodnik.** Opis powstaje z ról K-1: kręgosłup od miednicy do szyi, głowa, ręce i nogi jako osobne łańcuchy zaczepione na kręgosłupie, oczy. Kreski tej samej roli leżące razem to jedna kończyna. Tusz każdej części jest przypięty do jej łańcucha, a jego rozrzut daje masy i promienie do kolizji.
+- **Fizyka** (ZAŁOŻENIE — potwierdza pomiarami E11-01). Wszystkie węzły zawodnika to jeden układ cząstek liczony stałym krokiem własnym integratorem: grawitacja i impulsy, jedna pętla ograniczeń (łańcuchy, stawy, podłoże, drugi zawodnik) oraz dopasowanie do pozy z rysunku zaczepionej w środku masy — kręgosłup sztywniej, kończyny luźniej, więc dobijają za ciałem. Postawę pionową zawodnik trzyma tylko przy kontakcie z podłożem; ogłuszony wiotczeje i po chwili wstaje. Kolejność zawodników w obliczeniach nie może dawać przewagi. W zapasie jest wariant pozycyjny (korekty położeń zamiast sprężyn), gdyby sprężyny okazały się niestabilne.
+- **Sterowanie.** Gracz wydaje zamiary — stuknięcie z siłą, szarża z wektorem naciągu, obrona wciśnięta albo puszczona. Zamiar to dane bez DOM: tak samo powstaje z myszy, dotyku, bota i wiadomości od gościa; gesty zamienia na zamiary jeden moduł (`ui/fight-input.js`) — ten sam w piaskownicy, u hosta i u gościa. Impuls stuknięcia rozkłada się wokół najbliższej części ciała (jak w `poke.js`), więc ta część rusza pierwsza i przez chwilę jest „uderzająca”.
+- **Ciosy.** Ranią tylko części uderzające — pchnięte stuknięciem albo całe ciało w szarży — proporcjonalnie do prędkości względnej przy kontakcie; sam dotyk nie rani. Cios daje odrzut, ogłuszenie i krótkie zatrzymanie symulacji; blok go osłabia, a parowanie odbija. Cios da się skorygować wstecz w oknie z ustawień: spóźnione parowanie gościa cofa obrażenia i ogłusza atakującego. Walka ogłasza zdarzenia (`hit`, `parry`, `ko`, `ringout`), z których korzystają dźwięk, ekran i sieć.
+- **Sieć.** Walkę liczy tylko host (D-02). Gość dostaje stan meczu, pozy obu zawodników i zdarzenia, a wysyła zamiary z chwilą pozy, którą widział (`seenAt`). Lustro Zabawy jest 240–310 ms za hostem (pomiar E6-07), więc lustro walki ma własną częstość póz i bufor, stuknięcie trafia przez ślad ciała (jak w `body-trail.js`), a parowanie host ocenia według chwili, którą gość widział — z korektą ciosu wstecz. Zerwanie, cisza gościa ponad próg z ustawień i ukryta karta hosta wstrzymują mecz.
+- **Granice.** Dostęp do DOM mają tylko `fight/fight-scene.js`, `fight/fight-mirror.js`, `modes/` i `ui/`; parametry stoją w `fight/fight-config.js`. Logika ma testy `node --test`, a ruch i walka — testy etapu `tools/fight-stage-tests.mjs` i piaskownicę `dev/fight-sandbox.html`.
 
 ## 4. Standardy techniczne
 
 ### 4.1 Kod i moduły
 
 - Jeden moduł — jedna odpowiedzialność, w granicach z §3.3. Publiczne API modułu jest małe i jawne.
-- Bez efektów ubocznych przy imporcie: moduł nic nie robi, dopóki ktoś nie wywoła jego funkcji. Dostęp do DOM mają tylko `ui/`, `drawing/canvas.js`, `drawing/input.js`, `creature/creature.js` (wejście silnika: scena w kontenerze i atrament `--ink` — K-3), `creature/mirror.js` (lustro u gościa: to samo plus własna pętla klatek), renderer stworka oraz `app.js` jako punkt wejścia (adres strony, kontener aplikacji, globalne błędy).
+- Bez efektów ubocznych przy imporcie: moduł nic nie robi, dopóki ktoś nie wywoła jego funkcji. Dostęp do DOM mają tylko `ui/`, `drawing/canvas.js`, `drawing/input.js`, `creature/creature.js` (wejście silnika: scena w kontenerze i atrament `--ink` — K-3), `creature/mirror.js` (lustro u gościa: to samo plus własna pętla klatek), renderer stworka oraz `app.js` jako punkt wejścia (adres strony, kontener aplikacji, globalne błędy). W Pojedynku — lista w §3.6.
 - Logika bez DOM (model rysunku, protokół, parser, fizyka) ma testy jednostkowe w `tests/unit/`.
-- Konfiguracja w jednym miejscu: aplikacja w `config/app-config.js`, stworek w `creature/creature-config.js`. Żadnych liczb „z powietrza” rozsianych po kodzie.
+- Konfiguracja w jednym miejscu: aplikacja w `config/app-config.js`, stworek w `creature/creature-config.js`, pojedynek w `fight/fight-config.js`. Żadnych liczb „z powietrza” rozsianych po kodzie.
 - Komentarze po polsku wyjaśniają powód decyzji i nieoczywiste algorytmy; nie powtarzają kodu. Identyfikatory i nazwy plików po angielsku.
 - Błędy trafiają do `utils/logger.js` i nie zalewają konsoli.
 
@@ -371,7 +434,7 @@ Jeden etap to jedno okno rozmowy. Etapy idą po kolei; następny zaczyna się, g
 
 Oznaczenia: `[ ]` do zrobienia, `[x]` zrobione i sprawdzone. Gdy kod jest gotowy, a brakuje tylko testu ręcznego użytkownika, zostaw `[ ]` z dopiskiem *(czeka na test)* i wpisz to do „Czeka na użytkownika”.
 
-Każdy etap ma dwa wiersze sterujące. **Model i moc** to zalecenie w postaci `model · moc` (D-19): opus buduje, fable wchodzi tam, gdzie trzeba wymyślić podejście; moc `high` przy znanych wzorcach, `xhigh` tam, gdzie błąd jest drogi w skutkach, `max` tylko na wyraźne życzenie. Gdy wynik zadania jest niewystarczający, podnieś moc o jeden stopień i powtórz zadanie, zamiast zaczynać od najwyższej. Model ustawia się poleceniem `/model`, moc poleceniem `/effort`. **Czytaj** wskazuje sekcje do przeczytania przed pracą.
+Każdy etap ma dwa wiersze sterujące. **Model i moc** to zalecenie w postaci `model · moc` (D-19): opus buduje, fable wchodzi tam, gdzie trzeba wymyślić podejście; moc `xhigh` jest podstawą, a `max` tylko na wyraźne życzenie użytkownika. Gdy wynik zadania na `xhigh` jest niewystarczający, powtórz je na `max`, zamiast zaczynać od najwyższej. Model ustawia się poleceniem `/model`, moc poleceniem `/effort`. **Czytaj** wskazuje sekcje do przeczytania przed pracą.
 
 ### Etap 0 — Fundament projektu
 
@@ -534,7 +597,7 @@ Każdy etap ma dwa wiersze sterujące. **Model i moc** to zalecenie w postaci `m
 - [x] **E7-00 Logika stworka w sesji bez DOM** — z audytu E6, decyzja użytkownika 2026-12-11: reguły sesji stworka z `app.js` (co i kiedy wysyłać: `creature`, `pose`, `control`; polecenia gościa ze sterami; pompa punktu gościa; stery przy zerwaniu i powitaniu) do modułu bez DOM z wstrzykniętym zegarem i testami `node --test` na atrapie sieci; `app.js` tylko łączy widok i pętlę klatek. Przed E7-01, bo przekaźnik zmieni drogę tych wiadomości. Zachowanie bez zmian — siatką `mirror.json` i `steering.json`; wycofanie: jeden commit.
 - [x] **E7-01 Przekaźnik — rozpoznanie i decyzja** — rozpoznanie 2026-12-11 (ruch stworka przez przekaźnik ok. 26–38 MB/h, zmierzony koderem K-2): każda darmowa droga wymaga konta — Cloudflare TURN (1000 GB/mies., hasła krótkotrwałe z własnej funkcji serwerowej, logowanie kontem GitHub), ExpressTURN (1000 GB/mies., tylko port 3478, hasło jawne w kodzie strony), Metered Open Relay (20 GB/mies., klucz jawny), przekaźnik WebSocket na Cloudflare Durable Objects (ok. 17–28 h/dobę, serwer widzi rysunek); własny coturn na Oracle Always Free wymaga karty. Decyzja użytkownika 2026-12-11: bez przekaźnika — HTTPS z GitHub Pages i połączenie bezpośrednie (D-07); przy powrocie do przekaźnika pierwszy kandydat to Cloudflare TURN.
 - [x] **E7-02 Hosting docelowy** — darmowy hosting z HTTPS (D-07, D-15): GitHub Pages zostaje (E7-01: bez przekaźnika, więc bez funkcji serwerowych). Polityka cache: moduły i style z jedną wersją wdrożenia w adresie (§3.1, `tools/stamp-assets.mjs`). Adres bez nazwy konta: repozytorium w organizacji `live-creature` (decyzja użytkownika 2026-12-11). Gotowe, gdy wdrożona strona przechodzi `browser-check --url` i pobiera pliki z wersją.
-- [x] **E7-03 Testy w sieciach** — P3–P5, P12 i P13 z §6.2 na prawdziwych urządzeniach (wykonuje użytkownik, §6.3). Na telefonach sprawdź też płynność lustra i trafianie stuknięć gościa (audyt E6). Wynik użytkownika 2026-12-11: P4 i P5 PASS — komputer i telefon na danych komórkowych w dwóch różnych sieciach, host raz na komputerze, raz na telefonie; lustro płynne, stuknięcia trafiają. P3 tylko z E4–E5 (to samo Wi-Fi, serwer lokalny). P12 i P13 NOT RUN — decyzja użytkownika: do E9-04.
+- [x] **E7-03 Testy w sieciach** — P3–P5, P12 i P13 z §6.2 na prawdziwych urządzeniach (wykonuje użytkownik, §6.3). Na telefonach sprawdź też płynność lustra i trafianie stuknięć gościa (audyt E6). Wynik użytkownika 2026-12-11: P4 i P5 PASS — komputer i telefon na danych komórkowych w dwóch różnych sieciach, host raz na komputerze, raz na telefonie; lustro płynne, stuknięcia trafiają. P3 tylko z E4–E5 (to samo Wi-Fi, serwer lokalny). P12 i P13 NOT RUN — decyzja użytkownika: do E18-04.
 
 **Testy etapu:** testy jednostkowe i scenariusze sieciowe w przeglądarce bez regresji; P3–P5, P12 i P13 na prawdziwych urządzeniach.
 
@@ -559,23 +622,198 @@ Każdy etap ma dwa wiersze sterujące. **Model i moc** to zalecenie w postaci `m
 
 **Gotowe, gdy:** testy etapu mają wynik PASS.
 
-### Etap 9 — Optymalizacja i publikacja
+### Etap 9 — Okno startowe i dwa tryby
 
-**Cel:** aplikacja publicznie dostępna przez HTTPS, sprawdzona na realnych urządzeniach, z opisanymi ograniczeniami.
+**Cel:** okno startowe daje wybór trybu: dotychczasowa aplikacja jako „Zabawa”, bez zmian w działaniu, i „Pojedynek” z własnym pokojem i poczekalnią — ukryty na publicznej stronie do E18-06.
 
-**Model i moc:** opus · high — pomiary wskazują, co poprawić; sama publikacja jest prosta.
+**Model i moc:** opus · xhigh — przebudowa powłoki aplikacji na znanych wzorcach, z gotową siatką scenariuszy.
+
+**Czytaj:** §1.2, §1.5, §3.3, §3.4 (K-2), §3.5, §3.6, D-22.
+
+**Zadania**
+
+- [ ] **E9-01 Zabawa jako moduł** — złożenie dotychczasowego trybu (widoki, rysunek, sesja stworka, dźwięk ożywienia) przechodzi z `app.js` do `src/modes/play-mode.js`; w `app.js` zostają trasy, pokój, pamięć karty i dźwięk ekranu. Sam refaktoring: działanie bez zmian, siatką są wszystkie scenariusze; wycofanie — osobny commit zadania za zgodą użytkownika (jak E7-00).
+- [ ] **E9-02 Tryb pokoju** — tryb to cecha pokoju: host wybiera go przy tworzeniu, a gość dostaje go w `welcome` (K-2 — źródło prawdy); link niesie podpowiedź, żeby gość od razu widział właściwy ekran. To zmiana API sieci: dziś `welcome` nie dochodzi do aplikacji, a ekran gościa powstaje przed połączeniem — gość bez podpowiedzi czeka z ekranem na `welcome`. Tryb przetrwa odświeżenie po obu stronach (wpis historii i pamięć karty hosta); nieznany tryb to czytelny komunikat.
+- [ ] **E9-03 Okno startowe** — dwa kafle, „Zabawa” i „Pojedynek”, każdy z jednym zdaniem opisu; pod nimi dołączanie kodem jak dotąd; telefon w pionie i w poziomie. Kafel Pojedynku widać tylko z przełącznikiem (`APP_CONFIG` albo `?pojedynek` w adresie) — bez niego okno wygląda i działa jak dziś. Przycisk Zabawy zachowuje klasę `.start__create` (scenariusze i test podstawowy).
+- [ ] **E9-04 Poczekalnia Pojedynku** — `src/modes/fight-mode.js`, wczytywany przez `import()` dopiero przy wejściu w tryb (Zabawa nie pobiera ukrytej gry): widoki hosta i gościa z pokojem (kod, link, QR), stanem połączenia oraz miejscem na kartkę i arenę; „Wstecz”, zerwanie i odświeżenie jak w Zabawie; widoki dopisane do stron testu podstawowego.
+
+**Testy etapu:** wszystkie scenariusze i testy jednostkowe bez regresji; nowy `tests/browser/modes.json` — kafle, pokój każdego trybu, gość z linku i z wpisanego kodu trafia do trybu hosta, odświeżenie obu stron, tryb ukryty bez przełącznika.
+
+**Gotowe, gdy:** testy etapu mają wynik PASS, a Zabawa działa jak przed etapem.
+
+### Etap 10 — Zawodnik: szkielet z części ciała
+
+**Cel:** rysunek z rolami kresek staje się zawodnikiem o szkielecie z osobnych łańcuchów — kręgosłup, głowa, ręce, nogi — i stoi w piaskownicy w pozie z rysunku; jeszcze bez grawitacji.
+
+**Model i moc:** fable · xhigh — zamiana dowolnego rysunku w sensowny szkielet wymaga pomysłu, nie wzorca.
+
+**Czytaj:** §3.4 (K-1, K-2), §3.5, §3.6, D-03, D-24, R-11.
+
+**Zadania**
+
+- [ ] **E10-01 Role kresek** — lista ról Pojedynku (`head`, `spine`, `arm`, `leg`, `eye`) w ustawieniach; kartka nadaje rolę zaczynanej kresce; `stroke-start` niesie `role` (K-2 — dziś robi to tylko migawka). Zabawa bez zmian (D-03).
+- [ ] **E10-02 Opis zawodnika** — `src/fight/fighter-parser.js`, bez DOM: kręgosłup od miednicy do szyi, głowa, kończyny z punktem zaczepienia na kręgosłupie (kreski tej samej roli leżące razem to jedna kończyna), oczy, masy i promienie z tuszu, skala do areny. Potwierdź z użytkownikiem założenie z D-24 o liczbie kończyn. Brak wymaganej części to czytelny powód odmowy, nie wyjątek. Rysunki testowe: patyczak, przysadzisty, długie ręce, bez rąk, kończyna daleko od ciała.
+- [ ] **E10-03 Skóra wielu łańcuchów** — tusz każdej części przypięty do jej łańcucha: osobna skóra (`createSkin`) na każdy łańcuch, bez zmian w `skin.js`; Zabawa co do bitu jak dotąd (testy).
+- [ ] **E10-04 Piaskownica zawodnika** — `dev/fight-sandbox.html` i pierwsza wersja `fight-scene.js` (płótno i rysowanie jednego zawodnika): prosta paleta ról z kreskami w kolorach części, rysunek → zawodnik w pozie z rysunku i podgląd szkieletu („rentgen”: stawy i kości w kolorach części); stan dostępny scenariuszom.
+
+**Testy etapu:** testy jednostkowe parsera i skóry; `tests/browser/fight-sandbox.json` — narysowany patyczak dostaje oczekiwane stawy, a tusz zostaje na rysunku; Zabawa bez regresji.
+
+**Gotowe, gdy:** testy etapu mają wynik PASS, a każdy rysunek testowy daje zawodnika albo czytelny powód odmowy.
+
+### Etap 11 — Fizyka walki: grawitacja, podłoże, równowaga
+
+**Cel:** zawodnik w piaskownicy stoi na platformie pod grawitacją, przewraca się, wstaje i nie wybucha — sam, jeszcze bez przeciwnika i bez sterowania.
+
+**Model i moc:** fable · xhigh — nowy model fizyki; od niego zależy, czy gra będzie dobra.
+
+**Czytaj:** §3.5, §3.6, §4.4, D-23, R-4, R-9.
+
+**Zadania**
+
+- [ ] **E11-01 Ciało zawodnika** — `src/fight/fighter-body.js` i `fight-config.js`. Najpierw plan, ryzyka i sposób wycofania (zasada 7); potem węzły wszystkich łańcuchów w jednym układzie, własny integrator z grawitacją i impulsami, jedna pętla ograniczeń (łańcuchy, stawy, podłoże — później drugi zawodnik), poza z rysunku zaczepiona w środku masy. Potwierdź pomiarami założenie fizyki z §3.6 albo przejdź na wariant pozycyjny.
+- [ ] **E11-02 Arena i świat** — `src/fight/arena.js`: platforma i granice wypadnięcia w jednostkach areny; `fight-world.js`: symulacja stałym krokiem (ciało i arena), bez DOM, rysowana przez `fight-scene.js`; kolizja węzłów (promień z tuszu) z platformą, tarcie i odbicie; nic nie przenika przez platformę przy największej prędkości.
+- [ ] **E11-03 Równowaga i wstawanie** — postawa pionowa przy kontakcie z podłożem, wiotkie ciało po ogłuszeniu, wstawanie z każdej pozycji w ustalonym czasie; spoczynek bez drgań i bez pełzania.
+- [ ] **E11-04 Testy etapu fizyki** — `tools/fight-stage-tests.mjs` na rysunkach z E10: energia nie rośnie, minuta spoczynku bez drgań, upadki z wysokości, wstawanie, brak NaN, koszt kroku dwóch zawodników w budżecie klatki telefonu; w piaskownicy zrzut i popchnięcie myszą.
+
+**Testy etapu:** `node tools/fight-stage-tests.mjs` i testy jednostkowe PASS; scenariusz piaskownicy — zawodnik stoi, spada i wstaje; Zabawa bez regresji.
+
+**Gotowe, gdy:** testy etapu mają wynik PASS, a użytkownik ocenił ruch w piaskownicy.
+
+### Etap 12 — Sterowanie: stuknięcie, szarża, obrona
+
+**Cel:** gracz porusza zawodnikiem w piaskownicy tak jak w grze: stuknięciem z ładowaniem, szarżą z procy i przyciskiem obrony, w granicach energii.
+
+**Model i moc:** fable · xhigh — odczucie sterowania stroi się na żywo; liczy się wyczucie, nie wzorzec.
+
+**Czytaj:** §3.4 (K-3: `poke`), §3.6, §4.2, D-20, D-25, R-10.
+
+**Zadania**
+
+- [ ] **E12-01 Stuknięcie z ładowaniem** — `src/fight/controls.js`, bez DOM: zamiar „stuknięcie” (punkt, siła z czasu przytrzymania) daje impuls od miejsca stuknięcia, rozłożony wokół najbliższej części ciała; działa też obok zawodnika, w zasięgu; najbliższa kończyna przez chwilę jest „uderzająca”. Tylko własny zawodnik.
+- [ ] **E12-02 Energia** — każde działanie kosztuje, a energia wraca z czasem — wolniej w powietrzu, żeby stukaniem nie dało się latać bez końca; bez energii stuknięcie jest słabe, a nie martwe.
+- [ ] **E12-03 Szarża** — przycisk uzbraja, odciągnięcie od zawodnika i puszczenie wystrzeliwuje całe ciało w przeciwną stronę, z siłą z długości naciągu; duży koszt i przerwa między użyciami; linia celowania.
+- [ ] **E12-04 Obrona** — krótkie naciśnięcie otwiera okno parowania, przytrzymanie to blok: stan zawodnika (skutki ciosów — E13); blok zabiera energię i ruch, a nietrafione parowanie zostawia przerwę.
+- [ ] **E12-05 Wejście gracza** — `src/ui/fight-input.js`: mysz i dotyk zamienione na zamiary, jeden moduł dla piaskownicy, hosta i gościa; długie przytrzymanie bez menu przeglądarki (§4.2). W piaskownicy: przyciski „Szarża” i „Obrona” (na komputerze także klawisze), pierścień ładowania, pasek energii i przełącznik „jak gość” z udawanym opóźnieniem sieci (wzór: `dev/sandbox.html`), żeby stroić odczucie także z opóźnieniem.
+
+**Testy etapu:** testy jednostkowe sterowania i energii; testy etapu — zasięg skoku w widełkach, brak lotu bez końca, szarża sięga dalej niż stuknięcie; scenariusz piaskownicy myszą i dotykiem.
+
+**Gotowe, gdy:** testy etapu mają wynik PASS, a użytkownik ocenił sterowanie w piaskownicy — także na telefonie.
+
+### Etap 13 — Starcie: dwóch zawodników, ciosy i życie
+
+**Cel:** dwóch zawodników na jednej arenie zderza się i bije: ciosy zabierają życie, obrona działa, a nokaut albo wypadnięcie kończy rundę — lokalnie, na jednym urządzeniu.
+
+**Model i moc:** fable · xhigh — zderzenia dwóch miękkich ciał i uczciwe liczenie ciosów to najtrudniejsza fizyka projektu.
+
+**Czytaj:** §3.5, §3.6, §4.4, D-25, D-26, R-9, R-10.
+
+**Zadania**
+
+- [ ] **E13-01 Dwóch zawodników** — `fight-world.js`: drugi zawodnik w tej samej symulacji; `fight-scene.js`: jedno płótno i jedna pętla rysują obu (oczy jednego nie wycinają tuszu drugiego), każdy w kolorze swojego gracza, a kamera wpisuje arenę w ekran.
+- [ ] **E13-02 Kolizje zawodników** — części ciała jako odcinki z promieniem z tuszu; rozdzielanie według mas, bez przenikania i bez wybuchów przy największych prędkościach.
+- [ ] **E13-03 Ciosy i życie** — `src/fight/hits.js`: obrażenia od części uderzającej z prędkości względnej, mnożniki (głowa, szarża), odrzut, ogłuszenie i krótkie zatrzymanie w chwili ciosu; blok osłabia, parowanie odbija i ogłusza atakującego; nokaut (wiotkie ciało) i wypadnięcie; zdarzenia `hit`, `parry`, `ko`, `ringout`. Dotyk bez rozpędu nie rani. Cios da się skorygować wstecz w oknie z ustawień — dla spóźnionego parowania gościa (§3.6).
+- [ ] **E13-04 Testy starcia** — testy etapu: pojedynki ze skryptu powtarzalne co do wyniku, obrażenia rosną z prędkością, zamiana stron nie daje przewagi (wynik lustrzany w tolerancji), okno parowania i korekta wstecz działają, 10 minut bijatyki bez wybuchu energii i NaN, koszt w budżecie klatki. W piaskownicy drugi zawodnik: manekin albo drugi gracz na tym samym ekranie.
+
+**Testy etapu:** `node tools/fight-stage-tests.mjs` i testy jednostkowe PASS; scenariusz piaskownicy — cios zabiera życie, blok go osłabia, wypadnięcie kończy rundę; Zabawa bez regresji.
+
+**Gotowe, gdy:** testy etapu mają wynik PASS, a użytkownik stoczył próbną walkę w piaskownicy.
+
+### Etap 14 — Kartka zawodnika u hosta i gościa
+
+**Cel:** obaj gracze rysują zawodników w aplikacji paletą części, widzą, jak silnik zrozumiał rysunek, i potwierdzają gotowość.
+
+**Model i moc:** opus · xhigh — interfejs kartki i wymiana rysunków na sprawdzonych modułach.
+
+**Czytaj:** §1.2, §1.5, §3.4 (K-1, K-2), §3.5, §3.6, D-24, D-27.
+
+**Zadania**
+
+- [ ] **E14-01 Wspólna kartka** — kartka z narzędziami (pióra, gumka, cofnij, wyczyść, dopasowanie) wydzielona z `guest-ui.js` do `src/ui/sheet-ui.js`; Zabawa używa jej bez zmian w działaniu (siatka: `drawing.json`, `live-drawing.json`, `mirror.json`, `steering.json`).
+- [ ] **E14-02 Paleta części** — `src/ui/part-palette.js`: głowa, kręgosłup, ręka, noga, oczy, każda w swoim kolorze — także kreski na kartce, która dziś ma jeden kolor tuszu; blady manekin na pustej kartce podpowiada, gdzie co rysować; podgląd szkieletu z E10 i czytelne braki („dorysuj kręgosłup”).
+- [ ] **E14-03 Limit tuszu** — wspólny limit z ustawień i miernik na kartce; przy limicie kartka mówi, dlaczego nie rysuje (w Zabawie limit K-1 działa po cichu — §7.2).
+- [ ] **E14-04 Rysunek hosta** — host rysuje własnego zawodnika (osobny model i klucz pamięci karty); przeciwnika widać dopiero na arenie; rysunek, z którego nie powstaje zawodnik, zostaje na kartce z powodem; odświeżenie zachowuje rysunek.
+- [ ] **E14-05 Gotowość** — K-2 `ready` i stan poczekalni w `src/network/fight-session.js`, bez DOM, z testami na atrapie sieci: „Gotowy” po obu stronach z możliwością cofnięcia, stan przeciwnika („rysuje”, „gotowy”), także po `welcome` i odświeżeniu; rysunek gościa host dostaje dotychczasowym kanałem kresek.
+
+**Testy etapu:** `tests/browser/fight-drawing.json` (host i gość w ramkach): role i kolory w modelu, limit tuszu, braki części, gotowość, odświeżenie; scenariusze Zabawy bez regresji; testy jednostkowe limitu, walidacji i sesji poczekalni.
+
+**Gotowe, gdy:** testy etapu mają wynik PASS.
+
+### Etap 15 — Mecz: rundy, ekran walki, bot i dźwięk
+
+**Cel:** pełny mecz na jednym urządzeniu — odliczanie, rundy do trzech wygranych, paski życia i energii, dźwięki — rozgrywany z botem.
+
+**Model i moc:** opus · xhigh — stan meczu i interfejs na znanych wzorcach; bot to proste reguły.
+
+**Czytaj:** §1.5, §3.6, D-17, D-26, D-28.
+
+**Zadania**
+
+- [ ] **E15-01 Stan meczu** — `src/fight/match.js`, bez DOM, z wstrzykniętym zegarem: gotowość → odliczanie → runda → wynik rundy → … → koniec meczu → „Jeszcze raz”; miejsca startu, limit czasu rundy i dogrywka (nagła śmierć: pierwszy cios wygrywa).
+- [ ] **E15-02 Bot** — `src/fight/bot.js`: steruje tymi samymi zamiarami co gracz (podejście, cios w zasięgu, obrona, unikanie krawędzi), losowość z ziarna, poziom trudności; gra z hostem, gdy nie ma gościa, i służy testom.
+- [ ] **E15-03 Ekran walki** — `src/ui/fight-ui.js`: arena na cały ekran, paski życia i energii, wynik rund, przyciski „Szarża” i „Obrona”, odliczanie i napisy rund; telefon w poziomie i w pionie (podpowiedź obrotu), wyciszenie; wyjście z meczu pyta o potwierdzenie; widok dopisany do stron testu podstawowego.
+- [ ] **E15-04 Dźwięki walki** — syntezowane (`audio/sounds.js`): stuknięcie, szarża, cios według siły, parowanie, nokaut, odliczanie; limit głosów i wyciszenie jak dotąd.
+- [ ] **E15-05 Mecz lokalny** — złożenie w `fight-mode.js`: kartka → „Walcz z botem” → arena → wynik → „Jeszcze raz”; zawodnik bota z wbudowanych rysunków (te z E10).
+
+**Testy etapu:** testy jednostkowe meczu i bota; testy etapu — 200 meczów bot kontra bot kończy się bez zawieszeń, a czas meczu mieści się w widełkach; `tests/browser/fight-local.json` — pełny mecz hosta z botem (T11).
+
+**Gotowe, gdy:** testy etapu mają wynik PASS, a użytkownik rozegrał mecz z botem.
+
+### Etap 16 — Pojedynek przez sieć
+
+**Cel:** host i gość walczą na dwóch urządzeniach: gość widzi walkę w lustrze i steruje swoim zawodnikiem, a opóźnienie, zerwanie i odświeżenie nie psują meczu.
+
+**Model i moc:** opus · xhigh — protokół, kompensacja opóźnienia i przypadki brzegowe połączenia.
+
+**Czytaj:** §1.2, §3.4 (K-2), §3.5, §3.6, D-02, R-10, R-12.
+
+**Zadania**
+
+- [ ] **E16-01 Protokół walki** — K-2: stan meczu i obaj zawodnicy (rysunek i szkielet) dla gościa, pozy obu zawodników (`sendLatest`), zdarzenia walki, zamiary gościa z `seenAt`; walidacja oraz limity rozmiaru i częstości u hosta.
+- [ ] **E16-02 Sesja pojedynku** — `src/network/fight-session.js`, bez DOM (wzór: `creature-session.js`): host stosuje zamiary gościa tylko do jego zawodnika; zerwanie, cisza gościa ponad próg z ustawień i ukryta karta hosta wstrzymują mecz, a powitanie wznawia go z pełnym stanem; odświeżenie hosta kończy mecz i wraca obu do kartek z rysunkami.
+- [ ] **E16-03 Lustro walki** — `src/fight/fight-mirror.js`: obaj zawodnicy z bufora póz, arena, paski i efekty ze zdarzeń; gesty i przyciski gościa od razu pokazują ładowanie i celowanie, a skutek przychodzi z hosta.
+- [ ] **E16-04 Opóźnienie i uczciwość** — pomiar drogi zamiaru gościa; stuknięcia przeliczane śladem ciała, a parowanie oceniane według chwili, którą gość widział, z korektą ciosu wstecz; własna częstość póz i bufor lustra walki dobrane pomiarem, razem z zatorami kanału (R-12); jeśli host zachowuje przewagę — opóźnienie jego zamiarów.
+
+**Testy etapu:** testy jednostkowe sesji na atrapie sieci; `tests/browser/fight.json` (host i gość w ramkach, z opóźnieniami i zatorami): pełny mecz, zerwanie, odświeżenie, lustro zgodne z hostem; P3 dla Pojedynku na prawdziwych urządzeniach przez serwer lokalny (użytkownik).
+
+**Gotowe, gdy:** testy etapu mają wynik PASS.
+
+### Etap 17 — Balans, cechy z rysunku i dopracowanie
+
+**Cel:** rysunek ma znaczenie i nie psuje równowagi, walka daje satysfakcję, a tryb jest gotowy do pokazania wszystkim.
+
+**Model i moc:** fable · xhigh — balans i odczucie gry to strojenie z wyczuciem, na danych z botów.
+
+**Czytaj:** §1.5, §3.6, §7.4, D-27, D-28.
+
+**Zadania**
+
+- [ ] **E17-01 Cechy z rysunku** — proporcje dają cechy przy wspólnym limicie tuszu: zasięg, masa, siła ciosu, skoczność; kartka pokazuje je paskami już w trakcie rysowania.
+- [ ] **E17-02 Testy balansu** — turnieje bot kontra bot między typami rysunków (długie ręce, ciężki, mały, bez rąk): udział wygranych w widełkach, a żadna prosta taktyka (ciągły blok, samo stukanie, lot) nie wygrywa stale; strojenie tylko w `fight-config.js`.
+- [ ] **E17-03 Odczucie gry** — plamy tuszu przy trafieniu, wstrząs i zwolnienie przy nokaucie, taniec zwycięzcy; w budżecie klatki telefonu.
+- [ ] **E17-04 Urządzenia i sieci** — telefon i komputer, obie orientacje, telefon jako host; mecz z dwóch różnych sieci na wdrożonej stronie (z `?pojedynek`); lista kroków dla użytkownika i poprawki z jego testów.
+
+**Testy etapu:** testy balansu i pozostałe testy etapu PASS; wszystkie scenariusze bez regresji; mecz na prawdziwych urządzeniach (użytkownik).
+
+**Gotowe, gdy:** testy etapu mają wynik PASS, a użytkownik akceptuje grę do publikacji.
+
+### Etap 18 — Optymalizacja i publikacja
+
+**Cel:** aplikacja z oboma trybami publicznie dostępna przez HTTPS, sprawdzona na realnych urządzeniach, z opisanymi ograniczeniami.
+
+**Model i moc:** opus · xhigh — pomiary wskazują, co poprawić; sama publikacja jest prosta.
 
 **Czytaj:** §6.2, §6.3, §7.2, D-07, D-08, D-15.
 
 **Zadania**
 
-- [ ] **E9-01 Pomiary** — `src/utils/performance.js`. Czas klatki oraz liczba i rozmiar wiadomości. Zmierz też gumkę: każdy jej ruch, który tnie kreskę, wysyła `stroke-remove` i wszystkie punkty kawałków (szacunek: 100–200 KB/s przy długiej kresce). Zmierz też start strony po wygaśnięciu pamięci (10 min, §3.1) na danych komórkowych — moduły sprawdzane piętro po piętrze mogą go wydłużyć; wtedy `stamp-assets` dopisze `<link rel="modulepreload">` z wersją (audyt E7). Zmierz też na telefonie koszt kontekstu dźwięku, który działa od pierwszego gestu do końca ekranu — z nim i bez niego; `suspend()` u gościa wymagałby nowego gestu, bo dźwięk wyzwala tam wiadomość z sieci (D-17, audyt E8).
-- [ ] **E9-02 Pętla animacji** — usuń zbędne alokacje wskazane przez pomiary.
-- [ ] **E9-03 Urządzenia** — słabszy telefon, obie orientacje, różne rozmiary ekranu.
-- [ ] **E9-04 Testy przed publikacją** — pełna lista z §6.2, z różnych lokalizacji i sieci; w tym P12 i P13 (dwa telefony — nie zrobione w E6–E7) i P3 przez HTTPS.
-- [ ] **E9-05 Instrukcja** — `README.md`: krótko dla hosta i gościa, ze znanymi ograniczeniami.
+- [ ] **E18-01 Pomiary** — `src/utils/performance.js`. Czas klatki oraz liczba i rozmiar wiadomości, w obu trybach. Zmierz też gumkę: każdy jej ruch, który tnie kreskę, wysyła `stroke-remove` i wszystkie punkty kawałków (szacunek: 100–200 KB/s przy długiej kresce). Zmierz też start strony po wygaśnięciu pamięci (10 min, §3.1) na danych komórkowych — moduły sprawdzane piętro po piętrze mogą go wydłużyć; wtedy `stamp-assets` dopisze `<link rel="modulepreload">` z wersją (audyt E7). Zmierz też na telefonie koszt kontekstu dźwięku, który działa od pierwszego gestu do końca ekranu — z nim i bez niego; `suspend()` u gościa wymagałby nowego gestu, bo dźwięk wyzwala tam wiadomość z sieci (D-17, audyt E8).
+- [ ] **E18-02 Pętla animacji** — usuń zbędne alokacje wskazane przez pomiary.
+- [ ] **E18-03 Urządzenia** — słabszy telefon, obie orientacje, różne rozmiary ekranu.
+- [ ] **E18-04 Testy przed publikacją** — pełna lista z §6.2, z różnych lokalizacji i sieci; w tym P12 i P13 (dwa telefony — nie zrobione w E6–E7) i P3 przez HTTPS; Pojedynek przez `?pojedynek`.
+- [ ] **E18-05 Instrukcja** — `README.md`: krótko dla hosta i gościa, dla obu trybów, ze znanymi ograniczeniami.
+- [ ] **E18-06 Odsłonięcie Pojedynku** — po E18-04: kafel „Pojedynek” widoczny dla wszystkich, a przełącznik z E9-03 znika.
 
-**Gotowe, gdy:** aplikacja działa przez HTTPS, a podstawowy scenariusz przechodzi na realnych urządzeniach w różnych sieciach, z udokumentowanymi ograniczeniami.
+**Gotowe, gdy:** aplikacja działa przez HTTPS, a podstawowy scenariusz każdego trybu przechodzi na realnych urządzeniach w różnych sieciach, z udokumentowanymi ograniczeniami.
 
 ## 6. Testy
 
@@ -583,7 +821,7 @@ Plan nie prowadzi dziennika testów. Wynik testów etapu trafia jednym zdaniem d
 
 ### 6.1 Test podstawowy po każdej zmianie
 
-Uruchamiaj punkty dostępne na danym etapie. Testy jednostkowe (`node --test`) uruchamiaj w całości po każdej zmianie logiki. T1–T2 na komputerze i w emulacji telefonu sprawdza `node tools/browser-check.mjs` (§3.5) — to nie zastępuje prawdziwego telefonu.
+Uruchamiaj punkty dostępne na danym etapie. Testy jednostkowe (`node --test`) uruchamiaj w całości po każdej zmianie logiki. T1–T2 na komputerze i w emulacji telefonu sprawdza `node tools/browser-check.mjs` (§3.5) — to nie zastępuje prawdziwego telefonu. Komplet jednym poleceniem: `node tools/check-all.mjs` po zmianie, a `node tools/check-all.mjs --pelny` na koniec etapu.
 
 | Nr | Sprawdzenie | Od etapu |
 |---|---|---|
@@ -597,6 +835,7 @@ Uruchamiaj punkty dostępne na danym etapie. Testy jednostkowe (`node --test`) u
 | T8 | Host widzi rysunek na żywo | 3 |
 | T9 | OŻYW uruchamia animację | 4 |
 | T10 | Dotychczasowe zachowania stworka nadal działają | 6 |
+| T11 | Pojedynek: mecz z botem dochodzi do końca | 15 |
 
 ### 6.2 Testy przed publikacją
 
@@ -615,6 +854,8 @@ Uruchamiaj punkty dostępne na danym etapie. Testy jednostkowe (`node --test`) u
 | P11 | Brak dźwięku i wyciszenie (od etapu 8) |
 | P12 | Dwa telefony: host i gość w jednej sieci Wi-Fi |
 | P13 | Dwa telefony na danych komórkowych (bez przekaźnika — wynik zależy od operatorów) |
+| P14 | Pojedynek: komputer jako host i telefon jako gość w dwóch różnych sieciach, pełny mecz |
+| P15 | Pojedynek: dwa telefony |
 
 iOS/Safari: NOT RUN — brak urządzenia (D-08).
 
@@ -650,9 +891,18 @@ Jedyna pamięć o zakończonych etapach: status i podsumowanie do dwóch zdań (
 | 4. Pierwsze ożywienie stworka | DONE | OŻYW zamienia rysunek w falującego, mrugającego stworka (oczy z rysunku albo dorysowane): parser → kręgosłup sprężyn → renderer (K-3); u hosta kartka ustępuje stworkowi. `node --test` 263/263, test podstawowy i scenariusze (też E2E) PASS; telefon PASS w lokalnym Wi-Fi. |
 | 5. Jakość fizyki i deformacji | DONE | Ruch jak u żywego stworka: gładka deformacja, masy z tuszu, twarde limity geometrii (zgięcie wg obwodu), squash & stretch, oddech, oczy ze źrenicami, powiekami i wzrokiem. `node --test` 353/353, testy etapu 64/64, test podstawowy i 7 scenariuszy PASS; telefon PASS w lokalnym Wi-Fi. |
 | 6. Zachowania sterowane przez hosta | DONE | Host przełącza tryby (spoczynek, odkrywca, podążanie, impreza) i szturcha stworka; gość widzi go w lustrze, a z oddanymi sterami sam nim kieruje. `node --test` 497/497, testy etapu 213/213, test podstawowy i 9 scenariuszy PASS; dwa telefony (P12) NOT RUN — po E7. |
-| 7. Hosting i testy w sieciach | DONE | Aplikacja działa z https://live-creature.github.io/ z jedną wersją wdrożenia w adresach plików; połączenie bezpośrednie komputer–telefon w dwóch sieciach działa bez przekaźnika. `node --test` 533/533, test podstawowy i 9 scenariuszy PASS; P4–P5 PASS, P12–P13 NOT RUN (E9-04). |
+| 7. Hosting i testy w sieciach | DONE | Aplikacja działa z https://live-creature.github.io/ z jedną wersją wdrożenia w adresach plików; połączenie bezpośrednie komputer–telefon w dwóch sieciach działa bez przekaźnika. `node --test` 533/533, test podstawowy i 9 scenariuszy PASS; P4–P5 PASS, P12–P13 NOT RUN (E18-04). |
 | 8. Dźwięk i wielkość stworka | DONE | Syntezowany dźwięk ożywienia u hosta i gościa z wyciszeniem, tryby w panelu wysuwanym na telefonie i suwak „Wielkość” (20–150%: kamera sceny, lustro gościa, kolejne OŻYW). `node --test` 569/569, testy etapu 234/234, test podstawowy i 10 scenariuszy PASS; P11 i telefon NOT RUN. |
-| 9. Optymalizacja i publikacja | TODO | |
+| 9. Okno startowe i dwa tryby | TODO | |
+| 10. Zawodnik: szkielet z części ciała | TODO | |
+| 11. Fizyka walki: grawitacja, podłoże, równowaga | TODO | |
+| 12. Sterowanie: stuknięcie, szarża, obrona | TODO | |
+| 13. Starcie: dwóch zawodników, ciosy i życie | TODO | |
+| 14. Kartka zawodnika u hosta i gościa | TODO | |
+| 15. Mecz: rundy, ekran walki, bot i dźwięk | TODO | |
+| 16. Pojedynek przez sieć | TODO | |
+| 17. Balans, cechy z rysunku i dopracowanie | TODO | |
+| 18. Optymalizacja i publikacja | TODO | |
 
 Statusy: `TODO`, `IN PROGRESS`, `BLOCKED`, `DONE`.
 
@@ -680,7 +930,11 @@ Tylko problemy otwarte. Rozwiązany problem usuwa się z tabeli.
 | R-5 | Biblioteki zewnętrzne (PeerJS, QR) zmieniają wersję albo znikają | niska | obie to przypięte kopie w repozytorium, bez CDN (E3-03, E3-05, §3.1); nowa wersja tylko świadomą decyzją |
 | R-6 | iOS/Safari nie jest testowany (D-08) | średnia | opisać jako ograniczenie; nie obiecywać działania |
 | R-7 | Czteroznakowy kod to nie zabezpieczenie; możliwe kolizje identyfikatorów na publicznym serwerze | niska | jeden gość na pokój, ponowne losowanie zajętego kodu (E3-01, E3-03); dodatkowych środków nie ma — uzasadnienie w §1.2 (E3-04) |
-| R-8 | Plan rozjeżdża się z kodem albo puchnie od dopisków | średnia | postęp wynika z pól wyboru, nie z opisów; kontrola `--sprawdz` pilnuje spójności i zwięzłości; briefing ostrzega o plikach nowszych niż plan |
+| R-8 | Plan rozjeżdża się z kodem albo puchnie od dopisków | średnia | postęp wynika z pól wyboru, nie z opisów; kontrola `--sprawdz` pilnuje spójności i zwięzłości; briefing ostrzega o plikach nowszych niż plan; testy w `node --test` pilnują planu, struktury repozytorium i odcisków systemu pracy (§3.5, §8.3) |
+| R-9 | Fizyka zawodnika z grawitacją — stanie, upadki, zderzenia dwóch ciał — okaże się niestabilna albo „drewniana” | wysoka | najpierw piaskownica i testy etapu (E11–E13), dopiero potem interfejs i sieć; osobny silnik `fight/`, a Zabawa bez zmian; wariant pozycyjny w zapasie (§3.6) |
+| R-10 | Opóźnienie sieci daje hostowi przewagę: lustro Zabawy jest 240–310 ms za hostem (pomiar E6-07) | wysoka | własna częstość póz i bufor lustra walki, stuknięcia przeliczane śladem ciała (`seenAt`), parowanie oceniane wstecz, strojenie sterowania z udawanym opóźnieniem już w E12, pomiar i w razie potrzeby opóźnienie zamiarów hosta (E16-04) |
+| R-11 | Z oznaczonego rysunku nie powstaje sensowny zawodnik (brak części, kończyna daleko od ciała) | średnia | czytelny powód odmowy, podgląd szkieletu i manekin na kartce (E10, E14) |
+| R-12 | Jeden uporządkowany kanał danych: zgubiony pakiet wstrzymuje kolejne pozy i zamiary do retransmisji, a zerwanie widać dopiero po 10 s ciszy | średnia | mecz wstrzymują cisza gościa ponad próg z ustawień i ukryta karta hosta (E16-02); pomiar zatorów w E16-04 — osobny kanał bez retransmisji tylko, gdy pomiar tego wymaga |
 
 ### 7.4 Pomysły poza zakresem
 
@@ -689,12 +943,19 @@ Nowy pomysł trafia tutaj jednym wierszem, a nie do kodu. Do realizacji przechod
 - Wielu gości w pokoju: każdy ze swoim stworkiem albo wspólny rysunek.
 - Zapis stworka u hosta albo galeria.
 - Suwaki parametrów fizyki na żywo w panelu hosta.
-- Oznaczanie przez gościa, która kreska jest tułowiem, kończyną lub okiem (pole `role` w K-1 już to przewiduje).
 - Kolory pędzla (grubość — E3-09).
 - Pęcznienie kreski przy oddechu: stworek narysowany jedną kreską wzdłuż osi nie oddycha widocznie, bo oddech skaluje odsunięcie tuszu od osi (E5-06).
 - Własna bezwładność kończyn: kreski daleko od osi (nogi, ręce, uszy) spóźniają się i dobijają za ciałem, zamiast ruszać się sztywno z kręgosłupem.
 - Kierunek osi i głowa wskazywane przez wybrane oczy także w rysunku niewydłużonym (dziś taki rysunek zawsze stoi pionowo — §7.2).
 - Muzyka i taniec (dawne E8-04, odłożone 2026-12-12): skąd muzyka (D-07); taniec w takt także w lustrze gościa, które pokazuje go z opóźnieniem bufora póz (D-17); fazę taktu brać z zegara audio jako wejście trybu, bo `rig.time()` staje przy zatrzymaniu i gubi czas przy długich klatkach (audyt E5); takt podawać przez nową metodę wejścia sesji stworka, ponawianą na każdym nowym stworku z OŻYW jak tryb (audyt E7); menedżer dźwięku gra dziś tylko krótkie głosy — wyciszony nie tworzy głosu, każdy liczy się do `maxVoices` i ma szczyt 1/`maxVoices`, a zegara nie podaje — więc muzyka potrzebuje osobnej szyny poza limitem głosów, wyciszenia samym wzmocnieniem, odczytu zegara audio (`currentTime`, `outputLatency`) i opóźnienia lustra w K-3 (audyt E8).
+- Pojedynek: tajne rysowanie i ekran „kontra” — odsłonięcie obu zawodników tuż przed walką.
+- Pojedynek: powtórka nokautu w zwolnionym tempie (pozy z bufora) i statystyki po meczu.
+- Pojedynek: rewanż z poprawką rysunku w tym samym pokoju.
+- Pojedynek: broń dorysowana przez gracza (zasięg i ciężar z rysunku) albo przedmioty na arenie.
+- Pojedynek: więcej aren; arena kurcząca się w dogrywce; przegrany rundy dorysowuje przeszkodę na następną.
+- Pojedynek: więcej kończyn i ogon (pająk, wąż); chodzenie na nogach do wskazanego punktu.
+- Pojedynek: obrażenia widoczne na rysunku (blednące kreski, nokaut rozsypuje zawodnika na kreski); wibracja telefonu przy trafieniu.
+- Zmiana trybu w pokoju bez nowego linku; zawodnik z częściami ciała także w Zabawie; turniej (wymaga wielu gości).
 
 ## 8. Mechanizm sesji
 
@@ -705,7 +966,7 @@ Instrukcja dla użytkownika. Asystent zagląda tutaj tylko wtedy, gdy mechanizm 
 1. Jedno okno rozmowy realizuje jeden etap. Przy starcie okna w tym folderze — także po `/clear`, po wznowieniu i po kompaktowaniu — Claude Code uruchamia hook `SessionStart` zapisany w `.claude/settings.json`.
 2. Hook woła `node .claude/hooks/session-briefing.mjs`. Skrypt czyta ten plik i składa briefing: sekcję 0, sekcję aktywnego etapu i mapę numerów wierszy. Sam dolicza postęp etapu, pierwsze niezrobione zadanie, zalecany model i moc oraz podsumowanie poprzedniego etapu.
 3. Każde okno dostaje więc te same zasady i ten sam przebieg pracy; różni się tylko etapem. Pracę zaczyna zwykły tekst wklejany przez użytkownika (§8.2) — celowo nie polecenie ze slashem, bo panel VS Code nie pokazał polecenia projektu. Skilli ani innych hooków projekt nie ma i nie potrzebuje: drugi opis „jak pracować” byłby drugim źródłem prawdy. Jedyny dodatek to agent `audytor-etapu` (`.claude/agents/`) do audytu na koniec etapu: ma tylko narzędzia do czytania, a zakres i kryteria bierze z §6.4.
-4. Hook nie przełącza modelu sam — hook startowy nie ma takiej możliwości. Pokazuje zalecenie na starcie okna i zgłasza, gdy okno działa na innym modelu. Model zmienia się poleceniem `/model`, moc poleceniem `/effort`; mocy hook nie widzi, więc jej nie sprawdza.
+4. Hook nie przełącza modelu sam — hook startowy nie ma takiej możliwości. Pokazuje zalecenie na starcie okna i zgłasza, gdy okno działa na innym modelu. Model zmienia się poleceniem `/model`, moc poleceniem `/effort`; mocy hook nie widzi, więc jej nie sprawdza. Nowe okno startuje domyślnie na mocy xhigh — ustawia to `effortLevel` w `.claude/settings.json` (D-19).
 5. Claude Code przyjmuje z hooka najwyżej 10 000 znaków, dlatego skrypt pilnuje rozmiaru, a resztę planu asystent doczytuje punktowo.
 
 Skrypt tylko czyta pliki w folderze projektu: niczego nie zapisuje, nie uruchamia innych programów i nie łączy się z siecią.
@@ -729,7 +990,9 @@ START ETAPU — Live Creature. Wykonaj listę „Start” z sekcji 0.3 briefingu
 
 ### 8.3 Co zmienia się w planie
 
-W trakcie pracy zmieniają się tylko pola wyboru zadań, „Stan bieżący” i wiersz etapu w §7.1. Decyzje, kontrakty i otwarte problemy — wyłącznie wtedy, gdy naprawdę się zmieniły. Nie ma dziennika sesji ani dziennika testów; historia jest w commitach. Kontrola `--sprawdz` odrzuca podsumowanie etapu dłuższe niż 300 znaków i ostrzega, gdy plan przekracza 750 wierszy.
+W trakcie pracy zmieniają się tylko pola wyboru zadań, „Stan bieżący” i wiersz etapu w §7.1. Decyzje, kontrakty i otwarte problemy — wyłącznie wtedy, gdy naprawdę się zmieniły. Nie ma dziennika sesji ani dziennika testów; historia jest w commitach. Kontrola `--sprawdz` odrzuca podsumowanie etapu dłuższe niż 300 znaków i ostrzega, gdy plan przekracza 1100 wierszy; rozmiaru briefingu pilnuje dla etapu aktywnego i następnych — zakończony już nie wystartuje.
+
+System pracy — sekcja 0 bez „Stanu bieżącego”, §6.4, §8, folder `.claude/`, `CLAUDE.md` oraz strażnicy (`tools/system-lock.mjs` i testy planu, skryptu briefingu, odcisków i struktury) — zmienia się tylko za zgodą użytkownika (zasada 13). Pilnują tego dwie warstwy. Reguły `ask` w `.claude/settings.json` każą potwierdzić każdą edycję w `.claude/` i `CLAUDE.md`, także w trybie automatycznym. Test odcisków (`tests/unit/system-lock.test.js`) oblewa `node --test`, gdy cokolwiek z systemu pracy różni się od stanu zatwierdzonego w `.claude/system-lock.json` — także po zmianie zrobionej skryptem, której reguła nie widzi. Przyjęcie zmiany: asystent ją opisuje, użytkownik się zgadza, a asystent zapisuje w pliku odcisków wynik `node tools/system-lock.mjs --pokaz` — ten zapis też wymaga kliknięcia zgody.
 
 ### 8.4 Pliki, podgląd, naprawa
 
@@ -739,6 +1002,8 @@ W trakcie pracy zmieniają się tylko pola wyboru zadań, „Stan bieżący” i
 | `.claude/settings.json` | rejestruje hook `SessionStart` |
 | `.claude/hooks/session-briefing.mjs` | składa briefing, pilnuje limitu, sprawdza spójność i zwięzłość planu |
 | `.claude/agents/audytor-etapu.md` | agent audytu na koniec etapu: tylko odczyt, kryteria w §6.4 |
+| `.claude/system-lock.json` | zatwierdzone odciski systemu pracy (§8.3) |
+| `tools/system-lock.mjs` | liczy odciski i pokazuje, co różni się od zatwierdzonych |
 | `CLAUDE.md` | awaryjny wskaźnik: gdy hook nie zadziała, każe przeczytać sekcję 0 i powiedzieć o tym użytkownikowi |
 
 - Podgląd tego, co dostaje okno rozmowy: `node .claude/hooks/session-briefing.mjs --podglad` (dla innego etapu dodaj `--etap 3`).
