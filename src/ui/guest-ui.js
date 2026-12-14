@@ -49,7 +49,7 @@ const FULLSCREEN_LABEL = 'Pełny ekran';
  *   więc pasek ma przycisk wyciszenia (E8-03); onMute — jego kliknięcie: true — wycisz, false — przywróć dźwięk
  *   (app.js zmienia dźwięk i pokazuje go przez setMuted)
  * @returns {{
- *   setStatus: (state: string) => void,
+ *   setStatus: (state: string, label?: string) => void,
  *   showNotice: ReturnType<typeof createNotice>['show'],
  *   hideNotice: () => void,
  *   creatureMount: HTMLElement,

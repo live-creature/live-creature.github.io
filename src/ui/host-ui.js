@@ -52,7 +52,7 @@ import { createNotice, createStatusIndicator } from './status-ui.js';
  *   canMute — przeglądarka ma dźwięk, więc nagłówek panelu ma przycisk wyciszenia (E8-03); onMute — jego
  *   kliknięcie: true — wycisz, false — przywróć dźwięk (app.js zmienia dźwięk i pokazuje go przez setMuted)
  * @returns {{
- *   setStatus: (state: string) => void,
+ *   setStatus: (state: string, label?: string) => void,
  *   setRoom: (room: { code: string, link: string } | null) => void,
  *   setRoomVisible: (visible: boolean) => void,
  *   setCreatureVisible: (visible: boolean) => void,

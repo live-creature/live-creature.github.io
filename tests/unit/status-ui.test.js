@@ -1,6 +1,50 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NOTICE_ACTIONS, STATUS_STATES, connectionNotice, statusLabel } from '../../src/ui/status-ui.js';
+import {
+  NOTICE_ACTIONS,
+  STATUS_STATES,
+  connectionNotice,
+  connectionStatusLabel,
+  routeLabel,
+  statusLabel,
+  stepLabel,
+} from '../../src/ui/status-ui.js';
+
+test('droga połączenia słowami (E9-03): bezpośrednio albo przez przekaźnik, z protokołem, gdy jest znany', () => {
+  assert.equal(routeLabel({ kind: 'direct', protocol: 'udp' }), 'Bezpośrednio · UDP');
+  assert.equal(routeLabel({ kind: 'relay', protocol: 'tcp' }), 'Przekaźnik · TCP');
+  assert.equal(routeLabel({ kind: 'relay', protocol: null }), 'Przekaźnik');
+  assert.equal(routeLabel({ kind: 'direct' }), 'Bezpośrednio');
+});
+
+test('kroki łączenia gościa (E9-03): każdy ma własny napis, inny niż ogólne „Łączę z pokojem…”; nieznany — pusty', () => {
+  const labels = ['server', 'answer', 'path', 'greeting'].map(stepLabel);
+  assert.equal(new Set(labels).size, 4);
+  for (const label of labels) {
+    assert.ok(label.length > 0 && label !== statusLabel('guest', 'connecting'), label);
+    assert.ok(label.length <= 22, `${label} — dłuższy napis ucina się w pasku gościa przy 360 px`);
+  }
+  assert.equal(stepLabel('nieznany'), '');
+});
+
+test('napis zamiast opisu stanu: krok tylko przy łączeniu, droga tylko po połączeniu i w trybie diagnostycznym', () => {
+  const route = { kind: 'relay', protocol: 'udp' };
+  assert.equal(connectionStatusLabel({ state: 'connecting', step: 'answer' }), stepLabel('answer'));
+  assert.equal(connectionStatusLabel({ state: 'connecting' }), '', 'bez kroku — opis stanu');
+  assert.equal(connectionStatusLabel({ state: 'reconnecting', step: 'path' }), '', 'w serii prób zostaje „Łączę ponownie…”');
+  assert.equal(connectionStatusLabel({ state: 'connected', route, debug: true }), routeLabel(route));
+  assert.equal(connectionStatusLabel({ state: 'connected', route }), '', 'bez trybu diagnostycznego drogi nie widać');
+  assert.equal(connectionStatusLabel({ state: 'connected', debug: true }), '', 'droga jeszcze nieznana');
+  assert.equal(connectionStatusLabel({ state: 'error', step: 'path', route, debug: true }), '');
+});
+
+test('host, który milczy, to inny komunikat niż sieć bez drogi — i oba dają spróbować ponownie', () => {
+  const silent = connectionNotice('guest', 'no-answer', ALL_HANDLERS);
+  const blocked = connectionNotice('guest', 'p2p-failed', ALL_HANDLERS);
+  assert.notEqual(silent.title, blocked.title);
+  assert.match(silent.text, /host/i);
+  for (const notice of [silent, blocked]) assert.equal(notice.actions[0].label, NOTICE_ACTIONS.retry);
+});
 
 test('każdy stan ma opis dla hosta i dla gościa', () => {
   assert.deepEqual(STATUS_STATES, ['idle', 'waiting', 'connecting', 'connected', 'reconnecting', 'disconnected', 'error']);
@@ -23,6 +67,7 @@ const GUEST_CODES = [
   'unsupported',
   'signaling',
   'room-not-found',
+  'no-answer',
   'p2p-failed',
   'internal',
   'invalid-code',

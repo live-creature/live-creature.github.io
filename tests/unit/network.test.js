@@ -59,6 +59,8 @@ function createFakeNetwork() {
       buffered: 0,
       lost: false,
       bufferedAmount: () => link.buffered,
+      // Droga połączenia (E9-03): domyślnie nieznana (null), jak bez statystyk; `routeFor` pozwala oddać ją później.
+      route: () => (network.routeFor ? network.routeFor(link) : Promise.resolve(network.route)),
       connectTo(peer) {
         other = peer;
       },
@@ -109,9 +111,14 @@ function createFakeNetwork() {
       listen: events.listen,
       events,
       links,
-      async connect(code) {
+      async connect(code, { onAnswer = () => {} } = {}) {
         const room = rooms.get(code);
         if (!room) throw codeError('room-not-found');
+        // Kroki łączenia jak w peer-manager.js (E9-03): host milczy (`no-answer`) albo odpowiada, a drogi nie ma
+        // (`p2p-failed`) — kolejne próby biorą kody z `connectFailures`.
+        const failure = network.connectFailures.shift();
+        if (failure !== 'no-answer') onAnswer();
+        if (failure) throw codeError(failure);
         const guestSide = createLink(room.id);
         const hostSide = createLink(handle.id);
         guestSide.connectTo(hostSide);
@@ -158,6 +165,10 @@ function createFakeNetwork() {
     hostOpenErrors,
     hostOpens,
     signalingDown: false,
+    /** kody, którymi kończą się kolejne łączenia gości z istniejącym pokojem */
+    connectFailures: [],
+    route: null,
+    routeFor: null,
     // Serwer zgubił peera: nikt go nie znajdzie, ale jego połączenia działają dalej.
     loseSignaling(handle) {
       handle.disconnected = true;
@@ -181,17 +192,27 @@ async function settle(rounds = 20) {
   for (let i = 0; i < rounds; i += 1) await new Promise((resolve) => setImmediate(resolve));
 }
 
-// Zdarzenia sesji: stany, wiadomości i — u hosta — przyjęcia gościa (welcome, E6-06).
+// Zdarzenia sesji: stany, wiadomości, drogi i kroki łączenia (E9-03) oraz — u hosta — przyjęcia gościa (welcome,
+// E6-06). `sequence` — stany i kroki w kolejności nadejścia.
 function record(session) {
   const states = [];
   const messages = [];
   const welcomes = [];
+  const routes = [];
+  const steps = [];
+  const sequence = [];
   session.subscribe((event) => {
-    if (event.type === 'state') states.push(event.error ? `${event.state}:${event.error}` : event.state);
-    else if (event.type === 'welcome') welcomes.push(event.guestId);
-    else messages.push(event.message);
+    if (event.type === 'state') {
+      states.push(event.error ? `${event.state}:${event.error}` : event.state);
+      sequence.push(states.at(-1));
+    } else if (event.type === 'welcome') welcomes.push(event.guestId);
+    else if (event.type === 'route') routes.push(event.route);
+    else if (event.type === 'step') {
+      steps.push(event.step);
+      sequence.push(`krok:${event.step}`);
+    } else messages.push(event.message);
   });
-  return { states, messages, welcomes };
+  return { states, messages, welcomes, routes, steps, sequence };
 }
 
 // Date też: kolejka rysunku odmierza czas paczki zegarem.
@@ -351,6 +372,93 @@ test('host zgłasza każde przyjęcie gościa (welcome, E6-06) — także tego s
   assert.deepEqual(hostLog.welcomes, [guest.guestId, guest.guestId]);
 });
 
+test('droga połączenia (E9-03): po powitaniu host i gość ogłaszają ją zdarzeniem route, a odmowa drogi nie ma', async (t) => {
+  const relayed = { kind: 'relay', protocol: 'udp' };
+  const net = createFakeNetwork();
+  net.route = relayed;
+  const { host, hostLog, guestLog } = await connectedPair(t, { net });
+  await settle();
+  assert.deepEqual(hostLog.routes, [relayed]);
+  assert.deepEqual(guestLog.routes, [relayed]);
+  assert.deepEqual([hostLog.messages, guestLog.messages], [[], []], 'droga to nie wiadomość od drugiej strony');
+
+  // Odmowa (pokój zajęty) nie ma drogi do ogłoszenia — host ogłasza tylko przyjęte połączenie.
+  const intruder = createGuestSession({ openPeer: net.openPeer });
+  const intruderLog = record(intruder);
+  intruder.join(host.roomCode);
+  await settle();
+  assert.deepEqual(hostLog.routes, [relayed]);
+  assert.deepEqual(intruderLog.routes, []);
+});
+
+test('droga zmienia się w trakcie (przekaźnik → bezpośrednio): odczyt co kilka pulsów i zdarzenie tylko przy zmianie', async (t) => {
+  const relayed = { kind: 'relay', protocol: 'udp' };
+  const direct = { kind: 'direct', protocol: 'udp' };
+  const net = createFakeNetwork();
+  net.route = relayed;
+  const { hostLog, guestLog } = await connectedPair(t, { net });
+  await settle();
+  // Ta sama droga przy kolejnych odczytach niczego nie ogłasza.
+  await passGradually(t, 4 * heartbeatIntervalMs * 3);
+  assert.deepEqual([hostLog.routes, guestLog.routes], [[relayed], [relayed]]);
+  // ICE przeszło na drogę bezpośrednią — obie strony dowiadują się przy najbliższym odczycie (co 3 pulsy).
+  net.route = direct;
+  await passGradually(t, heartbeatIntervalMs * 3);
+  assert.deepEqual([hostLog.routes, guestLog.routes], [[relayed, direct], [relayed, direct]]);
+  // Droga chwilowo nieznana (statystyki bez pary) nie jest zmianą.
+  net.route = null;
+  await passGradually(t, heartbeatIntervalMs * 3);
+  net.route = direct;
+  await passGradually(t, heartbeatIntervalMs * 3);
+  assert.deepEqual([hostLog.routes, guestLog.routes], [[relayed, direct], [relayed, direct]]);
+});
+
+test('droga nieznana (statystyki bez wybranej pary): połączenie działa, zdarzenia route nie ma', async (t) => {
+  const { guest, hostLog, guestLog } = await connectedPair(t);
+  await settle();
+  assert.equal(guest.state, 'connected');
+  assert.deepEqual([hostLog.routes, guestLog.routes], [[], []]);
+});
+
+test('droga, która przychodzi po końcu połączenia, przepada', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const net = createFakeNetwork();
+  const late = [];
+  net.routeFor = () =>
+    new Promise((resolve) => {
+      late.push(resolve);
+    });
+  const host = createHostSession({ openPeer: net.openPeer });
+  const hostLog = record(host);
+  await host.open();
+  const guest = createGuestSession({ openPeer: net.openPeer });
+  const guestLog = record(guest);
+  guest.join(host.roomCode);
+  await settle();
+  assert.equal(late.length, 2, 'obie strony pytają o drogę po powitaniu');
+  guest.close();
+  t.mock.timers.tick(closeLingerMs);
+  await settle();
+  for (const resolve of late) resolve({ kind: 'direct', protocol: 'udp' });
+  await settle();
+  assert.deepEqual([hostLog.routes, guestLog.routes], [[], []]);
+});
+
+test('połączenie gościa przekazuje drogę każdej udanej sesji, także po ponownym połączeniu', async (t) => {
+  const direct = { kind: 'direct', protocol: 'udp' };
+  const net2 = createFakeNetwork();
+  net2.route = direct;
+  const { log } = await connectedGuest(t, { net: net2 });
+  await settle();
+  assert.deepEqual(log.routes, [direct]);
+  net2.cutAll();
+  await settle();
+  t.mock.timers.tick(reconnectDelaysMs[0]);
+  await settle();
+  assert.deepEqual(log.routes, [direct, direct]);
+  assert.deepEqual(log.messages, []);
+});
+
 test('sendLatest (E6-06): wiadomość idzie, gdy łącze nadąża, a przy zatkanym przepada zamiast czekać w kolejce', async (t) => {
   const { net, host, guest, guestLog } = await connectedPair(t);
   const hostLink = net.pairs[0].hostSide;
@@ -465,6 +573,55 @@ test('host nie odpowiada na powitanie: gość kończy z błędem handshake', asy
   t.mock.timers.tick(handshakeTimeoutMs);
   assert.equal(await joining, false);
   assert.deepEqual(states, ['connecting', 'error:handshake']);
+});
+
+test('kroki łączenia gościa (E9-03): serwer → odpowiedź hosta → droga → powitanie, wszystkie przed połączeniem', async (t) => {
+  const { guestLog, hostLog } = await connectedPair(t);
+  assert.deepEqual(guestLog.sequence, ['connecting', 'krok:server', 'krok:answer', 'krok:path', 'krok:greeting', 'connected']);
+  assert.deepEqual(hostLog.steps, [], 'host nie ma kroków gościa');
+});
+
+test('host milczy albo sieć nie ma drogi: osobne kody i kroki, na których łączenie stanęło', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const net = createFakeNetwork();
+  const host = createHostSession({ openPeer: net.openPeer });
+  await host.open();
+  for (const [failure, lastStep] of [['no-answer', 'answer'], ['p2p-failed', 'path']]) {
+    net.connectFailures.push(failure);
+    const guest = createGuestSession({ openPeer: net.openPeer });
+    const log = record(guest);
+    assert.equal(await guest.join(host.roomCode), false);
+    assert.deepEqual(log.states, ['connecting', `error:${failure}`]);
+    assert.equal(log.steps.at(-1), lastStep, failure);
+  }
+  assert.equal(host.state, 'waiting');
+});
+
+test('host milczy: pierwsze dołączenie kończy się no-answer od razu, a po zerwaniu seria prób trwa dalej', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const net = createFakeNetwork();
+  const host = createHostSession({ openPeer: net.openPeer });
+  await host.open();
+  net.connectFailures.push('no-answer');
+  const first = createGuestConnection({ openPeer: net.openPeer });
+  const firstLog = record(first);
+  first.join(host.roomCode);
+  await settle();
+  assert.deepEqual(firstLog.states, ['connecting', 'error:no-answer']);
+  await passGradually(t, reconnectWindowMs);
+  assert.equal(first.state, 'error', 'pierwsze dołączenie się nie powtarza');
+  first.close();
+});
+
+test('host milczy w trakcie serii prób (np. wraca z uśpienia): gość łączy się, gdy host znów odpowiada', async (t) => {
+  const { net, connection, log } = await connectedGuest(t);
+  assert.deepEqual(log.steps, ['server', 'answer', 'path', 'greeting'], 'połączenie gościa przekazuje kroki');
+  net.connectFailures.push('no-answer', 'no-answer');
+  net.cutAll();
+  await passGradually(t, reconnectDelaysMs[0] + reconnectDelaysMs[1] + reconnectDelaysMs[2] + 500);
+  assert.equal(connection.state, 'connected');
+  assert.deepEqual(log.states, ['connecting', 'connected', 'reconnecting', 'connected']);
+  assert.equal(net.connectFailures.length, 0);
 });
 
 test('połączenie bez powitania jest zamykane po czasie i nie blokuje pokoju', async (t) => {
@@ -831,9 +988,8 @@ test('karta gościa w tle (jego zegary stoją, ale odbiera): odpowiedzi pong wys
 });
 
 // Połączenie gościa (createGuestConnection) po powitaniu z hostem — z zegarem i datą pod kontrolą testu.
-async function connectedGuest(t, { hostDrawing, guestDrawing } = {}) {
+async function connectedGuest(t, { net = createFakeNetwork(), hostDrawing, guestDrawing } = {}) {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
-  const net = createFakeNetwork();
   const host = createHostSession({ drawing: hostDrawing, openPeer: net.openPeer });
   await host.open();
   const connection = createGuestConnection({ drawing: guestDrawing, openPeer: net.openPeer });

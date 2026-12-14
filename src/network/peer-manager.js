@@ -6,7 +6,8 @@
 import { APP_CONFIG } from '../config/app-config.js';
 import { logger } from '../utils/logger.js';
 
-const { signaling, iceServers, peerIdPrefix, signalingTimeoutMs, connectTimeoutMs, maxFrameBytes } = APP_CONFIG.network;
+const { signaling, iceServers, peerIdPrefix, libraryTimeoutMs, signalingTimeoutMs, answerTimeoutMs, connectTimeoutMs, maxFrameBytes } =
+  APP_CONFIG.network;
 
 // Wersja przeglądarkowa PeerJS nie jest modułem ES: import() ją wykonuje, a ona zostawia window.peerjs.
 const LIBRARY_URL = new URL('../../vendor/peerjs/peerjs.min.js', import.meta.url).href;
@@ -17,13 +18,14 @@ const CONNECTION_OPTIONS = Object.freeze({ serialization: 'raw', reliable: true 
 
 /**
  * Kody błędów połączenia (`error.code`):
- * - `library` — nie udało się wczytać biblioteki;
+ * - `library` — nie udało się wczytać biblioteki (także w `libraryTimeoutMs`);
  * - `unsupported` — przeglądarka bez WebRTC;
  * - `signaling` — brak łączności z serwerem sygnalizacji (albo jej utrata);
  * - `room-code-taken` — identyfikator pokoju jest już zajęty na serwerze;
  * - `room-not-found` — pod tym kodem nie ma pokoju;
- * - `p2p-failed` — urządzenia nie zestawiły połączenia (sieć nie przepuszcza połączenia bezpośredniego,
- *   a przekaźnika nie ma — APP_CONFIG.network.iceServers);
+ * - `no-answer` — pokój jest, ale host nie odpowiedział na zgłoszenie gościa w `answerTimeoutMs`;
+ * - `p2p-failed` — host odpowiedział, ale urządzenia nie zestawiły połączenia ani bezpośrednio, ani przez
+ *   przekaźnik (APP_CONFIG.network.iceServers) — np. sieć blokuje też port przekaźnika;
  * - `internal` — błąd, którego użytkownik nie naprawi.
  */
 const PEER_ERROR_CODES = Object.freeze({
@@ -61,6 +63,16 @@ export function hostPeerId(roomCode) {
 }
 
 let libraryPromise = null;
+
+// Obietnica z limitem czasu. Wczytywania pliku nie da się przerwać, ale nikt już na nie nie czeka: następna próba
+// czeka na to samo wczytywanie (loadPeerLibrary je pamięta) z nowym limitem.
+function withinTime(promise, ms, timeoutError) {
+  let timer;
+  const timeout = new Promise((resolve, reject) => {
+    timer = setTimeout(() => reject(timeoutError()), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
 
 /**
  * Wczytuje PeerJS raz na stronę. Nieudane wczytanie nie zostaje zapamiętane — następna próba zacznie od nowa.
@@ -105,15 +117,47 @@ function createEventQueue() {
 }
 
 /**
+ * @typedef {{ kind: 'direct' | 'relay', protocol: 'udp' | 'tcp' | 'tls' | null }} Route
+ *   Droga otwartego połączenia: `direct` — bezpośrednio między urządzeniami (także przez adres z STUN), `relay` —
+ *   przez przekaźnik TURN po którejkolwiek stronie; `protocol` — czym ta strona wysyła: do przekaźnika (UDP, TCP
+ *   albo TLS), a przy drodze bezpośredniej — do drugiego urządzenia; null, gdy statystyki tego nie podają.
+ */
+
+/**
+ * Droga połączenia ze statystyk WebRTC (`RTCPeerConnection.getStats()`): wybrana para kandydatów — wskazana przez
+ * statystykę transportu (Chrome, Edge) albo oznaczona `selected` (Firefox) — i typy jej kandydatów.
+ * @param {{ values: () => Iterable<any>, get: (id: string) => any }} report
+ * @returns {Route | null} null, gdy żadna para nie jest wybrana (połączenie jeszcze albo już bez drogi)
+ */
+export function routeFromStats(report) {
+  const stats = [...report.values()];
+  const transport = stats.find((entry) => entry.type === 'transport' && entry.selectedCandidatePairId);
+  const pair = transport
+    ? report.get(transport.selectedCandidatePairId)
+    : stats.find((entry) => entry.type === 'candidate-pair' && entry.selected);
+  if (!pair) return null;
+  const local = report.get(pair.localCandidateId);
+  const remote = report.get(pair.remoteCandidateId);
+  if (!local || !remote) return null;
+  const relayed = local.candidateType === 'relay' || remote.candidateType === 'relay';
+  // Kandydat przekaźnika po tej stronie podaje drogę do przekaźnika w `relayProtocol`; w `protocol` stoi wtedy
+  // droga za przekaźnikiem (zawsze UDP), która o sieci tego urządzenia nic nie mówi.
+  const protocol = local.candidateType === 'relay' ? local.relayProtocol : local.protocol;
+  return { kind: relayed ? 'relay' : 'direct', protocol: ['udp', 'tcp', 'tls'].includes(protocol) ? protocol : null };
+}
+
+/**
  * @typedef {{
  *   remoteId: string,
  *   send: (text: string) => boolean,
  *   bufferedAmount: () => number,
+ *   route: () => Promise<Route | null>,
  *   close: () => void,
  *   listen: (listener: (event: LinkEvent) => void) => void,
  * }} Link
  *   Otwarte połączenie danych. `send` zwraca false, gdy połączenie jest już zamknięte; `bufferedAmount` —
- *   ile bajtów wysłanych przez `send` jeszcze nie wyszło (podstawa kontroli przepływu, transport-queue.js).
+ *   ile bajtów wysłanych przez `send` jeszcze nie wyszło (podstawa kontroli przepływu, transport-queue.js);
+ *   `route` — droga połączenia (routeFromStats), null, gdy jej nie da się odczytać (np. połączenie zamknięte).
  * @typedef {{ type: 'data', data: unknown } | { type: 'ice', state: string } | { type: 'close' }} LinkEvent
  *   `data` — odebrana ramka (z tej aplikacji zawsze napis); `ice` — stan ICE, np. chwilowe
  *   `disconnected` (PeerJS niczego wtedy nie zamyka); `close` — połączenie zamknięte, nie wróci.
@@ -136,6 +180,17 @@ function wrapLink(conn) {
     // Bufor kanału WebRTC plus wiadomości, które PeerJS odłożył u siebie — robi to dopiero, gdy w kanale
     // czeka ponad 8 MiB, więc przy kontroli przepływu aplikacji to tylko zabezpieczenie (liczone jako pełne ramki).
     bufferedAmount: () => (conn.dataChannel?.bufferedAmount ?? 0) + (conn.bufferSize ?? 0) * maxFrameBytes,
+    // PeerJS zeruje `peerConnection` przy zamknięciu, a zamknięte połączenie statystyk już nie oddaje — wtedy null.
+    async route() {
+      const peerConnection = conn.peerConnection;
+      if (typeof peerConnection?.getStats !== 'function') return null;
+      try {
+        return routeFromStats(await peerConnection.getStats());
+      } catch (error) {
+        logger.info('peer', `Droga połączenia nieznana: ${error?.message ?? error}`);
+        return null;
+      }
+    },
     close: () => conn.close(),
     listen: events.listen,
   };
@@ -144,12 +199,38 @@ function wrapLink(conn) {
 // Czeka na otwarcie połączenia danych. Porażka negocjacji (ICE) przychodzi jako błąd połączenia,
 // brak pokoju — jako błąd peera (stąd `fail` na zewnątrz). Każda porażka, także przekroczenie czasu,
 // zamyka połączenie: PeerJS zostawiłby je zawieszone na zawsze.
-function whenOpen(conn) {
+// U gościa (`onAnswer`) łączenie ma dwa kroki z osobnymi limitami (E9-03): najpierw odpowiedź hosta — jego opis
+// połączenia w RTCPeerConnection gościa (PeerJS tworzy je od razu w peer.connect) — potem droga. Dzięki temu
+// host, który milczy, nie wygląda jak sieć bez drogi. Połączenie bez RTCPeerConnection (inna wersja PeerJS)
+// ma tylko limit drogi. `pathTimeoutMs` — limit drogi: u gościa od odpowiedzi hosta, u hosta od zgłoszenia gościa.
+function whenOpen(conn, { onAnswer, pathTimeoutMs = connectTimeoutMs } = {}) {
   let fail;
   const promise = new Promise((resolve, reject) => {
-    const timer = setTimeout(() => fail(connectionError('p2p-failed', 'przekroczony czas otwarcia')), connectTimeoutMs);
+    let timer = null;
+    const waitForPath = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => fail(connectionError('p2p-failed', 'przekroczony czas zestawiania drogi')), pathTimeoutMs);
+    };
+    const peerConnection = onAnswer && typeof conn.peerConnection?.addEventListener === 'function' ? conn.peerConnection : null;
+    const onSignalingState = () => {
+      if (!peerConnection.remoteDescription) return;
+      peerConnection.removeEventListener('signalingstatechange', onSignalingState);
+      waitForPath();
+      try {
+        onAnswer();
+      } catch (error) {
+        logger.error('peer', error);
+      }
+    };
+    if (peerConnection) {
+      timer = setTimeout(() => fail(connectionError('no-answer', 'host nie odpowiedział')), answerTimeoutMs);
+      peerConnection.addEventListener('signalingstatechange', onSignalingState);
+    } else {
+      waitForPath();
+    }
     const cleanup = () => {
       clearTimeout(timer);
+      peerConnection?.removeEventListener('signalingstatechange', onSignalingState);
       conn.off('open', onOpen);
       conn.off('error', onError);
     };
@@ -173,10 +254,11 @@ function whenOpen(conn) {
  * @typedef {{
  *   id: string,
  *   listen: (listener: (event: PeerEvent) => void) => void,
- *   connect: (roomCode: string) => Promise<Link>,
+ *   connect: (roomCode: string, options?: { onAnswer?: () => void }) => Promise<Link>,
  *   reconnect: () => boolean,
  *   destroy: () => void,
  * }} PeerHandle
+ *   `connect` — u gościa; `onAnswer` — host odpowiedział i zaczyna się szukanie drogi (krok łączenia, E9-03).
  *   `reconnect` — po utracie serwera rejestruje peera ponownie pod tym samym identyfikatorem (wynik przychodzi
  *   jako `signaling-restored` albo kolejne `signaling-lost`); false, gdy peer nie jest odłączony od serwera
  *   (np. ponowna rejestracja właśnie trwa) albo jest już zamknięty.
@@ -195,7 +277,7 @@ function whenOpen(conn) {
  * @returns {Promise<PeerHandle>} odrzucenie niesie błąd z kodem (`error.code`)
  */
 export async function openPeer({ roomCode } = {}, { loadLibrary = loadPeerLibrary } = {}) {
-  const { Peer } = await loadLibrary();
+  const { Peer } = await withinTime(loadLibrary(), libraryTimeoutMs, () => connectionError('library', 'przekroczony czas wczytania'));
   return new Promise((resolve, reject) => {
     const events = createEventQueue();
     let opened = false;
@@ -231,9 +313,13 @@ export async function openPeer({ roomCode } = {}, { loadLibrary = loadPeerLibrar
         conn.close();
         return;
       }
-      whenOpen(conn).promise.then(
+      // Host liczy od zgłoszenia gościa, a gość limit drogi — od odpowiedzi hosta: host odpowiadający z opóźnieniem
+      // (karta w tle) nie może zamknąć połączenia, zanim gość wykorzysta swój czas na drogę.
+      whenOpen(conn, { pathTimeoutMs: answerTimeoutMs + connectTimeoutMs }).promise.then(
         (link) => events.emit({ type: 'incoming', link }),
-        (error) => logger.warn('peer', `Połączenie od gościa nie otworzyło się (${error.code}).`),
+        // Sieć gościa bez drogi albo gość, który zrezygnował — zwykła sytuacja sieci, nie błąd programu: gość ma
+        // swój komunikat, a konsola hosta dostaje to tylko w trybie diagnostycznym (jak logFailure w network.js).
+        (error) => logger.info('peer', `Połączenie od gościa nie otworzyło się (${error.code}).`),
       );
     };
 
@@ -248,12 +334,12 @@ export async function openPeer({ roomCode } = {}, { loadLibrary = loadPeerLibrar
       resolve({
         id,
         listen: events.listen,
-        connect(code) {
+        connect(code, { onAnswer = () => {} } = {}) {
           if (pending) return Promise.reject(connectionError('internal', 'poprzednie łączenie trwa'));
           const conn = peer.connect(hostPeerId(code), CONNECTION_OPTIONS);
           // PeerJS po utracie serwera nie tworzy połączenia (i sam zgłasza błąd `disconnected`).
           if (!conn) return Promise.reject(connectionError('signaling', 'brak serwera sygnalizacji'));
-          pending = whenOpen(conn);
+          pending = whenOpen(conn, { onAnswer });
           return pending.promise.finally(() => {
             pending = null;
           });

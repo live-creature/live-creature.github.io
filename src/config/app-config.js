@@ -75,20 +75,42 @@ export const APP_CONFIG = Object.freeze({
     // z `drawing` ma w JSON ok. 339 KiB (test protokołu go buduje).
     maxMessageBytes: 512 * 1024,
     // Serwer sygnalizacji: darmowy publiczny serwer PeerJS (D-07, D-11). Pośredniczy tylko przy zestawianiu
-    // połączenia; rysunek płynie potem bezpośrednio między urządzeniami.
+    // połączenia; rysunek płynie potem bezpośrednio między urządzeniami albo — gdy droga bezpośrednia nie
+    // wyjdzie — przez przekaźnik z iceServers.
     signaling: Object.freeze({ host: '0.peerjs.com', port: 443, secure: true, path: '/', key: 'peerjs' }),
     // STUN (Google) pozwala urządzeniu poznać swój publiczny adres, potrzebny do połączenia bezpośredniego
-    // przez NAT. Przekaźnika TURN nie ma (decyzja użytkownika z E3-08, D-07): darmowy TURN projektu PeerJS
-    // przestał istnieć, a inne darmowe wymagają konta i hasła jawnego w kodzie strony. Sieć, która nie
-    // przepuści połączenia bezpośredniego, kończy się komunikatem „Sieć blokuje połączenie” (§1.2).
-    iceServers: Object.freeze([Object.freeze({ urls: 'stun:stun.l.google.com:19302' })]),
+    // przez NAT. Przekaźnik TURN (D-29, E9-02) to darmowy plan ExpressTURN na koncie użytkownika: przeglądarka
+    // zbiera kandydatów obu rodzajów, a ICE wybiera drogę bezpośrednią, gdy działa — przez przekaźnik idzie tylko
+    // połączenie, którego inaczej nie da się zestawić (np. zapora komputera hosta odrzuca pakiety przychodzące).
+    // Dane logowania są jawne z wyboru użytkownika (D-29): kto je skopiuje, zużyje najwyżej darmowy limit, a bez
+    // karty nie ma kosztu. Darmowy plan działa tylko na porcie 3478; UDP i TCP — z drogi, której serwer nie
+    // obsłuży, po prostu nie powstanie kandydat. Sieć, która blokuje także ten port, kończy się komunikatem
+    // „Sieć blokuje połączenie” (§1.2).
+    iceServers: Object.freeze([
+      Object.freeze({ urls: 'stun:stun.l.google.com:19302' }),
+      Object.freeze({
+        urls: Object.freeze(['turn:free.expressturn.com:3478?transport=udp', 'turn:free.expressturn.com:3478?transport=tcp']),
+        username: '000000002112652159',
+        credential: 'p8kAobT1mPqyz6zABpvTJ9JxYMU=',
+      }),
+    ]),
     // Identyfikator hosta na wspólnym serwerze sygnalizacji to przedrostek i kod pokoju: kody innych
     // aplikacji korzystających z tego serwera nie trafią w nasze pokoje.
     peerIdPrefix: 'live-creature-',
+    // Kroki łączenia (E9-03) — każdy ma własny limit i własny komunikat, więc gość nie zostaje z samym „Łączę…”.
+    // Wczytanie biblioteki PeerJS (ok. 100 KiB, zwykle z pamięci przeglądarki): tyle trwa najwyżej zator sieci,
+    // po nim — „Nie udało się wczytać połączenia”.
+    libraryTimeoutMs: 20_000,
     // Rejestracja na serwerze sygnalizacji to zwykle ułamek sekundy; dłużej znaczy, że serwer jest nieosiągalny.
     signalingTimeoutMs: 10_000,
-    // Otwarcie połączenia. Brak pokoju serwer zgłasza od razu (w teście ok. 50 ms), więc ten czas dostają
-    // próby połączenia bezpośredniego. Po nim uznajemy, że sieć blokuje połączenie.
+    // Odpowiedź hosta (u gościa): host odsyła opis połączenia przez serwer sygnalizacji w ułamku sekundy, a brak
+    // pokoju serwer zgłasza od razu (w teście ok. 50 ms). Cisza znaczy, że pokój jest, ale strona hosta nie
+    // odpowiada (np. uśpiony komputer, karta w tle na telefonie) — „Host nie odpowiada”, a nie wina sieci.
+    answerTimeoutMs: 10_000,
+    // Droga po odpowiedzi hosta: ICE sprawdza pary kandydatów, bezpośrednie i przez przekaźnik (w teście
+    // z wymuszonym przekaźnikiem całe łączenie trwa ok. 1,4 s). Po tym czasie uznajemy, że sieć blokuje połączenie.
+    // U hosta połączenie od gościa dostaje ten czas i czas odpowiedzi, licząc od zgłoszenia gościa — host, który
+    // odpowie z opóźnieniem, nie skróci gościowi szukania drogi.
     connectTimeoutMs: 20_000,
     // Najwięcej losowań kodu, gdy wylosowany jest zajęty na serwerze. Przy ponad 200 tysiącach kodów
     // kilka kolizji z rzędu znaczy, że zawodzi coś innego — lepiej pokazać błąd, niż próbować bez końca.

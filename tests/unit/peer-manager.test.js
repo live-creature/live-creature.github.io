@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { APP_CONFIG } from '../../src/config/app-config.js';
-import { hostPeerId, loadPeerLibrary, openPeer } from '../../src/network/peer-manager.js';
+import { hostPeerId, loadPeerLibrary, openPeer, routeFromStats } from '../../src/network/peer-manager.js';
 
-const { signaling, iceServers, signalingTimeoutMs, connectTimeoutMs } = APP_CONFIG.network;
+const { signaling, iceServers, libraryTimeoutMs, signalingTimeoutMs, answerTimeoutMs, connectTimeoutMs } = APP_CONFIG.network;
 
 // Atrapa PeerJS: te same nazwy zdarzeń i metod, które peer-manager wywołuje w prawdziwej bibliotece.
 class FakeEmitter {
@@ -22,10 +22,24 @@ class FakeEmitter {
   }
 }
 
+// RTCPeerConnection połączenia: PeerJS tworzy je od razu w peer.connect. Odpowiedź hosta to jego opis
+// ustawiony jako zdalny — zmiana stanu sygnalizacji z `remoteDescription`.
+class FakePeerConnection extends EventTarget {
+  remoteDescription = null;
+  signalingState = 'have-local-offer';
+  receiveAnswer() {
+    this.remoteDescription = { type: 'answer' };
+    this.signalingState = 'stable';
+    this.dispatchEvent(new Event('signalingstatechange'));
+  }
+}
+
 class FakeConnection extends FakeEmitter {
-  constructor(peer, options = {}) {
+  constructor(peer, options = {}, { bare = false } = {}) {
     super();
     this.peer = peer;
+    // `bare` — połączenie bez RTCPeerConnection (inna wersja biblioteki)
+    this.peerConnection = bare ? undefined : new FakePeerConnection();
     this.serialization = options.serialization ?? 'binary';
     this.reliable = Boolean(options.reliable);
     this.open = false;
@@ -65,7 +79,7 @@ function fakeLibrary() {
         this.emit('error', { type: 'disconnected' });
         return undefined;
       }
-      const connection = new FakeConnection(peerId, options);
+      const connection = new FakeConnection(peerId, options, { bare: this.bareConnections });
       this.connections.push(connection);
       return connection;
     }
@@ -170,6 +184,18 @@ test('nieudane wczytanie biblioteki to błąd library (w Node plik PeerJS nie ma
   assert.equal(globalThis.peerjs, undefined);
 });
 
+test('biblioteka, która się nie wczytuje: po czasie błąd library (E9-03)', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const opening = openPeer({ roomCode: 'K7QM' }, { loadLibrary: () => new Promise(() => {}) });
+  t.mock.timers.tick(libraryTimeoutMs - 1);
+  let settled = false;
+  opening.catch(() => {}).finally(() => (settled = true));
+  await settle();
+  assert.equal(settled, false, 'przed limitem łączenie czeka');
+  t.mock.timers.tick(1);
+  await assert.rejects(opening, { code: 'library' });
+});
+
 test('gość łączy się z hostem przez kanał raw i reliable; napisy płyną w obie strony', async () => {
   const { peer, handle } = await openedPeer();
   const linking = handle.connect('K7QM');
@@ -203,6 +229,84 @@ test('gość łączy się z hostem przez kanał raw i reliable; napisy płyną w
   ]);
 });
 
+test('przekaźnik w konfiguracji (D-29): STUN i TURN z danymi logowania, tylko port 3478 darmowego planu, UDP i TCP', () => {
+  const stun = iceServers.filter((server) => [server.urls].flat().every((url) => url.startsWith('stun:')));
+  const turn = iceServers.filter((server) => [server.urls].flat().every((url) => url.startsWith('turn:')));
+  assert.equal(stun.length + turn.length, iceServers.length, 'każdy serwer to albo STUN, albo TURN');
+  assert.ok(stun.length >= 1 && turn.length >= 1);
+  for (const server of turn) {
+    assert.ok(typeof server.username === 'string' && server.username.length > 0, 'TURN bez nazwy użytkownika');
+    assert.ok(typeof server.credential === 'string' && server.credential.length > 0, 'TURN bez hasła');
+    for (const url of [server.urls].flat()) assert.match(url, /^turn:[a-z0-9.-]+:3478\?transport=(udp|tcp)$/);
+  }
+  const transports = turn.flatMap((server) => [server.urls].flat()).map((url) => url.split('=').pop());
+  assert.deepEqual([...new Set(transports)].sort(), ['tcp', 'udp']);
+});
+
+// Statystyki WebRTC w kształcie RTCStatsReport (Map po identyfikatorach) — tylko pola, które czyta routeFromStats.
+const statsReport = (entries) => new Map(entries.map((entry) => [entry.id, entry]));
+const pair = (id, local, remote, extra = {}) => ({ id, type: 'candidate-pair', localCandidateId: local, remoteCandidateId: remote, ...extra });
+const local = (id, candidateType, extra = {}) => ({ id, type: 'local-candidate', candidateType, protocol: 'udp', ...extra });
+const remote = (id, candidateType, extra = {}) => ({ id, type: 'remote-candidate', candidateType, protocol: 'udp', ...extra });
+const RELAYED = [
+  { id: 'T', type: 'transport', selectedCandidatePairId: 'P' },
+  pair('P', 'L', 'R'),
+  local('L', 'relay', { relayProtocol: 'udp' }),
+  remote('R', 'srflx'),
+];
+
+test('droga ze statystyk: parę wskazuje transport (Chrome), a bez niego — znacznik selected (Firefox)', () => {
+  // Transport ma pierwszeństwo przed starym znacznikiem innej pary.
+  const chrome = statsReport([
+    { id: 'T', type: 'transport', selectedCandidatePairId: 'P2' },
+    pair('P1', 'L1', 'R1', { selected: true }),
+    pair('P2', 'L2', 'R2'),
+    local('L1', 'relay', { relayProtocol: 'tcp' }),
+    remote('R1', 'host'),
+    local('L2', 'srflx'),
+    remote('R2', 'prflx'),
+  ]);
+  assert.deepEqual(routeFromStats(chrome), { kind: 'direct', protocol: 'udp' });
+  // Firefox: bez transportu, para z `selected`; przekaźnik po tej stronie podaje drogę do niego w relayProtocol.
+  const firefox = statsReport([pair('P', 'L', 'R', { selected: true }), local('L', 'relay', { relayProtocol: 'tcp' }), remote('R', 'host')]);
+  assert.deepEqual(routeFromStats(firefox), { kind: 'relay', protocol: 'tcp' });
+});
+
+test('droga ze statystyk: przekaźnik po drugiej stronie to też przekaźnik; nieznany protokół — null', () => {
+  const remoteRelay = statsReport([pair('P', 'L', 'R', { selected: true }), local('L', 'host', { protocol: 'tcp' }), remote('R', 'relay')]);
+  assert.deepEqual(routeFromStats(remoteRelay), { kind: 'relay', protocol: 'tcp' });
+  const tls = statsReport([pair('P', 'L', 'R', { selected: true }), local('L', 'relay', { relayProtocol: 'tls' }), remote('R', 'relay')]);
+  assert.deepEqual(routeFromStats(tls), { kind: 'relay', protocol: 'tls' });
+  const unknown = statsReport([pair('P', 'L', 'R', { selected: true }), local('L', 'relay', { relayProtocol: undefined }), remote('R', 'host')]);
+  assert.deepEqual(routeFromStats(unknown), { kind: 'relay', protocol: null });
+});
+
+test('droga ze statystyk: bez wybranej pary albo bez jej kandydatów — null', () => {
+  assert.equal(routeFromStats(statsReport([])), null);
+  assert.equal(routeFromStats(statsReport([pair('P', 'L', 'R'), local('L', 'host'), remote('R', 'host')])), null);
+  assert.equal(routeFromStats(statsReport([{ id: 'T', type: 'transport', selectedCandidatePairId: 'P' }, pair('P', 'L', 'R'), local('L', 'host')])), null);
+  assert.equal(routeFromStats(statsReport([{ id: 'T', type: 'transport', selectedCandidatePairId: 'X' }])), null);
+});
+
+test('droga otwartego połączenia: ze statystyk jego RTCPeerConnection; bez niego albo przy błędzie — null', async () => {
+  const { peer, handle } = await openedPeer();
+  const linking = handle.connect('K7QM');
+  const [conn] = peer.connections;
+  conn.simulateOpen();
+  const link = await linking;
+  // PeerJS zeruje peerConnection przy zamknięciu.
+  conn.peerConnection = null;
+  assert.equal(await link.route(), null);
+  conn.peerConnection = { getStats: async () => statsReport(RELAYED) };
+  assert.deepEqual(await link.route(), { kind: 'relay', protocol: 'udp' });
+  conn.peerConnection = {
+    getStats: async () => {
+      throw new Error('połączenie zamknięte');
+    },
+  };
+  assert.equal(await link.route(), null);
+});
+
 test('brak pokoju: room-not-found i zamknięte połączenie; następna próba jest możliwa', async () => {
   const { peer, handle, events } = await openedPeer();
   const linking = handle.connect('K7QM');
@@ -224,15 +328,68 @@ test('porażka negocjacji ICE: p2p-failed i zamknięte połączenie', async () =
   assert.ok(peer.connections[0].closed);
 });
 
-test('połączenie, które się nie otwiera: po czasie p2p-failed', async (t) => {
+test('host nie odpowiada: po answerTimeoutMs no-answer, a nie p2p-failed (E9-03)', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { peer, handle } = await openedPeer();
+  let answered = 0;
+  const linking = handle.connect('K7QM', { onAnswer: () => (answered += 1) });
+  const [conn] = peer.connections;
+  t.mock.timers.tick(answerTimeoutMs - 1);
+  // Zmiana stanu bez opisu hosta (np. własna oferta gościa) to jeszcze nie odpowiedź.
+  conn.peerConnection.dispatchEvent(new Event('signalingstatechange'));
+  t.mock.timers.tick(1);
+  await assert.rejects(linking, { code: 'no-answer' });
+  assert.equal(answered, 0);
+  assert.ok(conn.closed);
+  // Spóźniona odpowiedź po porażce niczego już nie zgłasza.
+  conn.peerConnection.receiveAnswer();
+  assert.equal(answered, 0);
+});
+
+test('host odpowiedział, a drogi nie ma: onAnswer, potem p2p-failed po connectTimeoutMs od odpowiedzi', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { peer, handle } = await openedPeer();
+  let answered = 0;
+  const linking = handle.connect('K7QM', { onAnswer: () => (answered += 1) });
+  const [conn] = peer.connections;
+  t.mock.timers.tick(answerTimeoutMs - 1);
+  conn.peerConnection.receiveAnswer();
+  assert.equal(answered, 1);
+  let settled = false;
+  linking.catch(() => {}).finally(() => (settled = true));
+  // Limit odpowiedzi już nie działa, a limit drogi liczy się od odpowiedzi.
+  t.mock.timers.tick(connectTimeoutMs - 1);
+  conn.emit('iceStateChanged', 'checking');
+  await settle();
+  assert.equal(settled, false);
+  t.mock.timers.tick(1);
+  await assert.rejects(linking, { code: 'p2p-failed' });
+  assert.equal(answered, 1);
+  assert.ok(conn.closed);
+});
+
+test('odpowiedź i otwarcie: połączenie gotowe, a liczniki obu kroków stoją', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { peer, handle } = await openedPeer();
   const linking = handle.connect('K7QM');
-  t.mock.timers.tick(connectTimeoutMs - 1);
-  peer.connections[0].emit('iceStateChanged', 'checking');
-  t.mock.timers.tick(1);
+  const [conn] = peer.connections;
+  conn.peerConnection.receiveAnswer();
+  conn.simulateOpen();
+  const link = await linking;
+  t.mock.timers.tick(answerTimeoutMs + connectTimeoutMs);
+  assert.equal(link.remoteId, 'live-creature-K7QM');
+  assert.equal(conn.closed, false);
+});
+
+test('połączenie bez RTCPeerConnection: tylko limit drogi, bez kroku odpowiedzi', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { peer, handle } = await openedPeer();
+  peer.bareConnections = true;
+  let answered = 0;
+  const linking = handle.connect('K7QM', { onAnswer: () => (answered += 1) });
+  t.mock.timers.tick(connectTimeoutMs);
   await assert.rejects(linking, { code: 'p2p-failed' });
-  assert.ok(peer.connections[0].closed);
+  assert.equal(answered, 0);
 });
 
 test('drugie łączenie w trakcie pierwszego i łączenie bez serwera kończą się błędem', async () => {
@@ -266,9 +423,12 @@ test('host przyjmuje tylko połączenia raw i reliable — i dopiero po ich otwa
   peer.emit('connection', unordered);
   assert.ok(foreign.closed && unordered.closed);
 
+  // Host liczy od zgłoszenia gościa czas odpowiedzi i drogi — tyle, ile gość ma na oba kroki (E9-03).
   const silent = new FakeConnection('cichy', { serialization: 'raw', reliable: true });
   peer.emit('connection', silent);
-  t.mock.timers.tick(connectTimeoutMs);
+  t.mock.timers.tick(answerTimeoutMs + connectTimeoutMs - 1);
+  assert.equal(silent.closed, false);
+  t.mock.timers.tick(1);
   await settle();
   assert.ok(silent.closed);
   assert.equal(events.length, 1, 'tylko połączenie, które się otworzyło');

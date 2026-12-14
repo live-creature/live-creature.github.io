@@ -46,9 +46,54 @@ export function statusLabel(role, state) {
   return labels[state];
 }
 
+// Kroki łączenia gościa (network.js, zdarzenie `step`): w stanie `connecting` napis mówi, na co gość czeka —
+// przy długim łączeniu widać, który krok się dłuży, a każdy ma własny limit i komunikat (E9-03). Najwyżej
+// 22 znaki: tyle mieści pasek gościa przy 360 px (scenariusz connect-limits.json sprawdza ucięcie).
+const GUEST_STEPS = Object.freeze({
+  server: 'Łączę z serwerem…',
+  answer: 'Czekam na hosta…',
+  path: 'Szukam drogi do hosta…',
+  greeting: 'Witam się z hostem…',
+});
+
+/**
+ * Krok łączenia gościa słowami; nieznany krok — pusty napis (wskaźnik zostaje przy opisie stanu).
+ * @param {string} step krok z network.js (`ConnectStep`)
+ */
+export function stepLabel(step) {
+  return Object.hasOwn(GUEST_STEPS, step) ? GUEST_STEPS[step] : '';
+}
+
+/**
+ * Droga połączenia słowami dla trybu diagnostycznego (E9-03): czy połączenie idzie bezpośrednio, czy przez
+ * przekaźnik — na telefonie nie widać konsoli, więc test w prawdziwej sieci (§6.3) czyta to z ekranu.
+ * Krótko, bo stoi w miejscu opisu stanu: dłuższy napis („Połączono · przez przekaźnik (UDP)”) ucina się
+ * w pasku gościa przy 360 px i w panelu hosta (scenariusz relay.json).
+ * @param {{ kind: string, protocol?: string | null }} route droga z network.js (zdarzenie `route`)
+ */
+export function routeLabel(route) {
+  const base = route?.kind === 'relay' ? 'Przekaźnik' : 'Bezpośrednio';
+  return route?.protocol ? `${base} · ${String(route.protocol).toUpperCase()}` : base;
+}
+
+/**
+ * Napis wskaźnika zamiast opisu stanu (E9-03) — jedna decyzja dla każdego ekranu z połączeniem: w stanie
+ * `connecting` krok, na który gość czeka; w stanie `connected` i tylko w trybie diagnostycznym — droga połączenia.
+ * Pusty — wskaźnik pokazuje opis stanu. Ekran kasuje krok i drogę przy każdej zmianie stanu, bo następna sesja
+ * przynosi własne.
+ * @param {{ state: string, step?: string | null, route?: { kind: string, protocol?: string | null } | null, debug?: boolean }} status
+ */
+export function connectionStatusLabel({ state, step = null, route = null, debug = false }) {
+  if (state === 'connecting' && step) return stepLabel(step);
+  if (state === 'connected' && debug && route) return routeLabel(route);
+  return '';
+}
+
 /**
  * @param {'host' | 'guest'} role
- * @returns {{ element: HTMLElement, set: (state: string) => void }}
+ * @returns {{ element: HTMLElement, set: (state: string, label?: string) => void }}
+ *   label — napis zamiast opisu stanu (droga połączenia w trybie diagnostycznym); kolor kropki i `data-state`
+ *   zostają ze stanu. Pusty — opis stanu.
  */
 export function createStatusIndicator(role) {
   const element = document.createElement('div');
@@ -58,12 +103,12 @@ export function createStatusIndicator(role) {
   element.innerHTML = '<span class="status__dot" aria-hidden="true"></span><span class="status__text"></span>';
   const text = element.querySelector('.status__text');
 
-  function set(state) {
+  function set(state, label = '') {
     // Nieznany stan (np. nowy stan sieci bez opisu) nie może zostawić na ekranie starego „Połączono”:
-    // wskaźnik pokazuje błąd, a pomyłka trafia do loggera.
+    // wskaźnik pokazuje błąd (bez podanego napisu), a pomyłka trafia do loggera.
     const shown = STATUS_STATES.includes(state) ? state : 'error';
     if (shown !== state) logger.error('status', `Nieznany stan „${state}” — pokazuję błąd`);
-    text.textContent = statusLabel(role, shown);
+    text.textContent = label && shown === state ? label : statusLabel(role, shown);
     element.dataset.state = shown;
   }
 
@@ -99,11 +144,12 @@ const NOTICES = Object.freeze({
       text: 'Otwórz stronę w aktualnym Chrome albo Edge.',
       actions: [],
     },
+    // Host odpowiedział, a drogi nie ma ani bezpośrednio, ani przez przekaźnik (D-29) — sieć blokuje też jego port.
     'p2p-failed': {
       title: 'Sieć blokuje połączenie',
       text:
-        'Urządzenia nie mogą się połączyć — tak bywa w sieciach firmowych i publicznym Wi-Fi. ' +
-        'Spróbuj innej sieci, np. danych komórkowych zamiast Wi-Fi.',
+        'Host odpowiada, ale sieć nie przepuszcza połączenia — tak bywa w sieciach firmowych i szkolnych. ' +
+        'Spróbujcie innej sieci po jednej ze stron, np. danych komórkowych zamiast Wi-Fi.',
       actions: ['retry'],
     },
     protocol: {
@@ -144,6 +190,12 @@ const NOTICES = Object.freeze({
       title: 'Pokój jest zajęty',
       text: 'Ktoś inny już rysuje w tym pokoju — w pokoju jest miejsce dla jednego gościa.',
       actions: ['retry', 'change-code'],
+    },
+    // Pokój jest na serwerze, ale strona hosta milczy — to nie sieć gościa, więc podpowiedź dotyczy hosta.
+    'no-answer': {
+      title: 'Host nie odpowiada',
+      text: 'Pokój jest, ale strona hosta nie odpowiada — np. komputer usnął. Poproś hosta, żeby wrócił do pokoju, i spróbuj ponownie.',
+      actions: ['retry'],
     },
     handshake: {
       title: 'Host nie odpowiada',

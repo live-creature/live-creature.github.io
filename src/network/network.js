@@ -46,15 +46,52 @@ function logFailure(failure) {
   (isAppFault ? logger.error : logger.info)('network', failure);
 }
 
+// Droga połączenia słowami — do dziennika; ekran ma własny opis (status-ui.js).
+const describeRoute = (route) =>
+  `${route.kind === 'relay' ? 'przez przekaźnik' : 'bezpośrednio'}${route.protocol ? ` (${route.protocol.toUpperCase()})` : ''}`;
+
+// Co tyle pulsów (heartbeatIntervalMs) droga połączenia jest czytana ponownie — ok. 6 s; jedno getStats.
+const ROUTE_CHECK_BEATS = 3;
+
+/**
+ * Droga połączenia w czasie (E9-03): ICE potrafi po chwili przejść z przekaźnika na drogę bezpośrednią, która
+ * zaczęła działać później (albo odwrotnie), więc pierwszy odczyt po powitaniu mógłby zostać nieaktualny. Czyta
+ * drogę od razu i co ROUTE_CHECK_BEATS pulsów, a onChange dostaje tylko zmianę; nieznana droga niczego nie zmienia.
+ * @param {{ route: () => Promise<import('./peer-manager.js').Route | null> }} link
+ * @param {(route: import('./peer-manager.js').Route) => void} onChange
+ * @returns {(seq: number) => void} do wywołania przy każdym pulsie (numer pulsu z startHeartbeat)
+ */
+function watchRoute(link, onChange) {
+  let last = null;
+  const check = () =>
+    link.route().then((route) => {
+      if (!route || (route.kind === last?.kind && route.protocol === last?.protocol)) return;
+      last = route;
+      onChange(route);
+    });
+  check();
+  return (seq) => {
+    if ((seq + 1) % ROUTE_CHECK_BEATS === 0) check();
+  };
+}
+
 /**
  * @typedef {{ type: 'state', state: string, error: string | null, roomCode: string | null }
  *   | { type: 'message', message: { type: string, guestId: string, [field: string]: unknown } }
- *   | { type: 'welcome', guestId: string }} SessionEvent
+ *   | { type: 'welcome', guestId: string }
+ *   | { type: 'route', route: import('./peer-manager.js').Route }
+ *   | { type: 'step', step: ConnectStep }} SessionEvent
  *   `state` — po każdej zmianie stanu; `error` — kod błędu przy stanie `error` (kody z peer-manager.js
  *   i te z opisów sesji poniżej). `message` — wiadomość od drugiej strony poza powitaniem i pożegnaniem.
  *   `welcome` (tylko sesja hosta, E6-06) — host przyjął gościa, także tego samego ponownie (odświeżenie
  *   strony, powrót po zerwaniu), gdy stan zostaje `connected`: gość zaczyna od zera, więc aplikacja wysyła mu
- *   pełny stan, np. stworka.
+ *   pełny stan, np. stworka. `route` (E9-03) — chwilę po przyjęciu: którędy idzie to połączenie, bezpośrednio
+ *   czy przez przekaźnik (`Route` z peer-manager.js) — i potem przy każdej zmianie drogi (watchRoute);
+ *   nie przychodzi, gdy drogi nie da się odczytać albo połączenie zdążyło się skończyć. `step` (tylko gość, E9-03) — w stanie `connecting`: na co gość teraz czeka.
+ * @typedef {'server' | 'answer' | 'path' | 'greeting'} ConnectStep
+ *   Kroki łączenia gościa, każdy z własnym limitem i błędem: `server` — wczytanie biblioteki i rejestracja
+ *   na serwerze sygnalizacji (`library`, `signaling`); `answer` — odpowiedź hosta (`room-not-found`,
+ *   `no-answer`); `path` — droga między urządzeniami (`p2p-failed`); `greeting` — powitanie (`handshake`).
  */
 
 // Wielu odbiorców; błąd jednego nie zatrzymuje pozostałych ani obsługi sieci.
@@ -245,10 +282,13 @@ export function createHostSession({ drawing, roomCode: previousCode = null, open
   }
 
   // Cisza od przyjętego gościa znaczy, że zniknął bez pożegnania (zasięg, zamarła karta): pokój wraca
-  // do czekania, a ten sam gość może wrócić nowym połączeniem.
-  function watchGuest(link, guestId) {
+  // do czekania, a ten sam gość może wrócić nowym połączeniem. onBeat — przy każdym pulsie (odczyt drogi).
+  function watchGuest(link, guestId, onBeat) {
     return startHeartbeat({
-      ping: (seq) => sendOver(link, { type: 'ping', guestId, seq }),
+      ping: (seq) => {
+        sendOver(link, { type: 'ping', guestId, seq });
+        onBeat(seq);
+      },
       onSilence: () => {
         if (guest?.link !== link) return;
         logger.info('network', `Gość milczy od ${heartbeatTimeoutMs / 1000} s — zamykam połączenie.`);
@@ -322,7 +362,8 @@ export function createHostSession({ drawing, roomCode: previousCode = null, open
       // Ten sam gość nowym połączeniem (np. po odświeżeniu strony): stare połączenie jest martwe
       // albo zaraz będzie, więc nowe je zastępuje.
       const previous = guest;
-      guest = { guestId: message.guestId, link, heartbeat: watchGuest(link, message.guestId) };
+      let routeBeat = () => {};
+      guest = { guestId: message.guestId, link, heartbeat: watchGuest(link, message.guestId, (seq) => routeBeat(seq)) };
       acceptedId = message.guestId;
       previous?.heartbeat.stop();
       previous?.link.close();
@@ -330,6 +371,11 @@ export function createHostSession({ drawing, roomCode: previousCode = null, open
       refreshState();
       // Po stanie: słuchacz, który od razu wyśle gościowi pełny stan, widzi już pokój z gościem.
       subscribers.emit({ type: 'welcome', guestId: acceptedId });
+      routeBeat = watchRoute(link, (route) => {
+        if (isOver() || guest?.link !== link) return;
+        logger.info('network', `Droga do gościa: ${describeRoute(route)}.`);
+        subscribers.emit({ type: 'route', route });
+      });
     }
 
     function handleMessage(message) {
@@ -496,10 +542,10 @@ export function createHostSession({ drawing, roomCode: previousCode = null, open
 
 /**
  * Sesja gościa: łączy się z pokojem i wita się z hostem.
- * Stany: `idle` → `connecting` → `connected`; końcowe: `disconnected` (połączenie zerwane po powitaniu),
- * `error` i `closed`. Kody błędów poza tymi z peer-manager.js: `invalid-code` (kod w złym formacie, bez
- * łączenia), `room-busy` (pokój ma już gościa), `protocol` (inna wersja aplikacji u hosta), `handshake`
- * (host nie odpowiedział na powitanie), `room-closed` (host zamknął pokój).
+ * Stany: `idle` → `connecting` (z krokami łączenia — zdarzenie `step`) → `connected`; końcowe: `disconnected`
+ * (połączenie zerwane po powitaniu), `error` i `closed`. Kody błędów poza tymi z peer-manager.js:
+ * `invalid-code` (kod w złym formacie, bez łączenia), `room-busy` (pokój ma już gościa), `protocol` (inna
+ * wersja aplikacji u hosta), `handshake` (host nie odpowiedział na powitanie), `room-closed` (host zamknął pokój).
  * @param {{ guestId?: string, drawing?: ReturnType<typeof import('../drawing/strokes.js').createDrawing>, openPeer?: typeof openPeerWithPeerJs }} [options]
  *   drawing — model, który sesja wysyła hostowi (bez niego `snapshot-request` idzie do subskrybentów);
  *   openPeer — w testach atrapa sieci
@@ -564,8 +610,12 @@ export function createGuestSession({ guestId = createGuestId(), drawing, openPee
           transport.sendSnapshot();
         }
         // Cisza od hosta: zamknięta pokrywa laptopa, utracony zasięg — rozłączenie, którego WebRTC nie zgłosił.
+        let routeBeat = () => {};
         heartbeat = startHeartbeat({
-          ping: (seq) => sendOver(opened, { type: 'ping', guestId, seq }),
+          ping: (seq) => {
+            sendOver(opened, { type: 'ping', guestId, seq });
+            routeBeat(seq);
+          },
           onSilence: () => {
             logger.info('network', `Host milczy od ${heartbeatTimeoutMs / 1000} s — połączenie zerwane.`);
             finish('disconnected');
@@ -573,6 +623,11 @@ export function createGuestSession({ guestId = createGuestId(), drawing, openPee
         });
         setState('connected');
         settleJoin(true);
+        routeBeat = watchRoute(opened, (route) => {
+          if (link !== opened || state !== 'connected') return;
+          logger.info('network', `Droga do hosta: ${describeRoute(route)}.`);
+          subscribers.emit({ type: 'route', route });
+        });
       } else if (message.type === 'reject') {
         finish('error', message.reason === 'room-busy' ? 'room-busy' : 'protocol');
       } else {
@@ -631,6 +686,10 @@ export function createGuestSession({ guestId = createGuestId(), drawing, openPee
         return false;
       }
       setState('connecting');
+      const step = (name) => {
+        if (state === 'connecting') subscribers.emit({ type: 'step', step: name });
+      };
+      step('server');
       const joined = new Promise((resolve) => {
         settleJoin = (value) => {
           settleJoin = () => {};
@@ -649,7 +708,8 @@ export function createGuestSession({ guestId = createGuestId(), drawing, openPee
         peer.listen((event) => {
           if (event.type === 'error') logFailure(event.error);
         });
-        const opened = await peer.connect(code);
+        step('answer');
+        const opened = await peer.connect(code, { onAnswer: () => step('path') });
         if (isOver()) return false;
         link = opened;
       } catch (joinError) {
@@ -660,6 +720,7 @@ export function createGuestSession({ guestId = createGuestId(), drawing, openPee
       const decoder = createMessageDecoder({ sender: 'host' });
       link.listen((event) => handleLinkEvent(decoder, event));
       timer = setTimeout(() => finish('error', 'handshake'), handshakeTimeoutMs);
+      step('greeting');
       sendOver(link, { type: 'hello', guestId });
       return joined;
     },
@@ -703,9 +764,10 @@ export function createGuestSession({ guestId = createGuestId(), drawing, openPee
 }
 
 // Błędy, po których seria ponownych prób trwa dalej: chwilowy brak sieci lub serwera, sieć bez P2P, pokój
-// chwilowo nieobecny (host odświeża stronę) i host, który nie odpowiedział na powitanie. Odmowa, zamknięty
-// pokój i błąd programu kończą serię — następna próba skończyłaby się tak samo.
-const RECONNECTABLE_ERRORS = new Set(['signaling', 'p2p-failed', 'room-not-found', 'handshake']);
+// chwilowo nieobecny (host odświeża stronę) i host, który nie odpowiedział na zgłoszenie albo na powitanie
+// (np. wraca z uśpienia). Odmowa, zamknięty pokój i błąd programu kończą serię — następna próba skończyłaby
+// się tak samo.
+const RECONNECTABLE_ERRORS = new Set(['signaling', 'p2p-failed', 'room-not-found', 'no-answer', 'handshake']);
 
 /**
  * Połączenie gościa z pokojem, które przeżywa zerwania (§1.2): kolejne jednorazowe sesje gościa z tym samym
@@ -747,9 +809,11 @@ export function createGuestConnection({ guestId = createGuestId(), drawing, open
     session?.close();
     const current = createGuestSession({ guestId, drawing, openPeer });
     session = current;
+    // Stan sesji składa się w stan połączenia; każde inne zdarzenie (wiadomość, droga, krok łączenia i te, które
+    // dojdą później) idzie dalej bez zmian — inaczej nowe zdarzenie sesji ginęłoby po cichu.
     unsubscribe = current.subscribe((event) => {
-      if (event.type === 'message') subscribers.emit(event);
-      else followSession(event);
+      if (event.type === 'state') followSession(event);
+      else subscribers.emit(event);
     });
     current.join(roomCode);
   }

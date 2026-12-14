@@ -26,7 +26,7 @@ import { BEHAVIOR_NAMES, createCreature, createCreatureMirror } from './creature
 import { createStartView } from './ui/start-ui.js';
 import { createHostView } from './ui/host-ui.js';
 import { createGuestView } from './ui/guest-ui.js';
-import { connectionNotice } from './ui/status-ui.js';
+import { connectionNotice, connectionStatusLabel } from './ui/status-ui.js';
 
 // Widok hosta ma własny wpis w historii (ten sam adres, inny stan): „Wstecz” wraca z niego
 // do ekranu startowego, zamiast wyrzucać ze strony.
@@ -72,7 +72,7 @@ const PAGE_CLOCK = Object.freeze({
  */
 export function startApp(root) {
   watchGlobalErrors();
-  enableDebugIfAsked();
+  const debug = enableDebugIfAsked();
   root.replaceChildren();
 
   let current = null;
@@ -86,6 +86,7 @@ export function startApp(root) {
   const showGuest = (roomCode) =>
     show(() =>
       openGuestScreen(root, roomCode, {
+        debug,
         // Nowy wpis w historii: „Wstecz” wraca do pokoju, z którego gość wyszedł poprawić kod.
         onChangeCode: () => {
           window.history.pushState(null, '', startPath());
@@ -94,7 +95,7 @@ export function startApp(root) {
       }),
     );
   const showHost = () => {
-    show(() => openHostScreen(root));
+    show(() => openHostScreen(root, { debug }));
     // Przycisk z fokusem zniknął razem z ekranem startowym — fokus przechodzi na nowy widok,
     // inaczej spadłby na <body>, a czytnik ekranu nie zauważyłby zmiany.
     current.focus();
@@ -147,8 +148,9 @@ export function startApp(root) {
  * odda mu stery (E6-07, D-21), steruje nim zamiast panelu i kursora hosta. Reguły stworka przy gościu zna sesja
  * stworka (creature-session.js); ekran łączy ją z widokiem, zegarem strony i bieżącą sesją sieci.
  * @param {HTMLElement} root
+ * @param {{ debug?: boolean }} [options] debug — tryb diagnostyczny: zamiast opisu stanu stoi droga połączenia z gościem
  */
-function openHostScreen(root) {
+function openHostScreen(root, { debug = false } = {}) {
   const storage = tabStorage();
   const sound = openScreenSound(storage);
   const drawing = createDrawing();
@@ -189,6 +191,11 @@ function openHostScreen(root) {
   });
   let session = null;
   let unsubscribe = () => {};
+  // Droga połączenia z przyjętym gościem (E9-03): w trybie diagnostycznym stoi w miejscu „Gość połączony”, żeby
+  // test w prawdziwej sieci (§6.3) widział, czy połączenie idzie przez przekaźnik. Nowy gość przynosi nową drogę.
+  let route = null;
+  let shownState = 'idle';
+  const showStatus = () => view.setStatus(shownState, connectionStatusLabel({ state: shownState, route, debug }));
 
   const handlers = {
     retry: () => open(),
@@ -197,7 +204,9 @@ function openHostScreen(root) {
   const showState = ({ state, error, roomCode }) => {
     if (state === 'closed') return; // własne zamknięcie — ekran właśnie znika albo zaraz powstaje nowa sesja
     // Otwieranie pokoju to dla hosta wciąż „przygotowuję pokój”.
-    view.setStatus(state === 'opening' ? 'idle' : state);
+    shownState = state === 'opening' ? 'idle' : state;
+    if (shownState !== 'connected') route = null;
+    showStatus();
     // Po błędzie pokoju nie ma (błąd zdarza się tylko przy otwieraniu), więc znika cała część z kodem,
     // QR i linkiem — zostaje stan i komunikat z wyjściem.
     const failed = state === 'error';
@@ -211,9 +220,14 @@ function openHostScreen(root) {
     unsubscribe();
     session?.close();
     session = createHostSession({ drawing, roomCode: readTabItem(storage, HOST_ROOM_KEY) });
+    route = null;
     // Sesja stworka słucha przed widokiem stanu: stery wracają do hosta, zanim widok pokaże rozłączenie.
     const detachCreatures = creatures.attach(session);
     const stopStates = session.subscribe((event) => {
+      if (event.type === 'route') {
+        route = event.route;
+        showStatus();
+      }
       if (event.type !== 'state') return;
       if (event.roomCode) writeTabItem(storage, HOST_ROOM_KEY, event.roomCode);
       showState(event);
@@ -259,9 +273,10 @@ function openHostScreen(root) {
  * (creature-session.js); ekran łączy ją z widokiem, zegarem strony i połączeniem.
  * @param {HTMLElement} root
  * @param {string} roomCode poprawny kod pokoju
- * @param {{ onChangeCode: () => void }} actions
+ * @param {{ onChangeCode: () => void, debug?: boolean }} actions debug — tryb diagnostyczny: zamiast opisu stanu stoi droga
+ *   połączenia z hostem
  */
-function openGuestScreen(root, roomCode, { onChangeCode }) {
+function openGuestScreen(root, roomCode, { onChangeCode, debug = false }) {
   const storage = tabStorage();
   const sound = openScreenSound(storage);
   const drawing = createDrawing();
@@ -309,9 +324,19 @@ function openGuestScreen(root, roomCode, { onChangeCode }) {
     'change-code': () => onChangeCode(),
     reload: () => window.location.reload(),
   };
+  // Napis stanu (E9-03, connectionStatusLabel): przy pierwszym łączeniu — krok, na który gość czeka (w serii prób
+  // zostaje „Łączę ponownie…”); po połączeniu w trybie diagnostycznym — droga do hosta, jak u hosta. Każda zmiana
+  // stanu kasuje oba: następna sesja przynosi własne kroki i własną drogę.
+  let step = null;
+  let route = null;
+  let shownState = 'idle';
+  const showStatus = () => view.setStatus(shownState, connectionStatusLabel({ state: shownState, step, route, debug }));
   const showState = ({ state, error }) => {
     if (state === 'closed') return; // własne zamknięcie — ekran właśnie znika albo zaraz powstaje nowa sesja
-    view.setStatus(state);
+    shownState = state;
+    step = null;
+    route = null;
+    showStatus();
     if (state === 'error' || state === 'disconnected') {
       view.showNotice(connectionNotice('guest', error ?? state, handlers));
     } else {
@@ -326,6 +351,13 @@ function openGuestScreen(root, roomCode, { onChangeCode }) {
     // Widok stanu słucha przed sesją stworka: gość widzi rozłączenie, zanim zgasną stery i stanie lustro.
     const stopStates = connection.subscribe((event) => {
       if (event.type === 'state') showState(event);
+      else if (event.type === 'step') {
+        step = event.step;
+        showStatus();
+      } else if (event.type === 'route') {
+        route = event.route;
+        showStatus();
+      }
     });
     const detachCreatures = creatures.attach(connection);
     unsubscribe = () => {
@@ -484,11 +516,14 @@ function claimGuestId(storage, onReady) {
   };
 }
 
+/** @returns {boolean} czy karta jest w trybie diagnostycznym */
 function enableDebugIfAsked() {
   const storage = tabStorage();
   const asked = new URLSearchParams(window.location.search).has('debug');
   if (asked) writeTabItem(storage, DEBUG_KEY, '1');
-  if (asked || readTabItem(storage, DEBUG_KEY) === '1') logger.setDebug(true);
+  const debug = asked || readTabItem(storage, DEBUG_KEY) === '1';
+  if (debug) logger.setDebug(true);
+  return debug;
 }
 
 // Nieobsłużone błędy z dowolnego modułu trafiają do loggera zamiast ginąć w konsoli bez kontekstu.
