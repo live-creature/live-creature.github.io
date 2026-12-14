@@ -121,7 +121,7 @@ Pierwsza wersja (MVP) jest gotowa, gdy:
 - aplikacja działa przez HTTPS na darmowym hostingu;
 - lista testów regresji i stan w tym pliku są aktualne.
 
-Odpowiada to etapom 0–4 razem z wdrożeniem testowym z E3-07. Etapy 5–8 podnoszą jakość ruchu, dodają zachowania, hosting docelowy i dźwięk; etap 9 naprawia łączenie między sieciami (D-29); etapy 10–18 budują tryb Pojedynek (§1.5), a etap 19 zamyka publikację obu trybów.
+Odpowiada to etapom 0–4 razem z wdrożeniem testowym z E3-07. Etapy 5–8 podnoszą jakość ruchu, dodają zachowania, hosting docelowy i dźwięk; etap 9 naprawia łączenie między sieciami (D-29); etapy 10–18 budują tryb Pojedynek (§1.5) na silniku wspólnym z Zabawą, który w etapie 12 daje też Zabawie grawitację (D-23, D-32), a etap 19 zamyka publikację obu trybów.
 
 Kolejność priorytetów: najpierw niezawodny przepływ host–gość i poprawne dane rysunku, potem stabilne ożywienie, dopiero potem zachowania, efekty i muzyka.
 
@@ -135,7 +135,7 @@ Drugi tryb aplikacji (D-22…D-28): własna gra w gatunku fizycznych pojedynków
 2. Każdy rysuje własnego zawodnika: wybiera część z palety (głowa, kręgosłup, ręka, noga, oczy), a kreska w kolorze części od razu nią jest (D-24). Limit tuszu jest wspólny, a proporcje dają cechy (D-27). Podgląd pokazuje, jak silnik zrozumiał rysunek; przeciwnika widać dopiero na arenie.
 3. Gdy obaj potwierdzą gotowość, zawodnicy stają na arenie: jedna platforma z krawędziami, grawitacja, widok z boku (D-23).
 4. Walka toczy się w czasie rzeczywistym (D-25): stuknięcie odpycha własnego zawodnika od miejsca stuknięcia, a przytrzymanie ładuje siłę; „Szarża” to przycisk, a potem proca; „Obrona” to krótko parowanie, a przytrzymana — blok. Każde działanie kosztuje energię, która wraca z czasem.
-5. Rani rozpędzona część ciała. Rundę przegrywa ten, komu skończy się życie albo kto wypadnie z areny; mecz trwa do 3 wygranych rund (D-26).
+5. Ranią rozpędzone ręce i nogi; głowa i kręgosłup tylko odpychają (D-31 — w późniejszej walce na broń rani tylko broń). Rundę przegrywa ten, komu skończy się życie albo kto wypadnie z areny; mecz trwa do 3 wygranych rund (D-26).
 6. Bez drugiego gracza można walczyć z botem (D-28).
 
 ## 2. Decyzje
@@ -165,8 +165,8 @@ Statusy: **POTWIERDZONA** — wybór użytkownika. **ZAŁOŻENIE** — przyjęte
 | D-19 | Liczy się efekt, nie oszczędność: opus do budowy, fable tylko do etapów wymagających kreatywnego podejścia; moc xhigh albo max — bez sonnet i bez niższych mocy (zmiana z 2026-12-13: odpadło też high — z obserwacji użytkownika model się na nim męczy) | POTWIERDZONA 2026-12-13 | — | Zalecenie stoi w wierszu „Model i moc” każdego etapu (przydział do etapów zaproponował asystent); hook pokazuje je na starcie okna i zgłasza inny model, a `--sprawdz` odrzuca wartości spoza tej decyzji w etapach do zrobienia. Nowe okno startuje domyślnie na xhigh (`effortLevel` w `.claude/settings.json`); max użytkownik wybiera sam poleceniem `/effort`. |
 | D-20 | Szturchnięcie ma dwa tryby do przełączania: sprężysty — stworek odskakuje i wraca w miejsce z rysunku; przesuwający — stworek sunie po scenie i w nowym miejscu wraca do kształtu z rysunku (do pionu, bez obrotu). Docelowo przesuwający | POTWIERDZONA 2026-12-10 | — | K-3: `poke` dostaje tryb. Silnik dostaje ruchomą kotwicę (przesunięcie pozy spoczynkowej) i granice sceny w jednostkach rysunku już w E6-00, nie w E6-02 — Odkrywca i Podążanie użyją tej samej kotwicy. Przełącznik w piaskownicy i u hosta (w E6-05 trafia do panelu trybów). Gość widzi przesunięcia w lustrze stworka hosta (D-02). |
 | D-21 | Host może oddać gościowi stery stworka: wtedy steruje tylko gość — tryby, szturchnięcie i palec — a host ogląda jak gość; host w każdej chwili odbiera stery i całe sterowanie znika u gościa. Zanim host odda stery, gość go nie widzi („niespodzianka”) | POTWIERDZONA 2026-12-10 | — | Polecenia gościa idą do hosta (K-2), który prowadzi jedyny silnik (D-02), a gość widzi skutek w lustrze. Stery wracają do hosta także po rozłączeniu gościa; nowy gość zaczyna bez sterów. OŻYW zostaje u hosta. Realizacja: E6-07. |
-| D-22 | Aplikacja ma dwa tryby wybierane w oknie startowym: „Zabawa” (wszystko sprzed etapu 10, bez zmian) i „Pojedynek” (gra). Najpierw powstaje Pojedynek, a etap publikacji jest ostatni i obejmuje oba tryby | POTWIERDZONA 2026-12-13 | — | Tryb jest cechą pokoju: wybiera go host, a gość dostaje go od hosta (E10-02). Pojedynek w budowie jest ukryty na publicznej stronie do E19-06 — odsłonięcie następuje po testach przed publikacją. Złożenie każdego trybu ma własny moduł w `src/modes/`. |
-| D-23 | Pojedynek: host i gość rysują własnych zawodników i walczą 1 na 1 w czasie rzeczywistym, w widoku z boku, na arenie z grawitacją. To własna gra w gatunku fizycznych pojedynków: bierzemy reguły gatunku, a wygląd, arenę i nazwy mamy własne | POTWIERDZONA 2026-12-13 | — | Własny silnik w `src/fight/` obok silnika Zabawy (§3.6); walkę liczy host, a gość widzi lustro (D-02); D-01 bez zmian. Pierwsza wersja: jedna prosta arena (platforma z krawędziami) i bez broni — reszta w §7.4. |
+| D-22 | Aplikacja ma dwa tryby wybierane w oknie startowym: „Zabawa” (wszystko sprzed etapu 10; od etapu 12 z grawitacją — D-32) i „Pojedynek” (gra). Najpierw powstaje Pojedynek, a etap publikacji jest ostatni i obejmuje oba tryby | POTWIERDZONA 2026-12-13 | — | Tryb jest cechą pokoju: wybiera go host, a gość dostaje go od hosta (E10-02). Pojedynek w budowie jest ukryty na publicznej stronie do E19-06 — odsłonięcie następuje po testach przed publikacją. Złożenie każdego trybu ma własny moduł w `src/modes/`. |
+| D-23 | Pojedynek: host i gość rysują własnych zawodników i walczą 1 na 1 w czasie rzeczywistym, w widoku z boku, na arenie z grawitacją. To własna gra w gatunku fizycznych pojedynków: bierzemy reguły gatunku, a wygląd, arenę i nazwy mamy własne. Silnik ciała jest wspólny z Zabawą (zmiana z 2026-12-14: pierwotnie osobny silnik walki) — jedna spójna gra, nie dwie różne na jednej stronie | POTWIERDZONA 2026-12-14 | — | `creature/` dostaje kilka łańcuchów, grawitację i podłoże, a `src/fight/` to warstwa gry: zawodnik z ról, arena, sterowanie, ciosy, mecz (§3.6); walkę liczy host, a gość widzi lustro (D-02); D-01 bez zmian. Pierwsza wersja: jedna prosta arena (platforma z krawędziami) i bez broni — reszta w §7.4. |
 | D-24 | Zawodnik ma oznaczone części ciała: gracz wybiera część z palety — głowa, kręgosłup, ręka, noga, oczy, każda w swoim kolorze — a narysowana kreska od razu nią jest | POTWIERDZONA 2026-12-13 | E11-02 | Role kresek (K-1) są w Pojedynku obowiązkowe; w Zabawie dalej zgaduje heurystyka (D-03). ZAŁOŻENIE asystenta do potwierdzenia w E11-02: jedna głowa, jeden kręgosłup, najwyżej dwie ręce i dwie nogi. |
 | D-25 | Sterowanie szturchnięciem: stuknięcie odpycha własnego zawodnika od miejsca stuknięcia (jak tryb przesuwający, D-20), a przytrzymanie ładuje siłę. Atak specjalny „szarża”: przycisk z boku ekranu, potem proca — odciągnij od zawodnika i puść. Przycisk obrony: krótko — parowanie (odbija cios i ogłusza atakującego), przytrzymany — blok (mniej obrażeń i odrzutu, bez ruchu) | POTWIERDZONA 2026-12-13 | — | Każde działanie kosztuje energię, która wraca z czasem. Ten sam gest palcem i myszą; zamiary gościa idą do hosta od początku meczu (stery z D-21 dotyczą tylko Zabawy). Realizacja: E13, skutki ciosów — E14. |
 | D-26 | Rundę przegrywa ten, komu skończy się życie albo kto wypadnie z areny; mecz do 3 wygranych rund | POTWIERDZONA 2026-12-13 | — | Pasek życia: mocniejsze uderzenie zabiera więcej. Limit czasu rundy i dogrywka to ustawienia meczu (E16-01). |
@@ -174,6 +174,8 @@ Statusy: **POTWIERDZONA** — wybór użytkownika. **ZAŁOŻENIE** — przyjęte
 | D-28 | Przeciwnik-bot: trening bez drugiego gracza i automatyczne testy balansu | POTWIERDZONA 2026-12-13 | — | Bot steruje tymi samymi zamiarami co gracz (E16-02), więc testuje prawdziwą grę. |
 | D-29 | Sieci, w których połączenie bezpośrednie nie wychodzi, obsługuje darmowy przekaźnik — zmiana decyzji z E7-01 po zgłoszeniu użytkownika z 2026-12-13 (§7.2) | POTWIERDZONA 2026-12-14 | — | D-07 zostaje: tylko darmowy plan, bez karty płatniczej. Wybór użytkownika 2026-12-14 (E9-02): ExpressTURN — 1 TB miesięcznie, port 3478, stałe dane logowania jawne w kodzie strony (publiczne repozytorium), bez funkcji serwerowej. Użytkownik przyjmuje ryzyko, że ktoś znajdzie je w repozytorium i zużyje limit: bez karty nie ma kosztu, a po wyczerpaniu zostaje połączenie bezpośrednie; danych nie da się nimi przejąć konta. Odpadły Cloudflare TURN (wymaga karty) i Metered (500 MB miesięcznie). Sieć blokująca port 3478 (firmowa, szkolna) dalej się nie połączy. Przyczynę ustaliła obserwacja użytkownika (E9-01, 2026-12-14): połączenie bezpośrednie blokuje komputer albo sieć hosta, a przekaźnik to omija — okna diagnozy nie ma. |
 | D-30 | Testy bez przeglądarki biegną po każdym pushu w GitHub Actions | POTWIERDZONA 2026-12-13 | — | Bezpłatne dla publicznego repozytorium (D-07) i niezależne od asystenta (§3.5, §8.3). Publikacji strony nie wstrzymują — bramka wdrożenia to osobna decyzja. |
+| D-31 | W walce bez broni ciosy zadają tylko ręce i nogi; w walce na broń (później, §7.4) rani tylko broń, a ciało nie | POTWIERDZONA 2026-12-14 | — | Głowa i kręgosłup przy zderzeniu tylko odpychają; trafienie w głowę może mnożyć obrażenia (E14-03). Parser zawodnika (E11-02) oznacza ręce i nogi jako części uderzające; walka na broń to osobne ustawienie meczu i nowe zadania po decyzji użytkownika. |
+| D-32 | Zabawa dostaje ze wspólnego silnika grawitację i podłoże (widok z boku, jak arena Pojedynku): szturchnięcie podrzuca stworka, a on spada; szturchnięcie od dołu to skok, z limitem energii, żeby stworek nie wisiał w powietrzu; odkrywca chodzi i skacze, a podążanie i impreza działają na podłodze | POTWIERDZONA 2026-12-14 | — | Więcej realizmu i spójność z Pojedynkiem (D-23). Zmienia działanie z etapu 6: przesuwające szturchnięcie (D-20) staje się rzutem po scenie z podłogą, a tryby E6-02…E6-04 przechodzą na podłogę — realizacja E12-05 i E12-06, po grawitacji i równowadze. Energia skoku to ten sam mechanizm co energia zawodnika (E13-02). Lustro gościa i stery (D-02, D-21) działają jak dotąd. Uwaga użytkownika: głowa i kończyny po szturchnięciu reagują i odkształcają się za mocno — strojenie w E12-03. |
 
 ## 3. Architektura
 
@@ -252,7 +254,7 @@ live_creature/
 │   │   ├── creature-session.js   # stworek hosta i lustro gościa: OŻYW, tryby, pozy, stery, palec (bez DOM, zegar z app.js)
 │   │   ├── fight-session.js      # pojedynek host–gość: gotowość, zamiary gościa, pozy, zdarzenia, wstrzymanie (bez DOM, od E15-05)
 │   │   └── transport-queue.js    # kolejka, grupowanie, kontrola przepływu
-│   ├── creature/
+│   ├── creature/                 # wspólny silnik ciała Zabawy i Pojedynku (§3.6, D-23)
 │   │   ├── creature.js           # publiczne API silnika (kontrakt K-3)
 │   │   ├── creature-config.js    # wszystkie parametry fizyki i animacji
 │   │   ├── creature-parser.js    # analiza wielokreskowego rysunku
@@ -285,10 +287,10 @@ live_creature/
 │   │   └── render/
 │   │       ├── creature-renderer.js
 │   │       └── pose-buffer.js    # bufor póz lustra: opóźnienie i interpolacja
-│   ├── fight/                    # Pojedynek (§3.6): własny silnik obok creature/
+│   ├── fight/                    # Pojedynek (§3.6): warstwa gry na wspólnym silniku creature/
 │   │   ├── fight-config.js       # wszystkie parametry pojedynku
 │   │   ├── fighter-parser.js     # rysunek z rolami → opis zawodnika: łańcuchy, oczy, cechy
-│   │   ├── fighter-body.js       # ciało zawodnika: węzły, poza z rysunku, równowaga
+│   │   ├── fighter-body.js       # zawodnik na wspólnym silniku: łańcuchy z opisu, wstawanie po ogłuszeniu
 │   │   ├── arena.js              # platforma, kolizje z podłożem, granice wypadnięcia
 │   │   ├── controls.js           # zamiary gracza: stuknięcie z ładowaniem, szarża, obrona, energia
 │   │   ├── hits.js               # kolizje zawodników, ciosy, życie
@@ -383,12 +385,12 @@ Wymagania znane już teraz:
 
 Ustalenia konstrukcyjne trybu Pojedynek (D-22…D-28) — punkt wyjścia dla etapów 10–18. Etap, który zmienia któreś z nich, poprawia je tutaj; kontrakty (opis zawodnika, API walki, wiadomości) trafiają do §3.4, gdy powstaną.
 
-- **Osobny silnik.** Pojedynek żyje w `src/fight/`, a silnik Zabawy (`creature/`, K-3) zostaje bez zmian. Rdzeń fizyki walki jest własny, bo sprężyny i ograniczenia Zabawy trzymają jeden łańcuch przy stałej pozie, bez sił zewnętrznych. Z `creature/` Pojedynek importuje tylko gotowe klocki, bez ich zmiany — to wyjątek od K-3 z listą: `skin.js`, `render/creature-renderer.js`, `render/pose-buffer.js`, `animation/blinking.js`, `animation/gaze.js` i `body-trail.js`. Etap, który potrzebuje innego modułu albo zmiany wspólnego, dopisuje go tutaj i dowodzi testami, że Zabawa działa jak dotąd.
+- **Wspólny silnik** (D-23, zmiana użytkownika 2026-12-14: jedna spójna gra). Ciało stworka i zawodnika liczy jeden silnik — `creature/`, rozszerzony w E11–E12 o kilka łańcuchów (kręgosłup, głowa, ręce i nogi zaczepione na kręgosłupie), grawitację, podłoże i kontakt. Zabawa i Pojedynek to jego ustawienia (`creature-config.js`, `fight-config.js`), a reakcja na szturchnięcie z Zabawy jest podstawą walki. `src/fight/` to warstwa gry: zawodnik z ról, arena, sterowanie, energia, ciosy, mecz, bot i sieć. Pojedynek korzysta z silnika przez K-3 rozszerzone w E11–E12 i z gotowych klocków — wyjątek od K-3 z listą: `skin.js`, `render/creature-renderer.js`, `render/pose-buffer.js`, `animation/blinking.js`, `animation/gaze.js` i `body-trail.js`; etap, który potrzebuje innego modułu, dopisuje go tutaj. Każda zmiana silnika dowodzi testami etapu ruchu stworka i scenariuszami, że Zabawa działa jak dotąd — albo zmienia się tylko tak, jak każe D-32.
 - **Świat.** Arena ma własne jednostki i widok z boku; kamera wpisuje całą arenę w ekran (jak `camera.js`), a zawodnik jest skalowany z kartki do wielkości areny. Dane areny — platforma, miejsca startu, granice wypadnięcia — stoją w ustawieniach.
 - **Zawodnik.** Opis powstaje z ról K-1: kręgosłup od miednicy do szyi, głowa, ręce i nogi jako osobne łańcuchy zaczepione na kręgosłupie, oczy. Kreski tej samej roli leżące razem to jedna kończyna. Tusz każdej części jest przypięty do jej łańcucha, a jego rozrzut daje masy i promienie do kolizji.
-- **Fizyka** (ZAŁOŻENIE — potwierdza pomiarami E12-01). Wszystkie węzły zawodnika to jeden układ cząstek liczony stałym krokiem własnym integratorem: grawitacja i impulsy, jedna pętla ograniczeń (łańcuchy, stawy, podłoże, drugi zawodnik) oraz dopasowanie do pozy z rysunku zaczepionej w środku masy — kręgosłup sztywniej, kończyny luźniej, więc dobijają za ciałem. Postawę pionową zawodnik trzyma tylko przy kontakcie z podłożem; ogłuszony wiotczeje i po chwili wstaje. Kolejność zawodników w obliczeniach nie może dawać przewagi. W zapasie jest wariant pozycyjny (korekty położeń zamiast sprężyn), gdyby sprężyny okazały się niestabilne.
+- **Fizyka** (ZAŁOŻENIE — potwierdza pomiarami E12-01). Węzły wszystkich łańcuchów to jeden układ we wspólnym silniku, liczony stałym krokiem: grawitacja i impulsy, jedna pętla ograniczeń (łańcuchy, stawy, podłoże, drugi zawodnik) oraz dopasowanie do pozy z rysunku zaczepionej w środku masy — kręgosłup sztywniej, kończyny luźniej, więc dobijają za ciałem. Postawę pionową ciało trzyma tylko przy kontakcie z podłożem; ogłuszony zawodnik wiotczeje i po chwili wstaje. Kolejność zawodników w obliczeniach nie może dawać przewagi. W zapasie jest wariant pozycyjny (korekty położeń zamiast sprężyn) w tym samym silniku; gdyby wspólne ciało nie utrzymało zawodnika, warstwa walki dokłada własną korektę na tym samym ciele — drugiego silnika nie ma (zmiana tylko za zgodą użytkownika).
 - **Sterowanie.** Gracz wydaje zamiary — stuknięcie z siłą, szarża z wektorem naciągu, obrona wciśnięta albo puszczona. Zamiar to dane bez DOM: tak samo powstaje z myszy, dotyku, bota i wiadomości od gościa; gesty zamienia na zamiary jeden moduł (`ui/fight-input.js`) — ten sam w piaskownicy, u hosta i u gościa. Impuls stuknięcia rozkłada się wokół najbliższej części ciała (jak w `poke.js`), więc ta część rusza pierwsza i przez chwilę jest „uderzająca”.
-- **Ciosy.** Ranią tylko części uderzające — pchnięte stuknięciem albo całe ciało w szarży — proporcjonalnie do prędkości względnej przy kontakcie; sam dotyk nie rani. Cios daje odrzut, ogłuszenie i krótkie zatrzymanie symulacji; blok go osłabia, a parowanie odbija. Cios da się skorygować wstecz w oknie z ustawień: spóźnione parowanie gościa cofa obrażenia i ogłusza atakującego. Walka ogłasza zdarzenia (`hit`, `parry`, `ko`, `ringout`), z których korzystają dźwięk, ekran i sieć.
+- **Ciosy.** Ranią tylko uderzające ręce i nogi (D-31) — pchnięte stuknięciem albo niesione szarżą — proporcjonalnie do prędkości względnej przy kontakcie; głowa i kręgosłup tylko odpychają, a sam dotyk nie rani. Cios daje odrzut, ogłuszenie i krótkie zatrzymanie symulacji; blok go osłabia, a parowanie odbija. Cios da się skorygować wstecz w oknie z ustawień: spóźnione parowanie gościa cofa obrażenia i ogłusza atakującego. Walka ogłasza zdarzenia (`hit`, `parry`, `ko`, `ringout`), z których korzystają dźwięk, ekran i sieć.
 - **Sieć.** Walkę liczy tylko host (D-02). Gość dostaje stan meczu, pozy obu zawodników i zdarzenia, a wysyła zamiary z chwilą pozy, którą widział (`seenAt`). Lustro Zabawy jest 240–310 ms za hostem (pomiar E6-07), więc lustro walki ma własną częstość póz i bufor, stuknięcie trafia przez ślad ciała (jak w `body-trail.js`), a parowanie host ocenia według chwili, którą gość widział — z korektą ciosu wstecz. Zerwanie, cisza gościa ponad próg z ustawień i ukryta karta hosta wstrzymują mecz.
 - **Tryb pokoju.** Tryb jest cechą pokoju (D-22): wybiera go host, a gość dostaje go w `welcome` (K-2 — źródło prawdy). To zmiana API sieci: dziś `welcome` nie dochodzi do aplikacji, a ekran gościa powstaje przed połączeniem — dlatego gość bez podpowiedzi w linku czeka z ekranem na `welcome` (E10-02). Kod Pojedynku wczytuje się przez `import()` dopiero przy wejściu w tryb, więc Zabawa nie pobiera ukrytej gry (E10-04).
 - **Granice.** Dostęp do DOM mają tylko `fight/fight-scene.js`, `fight/fight-mirror.js`, `modes/` i `ui/`; parametry stoją w `fight/fight-config.js`. Logika ma testy `node --test`, a ruch i walka — testy etapu `tools/fight-stage-tests.mjs` i piaskownicę `dev/fight-sandbox.html`.
@@ -660,7 +662,7 @@ Każdy etap ma dwa wiersze sterujące. **Model i moc** to zalecenie w postaci `m
 
 **Zadania**
 
-- [ ] **E10-01 Zabawa jako moduł** — złożenie dotychczasowego trybu (widoki, rysunek, sesja stworka, dźwięk ożywienia) przechodzi z `app.js` do `src/modes/play-mode.js`; w `app.js` zostają trasy, pokój, pamięć karty i dźwięk ekranu. Stan połączenia (kroki łączenia, droga w `?debug`, komunikaty — E9-03) zostaje przy pokoju: oba tryby biorą napis z `connectionStatusLabel` w `status-ui.js`, bez kopii logiki. Sam refaktoring: działanie bez zmian, siatką są wszystkie scenariusze; wycofanie — osobny commit zadania za zgodą użytkownika (jak E7-00).
+- [ ] **E10-01 Zabawa jako moduł** — złożenie dotychczasowego trybu (widoki, rysunek, sesja stworka, dźwięk ożywienia) przechodzi z `app.js` do `src/modes/play-mode.js`; w `app.js` zostają trasy, pokój, pamięć karty i dźwięk ekranu. Stan połączenia zostaje przy pokoju: oba tryby biorą napis z `connectionStatusLabel` (E9-03), bez kopii logiki. Sam refaktoring: działanie bez zmian, siatką są wszystkie scenariusze; wycofanie — osobny commit zadania za zgodą użytkownika (jak E7-00).
 - [ ] **E10-02 Tryb pokoju** — tryb jako cecha pokoju według §3.6: host wybiera go przy tworzeniu, gość dostaje w `welcome`, a link niesie podpowiedź, żeby gość od razu widział właściwy ekran (bez niej czeka na `welcome`). Tryb przetrwa odświeżenie po obu stronach (wpis historii i pamięć karty hosta); nieznany tryb to czytelny komunikat.
 - [ ] **E10-03 Okno startowe** — dwa kafle, „Zabawa” i „Pojedynek”, każdy z jednym zdaniem opisu; pod nimi dołączanie kodem jak dotąd; telefon w pionie i w poziomie. Kafel Pojedynku widać tylko z przełącznikiem (`APP_CONFIG` albo `?pojedynek` w adresie) — bez niego okno wygląda i działa jak dziś. Przycisk Zabawy zachowuje klasę `.start__create` (scenariusze i test podstawowy).
 - [ ] **E10-04 Poczekalnia Pojedynku** — `src/modes/fight-mode.js`, wczytywany przez `import()` dopiero przy wejściu w tryb: widoki hosta i gościa z pokojem (kod, link, QR), stanem połączenia oraz miejscem na kartkę i arenę; „Wstecz”, zerwanie i odświeżenie jak w Zabawie; widoki dopisane do stron testu podstawowego.
@@ -681,31 +683,33 @@ Każdy etap ma dwa wiersze sterujące. **Model i moc** to zalecenie w postaci `m
 
 - [ ] **E11-01 Role kresek** — lista ról Pojedynku (`head`, `spine`, `arm`, `leg`, `eye`) w ustawieniach; kartka nadaje rolę zaczynanej kresce; `stroke-start` niesie `role` (K-2 — dziś robi to tylko migawka). Zabawa bez zmian (D-03).
 - [ ] **E11-02 Opis zawodnika** — `src/fight/fighter-parser.js`, bez DOM: kręgosłup od miednicy do szyi, głowa, kończyny z punktem zaczepienia na kręgosłupie (kreski tej samej roli leżące razem to jedna kończyna), oczy, masy i promienie z tuszu, skala do areny. Potwierdź z użytkownikiem założenie z D-24 o liczbie kończyn. Brak wymaganej części to czytelny powód odmowy, nie wyjątek. Rysunki testowe: patyczak, przysadzisty, długie ręce, bez rąk, kończyna daleko od ciała.
-- [ ] **E11-03 Skóra wielu łańcuchów** — tusz każdej części przypięty do jej łańcucha: osobna skóra (`createSkin`) na każdy łańcuch, bez zmian w `skin.js`; Zabawa co do bitu jak dotąd (testy).
+- [ ] **E11-03 Skóra wielu łańcuchów** — tusz każdej części przypięty do jej łańcucha we wspólnym silniku (§3.6): osobna skóra (`createSkin`) na każdy łańcuch, bez zmian w `skin.js`; Zabawa co do bitu jak dotąd (testy).
 - [ ] **E11-04 Piaskownica zawodnika** — `dev/fight-sandbox.html` i pierwsza wersja `fight-scene.js` (płótno i rysowanie jednego zawodnika): prosta paleta ról z kreskami w kolorach części, rysunek → zawodnik w pozie z rysunku i podgląd szkieletu („rentgen”: stawy i kości w kolorach części); stan dostępny scenariuszom.
 
 **Testy etapu:** testy jednostkowe parsera i skóry; `tests/browser/fight-sandbox.json` — narysowany patyczak dostaje oczekiwane stawy, a tusz zostaje na rysunku; Zabawa bez regresji.
 
 **Gotowe, gdy:** testy etapu mają wynik PASS, a każdy rysunek testowy daje zawodnika albo czytelny powód odmowy.
 
-### Etap 12 — Fizyka walki: grawitacja, podłoże, równowaga
+### Etap 12 — Wspólny silnik: grawitacja, podłoże, równowaga
 
-**Cel:** zawodnik w piaskownicy stoi na platformie pod grawitacją, przewraca się, wstaje i nie wybucha — sam, jeszcze bez przeciwnika i bez sterowania.
+**Cel:** wspólny silnik z grawitacją i podłożem: zawodnik w piaskownicy stoi, przewraca się i wstaje bez wybuchów, a stworek Zabawy chodzi, skacze i spada (D-32).
 
 **Model i moc:** fable · xhigh — nowy model fizyki; od niego zależy, czy gra będzie dobra.
 
-**Czytaj:** §3.5, §3.6, §4.4, D-23, R-4, R-9.
+**Czytaj:** §3.4 (K-3), §3.5, §3.6, §4.4, D-23, D-32, R-4, R-9, R-13.
 
 **Zadania**
 
-- [ ] **E12-01 Ciało zawodnika** — `src/fight/fighter-body.js` i `fight-config.js`. Najpierw plan, ryzyka i sposób wycofania (zasada 7); potem węzły wszystkich łańcuchów w jednym układzie, własny integrator z grawitacją i impulsami, jedna pętla ograniczeń (łańcuchy, stawy, podłoże — później drugi zawodnik), poza z rysunku zaczepiona w środku masy. Potwierdź pomiarami założenie fizyki z §3.6 albo przejdź na wariant pozycyjny.
+- [ ] **E12-01 Ciało we wspólnym silniku** — rozszerzenie `creature/` (§3.6), `fighter-body.js`, `fight-config.js`. Najpierw plan, ryzyka i wycofanie (zasada 7); potem łańcuchy w jednym układzie, grawitacja i impulsy, jedna pętla ograniczeń (łańcuchy, stawy, podłoże), poza zaczepiona w środku masy; podstawą jest szturchnięcie z Zabawy, a Zabawa bez nowych sił — co do bitu jak dotąd. Pomiary potwierdzają §3.6 albo wariant pozycyjny.
 - [ ] **E12-02 Arena i świat** — `src/fight/arena.js`: platforma i granice wypadnięcia w jednostkach areny; `fight-world.js`: symulacja stałym krokiem (ciało i arena), bez DOM, rysowana przez `fight-scene.js`; kolizja węzłów (promień z tuszu) z platformą, tarcie i odbicie; nic nie przenika przez platformę przy największej prędkości.
-- [ ] **E12-03 Równowaga i wstawanie** — postawa pionowa przy kontakcie z podłożem, wiotkie ciało po ogłuszeniu, wstawanie z każdej pozycji w ustalonym czasie; spoczynek bez drgań i bez pełzania.
+- [ ] **E12-03 Równowaga i wstawanie** — postawa pionowa przy kontakcie z podłożem, wiotkie ciało po ogłuszeniu, wstawanie z każdej pozycji w ustalonym czasie; spoczynek bez drgań i bez pełzania. Strojenie szturchnięcia: głowa i kończyny reagują za mocno (uwaga użytkownika, D-32).
 - [ ] **E12-04 Testy etapu fizyki** — `tools/fight-stage-tests.mjs` na rysunkach z E11: energia nie rośnie, minuta spoczynku bez drgań, upadki z wysokości, wstawanie, brak NaN, koszt kroku dwóch zawodników w budżecie klatki telefonu; w piaskownicy zrzut i popchnięcie myszą.
+- [ ] **E12-05 Zabawa z grawitacją** — scena z podłogą i szturchnięcia według D-32 (podrzut, skok od dołu z limitem energii — mechanizm dla E13-02, rzut zamiast ślizgu z D-20); lustro, stery i wielkość jak dotąd.
+- [ ] **E12-06 Zachowania na podłodze** — spoczynek, odkrywca (chód i skoki), podążanie i impreza według D-32; testy etapu ruchu stworka (minuta odkrywcy, brak lotu bez końca), scenariusze `animate`, `mirror`, `steering`; ocena użytkownika.
 
-**Testy etapu:** `node tools/fight-stage-tests.mjs` i testy jednostkowe PASS; scenariusz piaskownicy — zawodnik stoi, spada i wstaje; Zabawa bez regresji.
+**Testy etapu:** testy etapu walki i ruchu stworka (`tools/*-stage-tests.mjs`) i jednostkowe PASS; piaskownica — zawodnik stoi, spada i wstaje; Zabawa — zmiany tylko z D-32.
 
-**Gotowe, gdy:** testy etapu mają wynik PASS, a użytkownik ocenił ruch w piaskownicy.
+**Gotowe, gdy:** testy etapu mają wynik PASS, a użytkownik ocenił zawodnika w piaskownicy i Zabawę z grawitacją.
 
 ### Etap 13 — Sterowanie: stuknięcie, szarża, obrona
 
@@ -718,7 +722,7 @@ Każdy etap ma dwa wiersze sterujące. **Model i moc** to zalecenie w postaci `m
 **Zadania**
 
 - [ ] **E13-01 Stuknięcie z ładowaniem** — `src/fight/controls.js`, bez DOM: zamiar „stuknięcie” (punkt, siła z czasu przytrzymania) daje impuls od miejsca stuknięcia, rozłożony wokół najbliższej części ciała; działa też obok zawodnika, w zasięgu; najbliższa kończyna przez chwilę jest „uderzająca”. Tylko własny zawodnik.
-- [ ] **E13-02 Energia** — każde działanie kosztuje, a energia wraca z czasem — wolniej w powietrzu, żeby stukaniem nie dało się latać bez końca; bez energii stuknięcie jest słabe, a nie martwe.
+- [ ] **E13-02 Energia** — mechanizm skoku Zabawy z E12-05 dla zawodnika: każde działanie kosztuje, a energia wraca z czasem — wolniej w powietrzu, żeby stukaniem nie dało się latać bez końca; bez energii stuknięcie jest słabe, a nie martwe.
 - [ ] **E13-03 Szarża** — przycisk uzbraja, odciągnięcie od zawodnika i puszczenie wystrzeliwuje całe ciało w przeciwną stronę, z siłą z długości naciągu; duży koszt i przerwa między użyciami; linia celowania.
 - [ ] **E13-04 Obrona** — krótkie naciśnięcie otwiera okno parowania, przytrzymanie to blok: stan zawodnika (skutki ciosów — E14); blok zabiera energię i ruch, a nietrafione parowanie zostawia przerwę.
 - [ ] **E13-05 Wejście gracza** — `src/ui/fight-input.js`: mysz i dotyk zamienione na zamiary, jeden moduł dla piaskownicy, hosta i gościa; długie przytrzymanie bez menu przeglądarki (§4.2). W piaskownicy: przyciski „Szarża” i „Obrona” (na komputerze także klawisze), pierścień ładowania, pasek energii i przełącznik „jak gość” z udawanym opóźnieniem sieci (wzór: `dev/sandbox.html`), żeby stroić odczucie także z opóźnieniem.
@@ -739,7 +743,7 @@ Każdy etap ma dwa wiersze sterujące. **Model i moc** to zalecenie w postaci `m
 
 - [ ] **E14-01 Dwóch zawodników** — `fight-world.js`: drugi zawodnik w tej samej symulacji; `fight-scene.js`: jedno płótno i jedna pętla rysują obu (oczy jednego nie wycinają tuszu drugiego), każdy w kolorze swojego gracza, a kamera wpisuje arenę w ekran.
 - [ ] **E14-02 Kolizje zawodników** — części ciała jako odcinki z promieniem z tuszu; rozdzielanie według mas, bez przenikania i bez wybuchów przy największych prędkościach.
-- [ ] **E14-03 Ciosy i życie** — `src/fight/hits.js`: obrażenia od części uderzającej z prędkości względnej, mnożniki (głowa, szarża), odrzut, ogłuszenie i krótkie zatrzymanie w chwili ciosu; blok osłabia, parowanie odbija i ogłusza atakującego; nokaut (wiotkie ciało) i wypadnięcie; zdarzenia `hit`, `parry`, `ko`, `ringout`. Dotyk bez rozpędu nie rani. Cios da się skorygować wstecz w oknie z ustawień — dla spóźnionego parowania gościa (§3.6).
+- [ ] **E14-03 Ciosy i życie** — `src/fight/hits.js`: obrażenia od uderzającej ręki albo nogi (D-31) z prędkości względnej, mnożniki (trafienie w głowę, szarża), odrzut, ogłuszenie i krótkie zatrzymanie w chwili ciosu; blok osłabia, parowanie odbija i ogłusza atakującego; nokaut (wiotkie ciało) i wypadnięcie; zdarzenia `hit`, `parry`, `ko`, `ringout`. Dotyk bez rozpędu nie rani. Cios da się skorygować wstecz w oknie z ustawień — dla spóźnionego parowania gościa (§3.6).
 - [ ] **E14-04 Testy starcia** — testy etapu: pojedynki ze skryptu powtarzalne co do wyniku, obrażenia rosną z prędkością, zamiana stron nie daje przewagi (wynik lustrzany w tolerancji), okno parowania i korekta wstecz działają, 10 minut bijatyki bez wybuchu energii i NaN, koszt w budżecie klatki. W piaskownicy drugi zawodnik: manekin albo drugi gracz na tym samym ekranie.
 
 **Testy etapu:** `node tools/fight-stage-tests.mjs` i testy jednostkowe PASS; scenariusz piaskownicy — cios zabiera życie, blok go osłabia, wypadnięcie kończy rundę; Zabawa bez regresji.
@@ -923,10 +927,10 @@ Jedyna pamięć o zakończonych etapach: status i podsumowanie do dwóch zdań (
 | 6. Zachowania sterowane przez hosta | DONE | Host przełącza tryby (spoczynek, odkrywca, podążanie, impreza) i szturcha stworka; gość widzi go w lustrze, a z oddanymi sterami sam nim kieruje. `node --test` 497/497, testy etapu 213/213, test podstawowy i 9 scenariuszy PASS; dwa telefony (P12) NOT RUN — po E7. |
 | 7. Hosting i testy w sieciach | DONE | Aplikacja działa z https://live-creature.github.io/ z jedną wersją wdrożenia w adresach plików; połączenie bezpośrednie komputer–telefon w dwóch sieciach działa bez przekaźnika. `node --test` 533/533, test podstawowy i 9 scenariuszy PASS; P4–P5 PASS, P12–P13 NOT RUN (E19-04). |
 | 8. Dźwięk i wielkość stworka | DONE | Syntezowany dźwięk ożywienia u hosta i gościa z wyciszeniem, tryby w panelu wysuwanym na telefonie i suwak „Wielkość” (20–150%: kamera sceny, lustro gościa, kolejne OŻYW). `node --test` 569/569, testy etapu 234/234, test podstawowy i 10 scenariuszy PASS; P11 i telefon NOT RUN. |
-| 9. Połączenie między sieciami | DONE | Gdy droga bezpośrednia nie wychodzi, połączenie idzie przez darmowy przekaźnik ExpressTURN (UDP, TCP); każdy krok łączenia ma limit i komunikat, a `?debug` pokazuje drogę. `node --test` 632/632, testy etapu 234/234, test podstawowy i 12 scenariuszy PASS; P16, P5, P12–P13 NOT RUN (poza kolejką). |
+| 9. Połączenie między sieciami | DONE | Połączenie idzie przez darmowy przekaźnik ExpressTURN (UDP, TCP), gdy bezpośrednie nie wychodzi; każdy krok łączenia ma limit i komunikat, `?debug` pokazuje drogę. `node --test` 632/632, testy etapu 234/234, test podstawowy i 12 scenariuszy PASS; P16, P5, P12–P13 poza kolejką. |
 | 10. Okno startowe i dwa tryby | TODO | |
 | 11. Zawodnik: szkielet z części ciała | TODO | |
-| 12. Fizyka walki: grawitacja, podłoże, równowaga | TODO | |
+| 12. Wspólny silnik: grawitacja, podłoże, równowaga | TODO | |
 | 13. Sterowanie: stuknięcie, szarża, obrona | TODO | |
 | 14. Starcie: dwóch zawodników, ciosy i życie | TODO | |
 | 15. Kartka zawodnika u hosta i gościa | TODO | |
@@ -962,10 +966,11 @@ Tylko problemy otwarte. Rozwiązany problem usuwa się z tabeli.
 | R-6 | iOS/Safari nie jest testowany (D-08) | średnia | opisać jako ograniczenie; nie obiecywać działania |
 | R-7 | Czteroznakowy kod to nie zabezpieczenie; możliwe kolizje identyfikatorów na publicznym serwerze | niska | jeden gość na pokój, ponowne losowanie zajętego kodu (E3-01, E3-03); dodatkowych środków nie ma — uzasadnienie w §1.2 (E3-04) |
 | R-8 | Plan rozjeżdża się z kodem albo puchnie od dopisków | średnia | postęp wynika z pól wyboru, nie z opisów; kontrola `--sprawdz` pilnuje spójności i zwięzłości; briefing ostrzega o plikach nowszych niż plan; testy w `node --test` pilnują planu, struktury repozytorium i odcisków systemu pracy (§3.5, §8.3) |
-| R-9 | Fizyka zawodnika z grawitacją — stanie, upadki, zderzenia dwóch ciał — okaże się niestabilna albo „drewniana” | wysoka | najpierw piaskownica i testy etapu (E12–E14), dopiero potem interfejs i sieć; osobny silnik `fight/`, a Zabawa bez zmian; wariant pozycyjny w zapasie (§3.6) |
+| R-9 | Fizyka zawodnika z grawitacją — stanie, upadki, zderzenia dwóch ciał — okaże się niestabilna albo „drewniana” | wysoka | najpierw piaskownica i testy etapu (E12–E14), dopiero potem interfejs i sieć; wspólny silnik zaczyna od sprawdzonej reakcji na szturchnięcie z Zabawy; wariant pozycyjny w zapasie (§3.6) |
 | R-10 | Opóźnienie sieci daje hostowi przewagę: lustro Zabawy jest 240–310 ms za hostem (pomiar E6-07) | wysoka | własna częstość póz i bufor lustra walki, stuknięcia przeliczane śladem ciała (`seenAt`), parowanie oceniane wstecz, strojenie sterowania z udawanym opóźnieniem już w E13, pomiar i w razie potrzeby opóźnienie zamiarów hosta (E17-04) |
 | R-11 | Z oznaczonego rysunku nie powstaje sensowny zawodnik (brak części, kończyna daleko od ciała) | średnia | czytelny powód odmowy, podgląd szkieletu i manekin na kartce (E11, E15) |
 | R-12 | Jeden uporządkowany kanał danych: zgubiony pakiet wstrzymuje kolejne pozy i zamiary do retransmisji, a zerwanie widać dopiero po 10 s ciszy | średnia | mecz wstrzymują cisza gościa ponad próg z ustawień i ukryta karta hosta (E17-02); pomiar zatorów w E17-04 — osobny kanał bez retransmisji tylko, gdy pomiar tego wymaga |
+| R-13 | Rozszerzanie wspólnego silnika dla walki psuje ruch Zabawy, który użytkownik ceni (szturchnięcie, deformacja) | wysoka | każda zmiana silnika z testami etapu ruchu stworka i scenariuszami (§3.6); bez nowych sił Zabawa co do bitu jak dotąd, a zmiany z D-32 dopiero po ocenie użytkownika (E12-05, E12-06); sposób wycofania w planie E12-01 |
 
 ### 7.4 Pomysły poza zakresem
 
@@ -982,7 +987,7 @@ Nowy pomysł trafia tutaj jednym wierszem, a nie do kodu. Do realizacji przechod
 - Pojedynek: tajne rysowanie i ekran „kontra” — odsłonięcie obu zawodników tuż przed walką.
 - Pojedynek: powtórka nokautu w zwolnionym tempie (pozy z bufora) i statystyki po meczu.
 - Pojedynek: rewanż z poprawką rysunku w tym samym pokoju.
-- Pojedynek: broń dorysowana przez gracza (zasięg i ciężar z rysunku) albo przedmioty na arenie.
+- Pojedynek: walka na broń dorysowaną przez gracza (zasięg i ciężar z rysunku) albo przedmioty na arenie — wtedy rani tylko broń (D-31).
 - Pojedynek: więcej aren; arena kurcząca się w dogrywce; przegrany rundy dorysowuje przeszkodę na następną.
 - Pojedynek: więcej kończyn i ogon (pająk, wąż); chodzenie na nogach do wskazanego punktu.
 - Pojedynek: obrażenia widoczne na rysunku (blednące kreski, nokaut rozsypuje zawodnika na kreski); wibracja telefonu przy trafieniu.
