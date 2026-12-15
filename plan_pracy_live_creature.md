@@ -176,6 +176,7 @@ Statusy: **POTWIERDZONA** — wybór użytkownika. **ZAŁOŻENIE** — przyjęte
 | D-30 | Testy bez przeglądarki biegną po każdym pushu w GitHub Actions | POTWIERDZONA 2026-12-13 | — | Bezpłatne dla publicznego repozytorium (D-07) i niezależne od asystenta (§3.5, §8.3). Publikacji strony nie wstrzymują — bramka wdrożenia to osobna decyzja. |
 | D-31 | W walce bez broni ciosy zadają tylko ręce i nogi; w walce na broń (później, §7.4) rani tylko broń, a ciało nie | POTWIERDZONA 2026-12-14 | — | Głowa i kręgosłup przy zderzeniu tylko odpychają; trafienie w głowę może mnożyć obrażenia (E14-03). Parser zawodnika (E11-02) oznacza ręce i nogi jako części uderzające; walka na broń to osobne ustawienie meczu i nowe zadania po decyzji użytkownika. |
 | D-32 | Zabawa dostaje ze wspólnego silnika grawitację i podłoże (widok z boku, jak arena Pojedynku): szturchnięcie podrzuca stworka, a on spada; szturchnięcie od dołu to skok, z limitem energii, żeby stworek nie wisiał w powietrzu; odkrywca chodzi i skacze, a podążanie i impreza działają na podłodze | POTWIERDZONA 2026-12-14 | — | Więcej realizmu i spójność z Pojedynkiem (D-23). Zmienia działanie z etapu 6: przesuwające szturchnięcie (D-20) staje się rzutem po scenie z podłogą, a tryby E6-02…E6-04 przechodzą na podłogę — realizacja E12-05 i E12-06, po grawitacji i równowadze. Energia skoku to ten sam mechanizm co energia zawodnika (E13-02). Lustro gościa i stery (D-02, D-21) działają jak dotąd. Uwaga użytkownika: głowa i kończyny po szturchnięciu reagują i odkształcają się za mocno — strojenie w E12-03. |
+| D-33 | Językiem aplikacji jest angielski: wszystko, co widać na ekranie i co czyta czytnik ekranu. Komentarze, dokumentacja i rozmowy zostają po polsku (D-18) | POTWIERDZONA 2026-12-15 | — | Napisy stoją w jednym słowniku `src/i18n/` (E10-02), więc polski i wybór języka (§7.4) to później drugi słownik i przełącznik, bez zmian w modułach. Dziennik konsoli i opisy błędów dla programisty są jak komentarze — po polsku. Plan zostaje przy polskich nazwach roboczych („Zabawa”, „Pojedynek”, „OŻYW”); angielskie napisy zatwierdza użytkownik w E10-02. Przełącznik Pojedynku w adresie to `?duel`. |
 
 ## 3. Architektura
 
@@ -222,6 +223,9 @@ live_creature/
 │   │   └── fight-mode.js         # Pojedynek: kartka zawodnika, mecz, sieć
 │   ├── config/
 │   │   └── app-config.js         # ustawienia aplikacji, limity, flagi
+│   ├── i18n/                     # napisy aplikacji (D-33, E10-02)
+│   │   ├── i18n.js               # t(klucz, wartości): napis w bieżącym języku
+│   │   └── en.js                 # słownik angielski — jedyne miejsce tekstów z ekranu
 │   ├── ui/
 │   │   ├── start-ui.js           # ekran startowy: utwórz pokój albo wpisz kod
 │   │   ├── host-ui.js            # panel hosta i jego kontrolki
@@ -336,8 +340,9 @@ live_creature/
 | `ui/` | wyświetlanie stanu i obsługę kontrolek | nie zawiera algorytmów fizyki |
 | `audio/` | dźwięki i `AudioContext` | nie steruje siecią |
 | `utils/` | małe wspólne narzędzia | nie jest schowkiem na dowolny kod |
+| `i18n/` | napisy widoczne dla użytkownika i wybór języka (D-33) | nie dotyka DOM i nie składa widoków |
 | `modes/` | złożenie jednego trybu: jego widoki, sesja i silnik (D-22) | nie zawiera fizyki, protokołu ani tras aplikacji |
-| `fight/` | Pojedynek: opis zawodnika, fizykę walki, ciosy, mecz, scenę i lustro walki (§3.6) | nie zmienia silnika Zabawy (`creature/`) i nie zna PeerJS |
+| `fight/` | Pojedynek — warstwę gry na wspólnym silniku: zawodnika z ról, arenę, sterowanie, ciosy, mecz, bota, scenę i lustro walki (§3.6) | nie liczy ciała obok `creature/` i nie zna PeerJS |
 
 ### 3.4 Kontrakty danych
 
@@ -392,7 +397,7 @@ Ustalenia konstrukcyjne trybu Pojedynek (D-22…D-28) — punkt wyjścia dla eta
 - **Sterowanie.** Gracz wydaje zamiary — stuknięcie z siłą, szarża z wektorem naciągu, obrona wciśnięta albo puszczona. Zamiar to dane bez DOM: tak samo powstaje z myszy, dotyku, bota i wiadomości od gościa; gesty zamienia na zamiary jeden moduł (`ui/fight-input.js`) — ten sam w piaskownicy, u hosta i u gościa. Impuls stuknięcia rozkłada się wokół najbliższej części ciała (jak w `poke.js`), więc ta część rusza pierwsza i przez chwilę jest „uderzająca”.
 - **Ciosy.** Ranią tylko uderzające ręce i nogi (D-31) — pchnięte stuknięciem albo niesione szarżą — proporcjonalnie do prędkości względnej przy kontakcie; głowa i kręgosłup tylko odpychają, a sam dotyk nie rani. Cios daje odrzut, ogłuszenie i krótkie zatrzymanie symulacji; blok go osłabia, a parowanie odbija. Cios da się skorygować wstecz w oknie z ustawień: spóźnione parowanie gościa cofa obrażenia i ogłusza atakującego. Walka ogłasza zdarzenia (`hit`, `parry`, `ko`, `ringout`), z których korzystają dźwięk, ekran i sieć.
 - **Sieć.** Walkę liczy tylko host (D-02). Gość dostaje stan meczu, pozy obu zawodników i zdarzenia, a wysyła zamiary z chwilą pozy, którą widział (`seenAt`). Lustro Zabawy jest 240–310 ms za hostem (pomiar E6-07), więc lustro walki ma własną częstość póz i bufor, stuknięcie trafia przez ślad ciała (jak w `body-trail.js`), a parowanie host ocenia według chwili, którą gość widział — z korektą ciosu wstecz. Zerwanie, cisza gościa ponad próg z ustawień i ukryta karta hosta wstrzymują mecz.
-- **Tryb pokoju.** Tryb jest cechą pokoju (D-22): wybiera go host, a gość dostaje go w `welcome` (K-2 — źródło prawdy). To zmiana API sieci: dziś `welcome` nie dochodzi do aplikacji, a ekran gościa powstaje przed połączeniem — dlatego gość bez podpowiedzi w linku czeka z ekranem na `welcome` (E10-02). Kod Pojedynku wczytuje się przez `import()` dopiero przy wejściu w tryb, więc Zabawa nie pobiera ukrytej gry (E10-04).
+- **Tryb pokoju.** Tryb jest cechą pokoju (D-22): wybiera go host, a gość dostaje go w `welcome` (K-2 — źródło prawdy). To zmiana API sieci: dziś `welcome` nie dochodzi do aplikacji, a ekran gościa powstaje przed połączeniem — dlatego gość bez podpowiedzi w linku czeka z ekranem na `welcome` (E10-03). Kod Pojedynku wczytuje się przez `import()` dopiero przy wejściu w tryb, więc Zabawa nie pobiera ukrytej gry (E10-05).
 - **Granice.** Dostęp do DOM mają tylko `fight/fight-scene.js`, `fight/fight-mirror.js`, `modes/` i `ui/`; parametry stoją w `fight/fight-config.js`. Logika ma testy `node --test`, a ruch i walka — testy etapu `tools/fight-stage-tests.mjs` i piaskownicę `dev/fight-sandbox.html`.
 
 ## 4. Standardy techniczne
@@ -404,6 +409,7 @@ Ustalenia konstrukcyjne trybu Pojedynek (D-22…D-28) — punkt wyjścia dla eta
 - Logika bez DOM (model rysunku, protokół, parser, fizyka) ma testy jednostkowe w `tests/unit/`.
 - Konfiguracja w jednym miejscu: aplikacja w `config/app-config.js`, stworek w `creature/creature-config.js`, pojedynek w `fight/fight-config.js`. Żadnych liczb „z powietrza” rozsianych po kodzie.
 - Komentarze po polsku wyjaśniają powód decyzji i nieoczywiste algorytmy; nie powtarzają kodu. Identyfikatory i nazwy plików po angielsku.
+- Teksty z ekranu i etykiety dostępności tylko ze słownika przez `t()` (D-33), po angielsku — od E10-02 żadnych napisów wpisanych w kod widoku.
 - Błędy trafiają do `utils/logger.js` i nie zalewają konsoli.
 
 ### 4.2 Rysowanie i urządzenia mobilne
@@ -654,22 +660,23 @@ Każdy etap ma dwa wiersze sterujące. **Model i moc** to zalecenie w postaci `m
 
 ### Etap 10 — Okno startowe i dwa tryby
 
-**Cel:** okno startowe daje wybór trybu: dotychczasowa aplikacja jako „Zabawa”, bez zmian w działaniu, i „Pojedynek” z własnym pokojem i poczekalnią — ukryty na publicznej stronie do E19-06.
+**Cel:** okno startowe daje wybór trybu: „Zabawa” (dotychczasowa aplikacja, bez zmian w działaniu) i „Pojedynek” z własnym pokojem i poczekalnią, ukryty publicznie do E19-06; aplikacja mówi po angielsku (D-33).
 
 **Model i moc:** opus · xhigh — przebudowa powłoki aplikacji na znanych wzorcach, z gotową siatką scenariuszy.
 
-**Czytaj:** §1.2, §1.5, §3.3, §3.4 (K-2), §3.5, §3.6, D-22.
+**Czytaj:** §1.2, §1.5, §3.3, §3.4 (K-2), §3.5, §3.6, §4.1, D-22, D-33.
 
 **Zadania**
 
-- [ ] **E10-01 Zabawa jako moduł** — złożenie dotychczasowego trybu (widoki, rysunek, sesja stworka, dźwięk ożywienia) przechodzi z `app.js` do `src/modes/play-mode.js`; w `app.js` zostają trasy, pokój, pamięć karty i dźwięk ekranu. Stan połączenia zostaje przy pokoju: oba tryby biorą napis z `connectionStatusLabel` (E9-03), bez kopii logiki. Sam refaktoring: działanie bez zmian, siatką są wszystkie scenariusze; wycofanie — osobny commit zadania za zgodą użytkownika (jak E7-00).
-- [ ] **E10-02 Tryb pokoju** — tryb jako cecha pokoju według §3.6: host wybiera go przy tworzeniu, gość dostaje w `welcome`, a link niesie podpowiedź, żeby gość od razu widział właściwy ekran (bez niej czeka na `welcome`). Tryb przetrwa odświeżenie po obu stronach (wpis historii i pamięć karty hosta); nieznany tryb to czytelny komunikat.
-- [ ] **E10-03 Okno startowe** — dwa kafle, „Zabawa” i „Pojedynek”, każdy z jednym zdaniem opisu; pod nimi dołączanie kodem jak dotąd; telefon w pionie i w poziomie. Kafel Pojedynku widać tylko z przełącznikiem (`APP_CONFIG` albo `?pojedynek` w adresie) — bez niego okno wygląda i działa jak dziś. Przycisk Zabawy zachowuje klasę `.start__create` (scenariusze i test podstawowy).
-- [ ] **E10-04 Poczekalnia Pojedynku** — `src/modes/fight-mode.js`, wczytywany przez `import()` dopiero przy wejściu w tryb: widoki hosta i gościa z pokojem (kod, link, QR), stanem połączenia oraz miejscem na kartkę i arenę; „Wstecz”, zerwanie i odświeżenie jak w Zabawie; widoki dopisane do stron testu podstawowego.
+- [ ] **E10-01 Zabawa jako moduł** — widoki, rysunek, sesja stworka i dźwięk ożywienia przechodzą z `app.js` do `src/modes/play-mode.js`; w `app.js` zostają trasy, pokój, pamięć karty i dźwięk ekranu, a napis stanu oba tryby biorą z `connectionStatusLabel` (E9-03). Sam refaktoring: działanie bez zmian, siatką są wszystkie scenariusze; wycofanie — osobny commit zadania za zgodą użytkownika.
+- [ ] **E10-02 Aplikacja po angielsku** — według D-33: napisy z ekranu i etykiety dostępności przechodzą do słownika `src/i18n/en.js`, strona dostaje `lang="en"`. Najpierw lista angielskich napisów do akceptacji użytkownika, potem kod, testy i scenariusze; napisy mieszczą się na telefonie 360 px.
+- [ ] **E10-03 Tryb pokoju** — według §3.6: host wybiera tryb przy tworzeniu, gość dostaje go w `welcome`, a link niesie podpowiedź, żeby gość od razu widział właściwy ekran. Tryb przetrwa odświeżenie po obu stronach (wpis historii, pamięć karty hosta); nieznany tryb to czytelny komunikat.
+- [ ] **E10-04 Okno startowe** — kafle Zabawy i Pojedynku, każdy z jednym zdaniem opisu, pod nimi dołączanie kodem; telefon w pionie i w poziomie. Kafel Pojedynku tylko z przełącznikiem (`APP_CONFIG` albo `?duel` w adresie) — bez niego okno działa jak dziś. Przycisk Zabawy zachowuje klasę `.start__create`.
+- [ ] **E10-05 Poczekalnia Pojedynku** — `src/modes/fight-mode.js`, wczytywany przez `import()` przy wejściu w tryb: widoki hosta i gościa z pokojem (kod, link, QR), stanem połączenia i miejscem na kartkę i arenę; powrót, zerwanie i odświeżenie jak w Zabawie; widoki dopisane do stron testu podstawowego.
 
-**Testy etapu:** wszystkie scenariusze i testy jednostkowe bez regresji; nowy `tests/browser/modes.json` — kafle, pokój każdego trybu, gość z linku i z wpisanego kodu trafia do trybu hosta, odświeżenie obu stron, tryb ukryty bez przełącznika.
+**Testy etapu:** scenariusze i testy jednostkowe bez regresji; nowy `tests/browser/modes.json` — kafle, pokój każdego trybu, gość z linku i z kodu trafia do trybu hosta, odświeżenie obu stron, tryb ukryty bez przełącznika.
 
-**Gotowe, gdy:** testy etapu mają wynik PASS, a Zabawa działa jak przed etapem.
+**Gotowe, gdy:** testy etapu mają wynik PASS, Zabawa działa jak przed etapem, a użytkownik zatwierdził angielskie napisy.
 
 ### Etap 11 — Zawodnik: szkielet z części ciała
 
@@ -822,7 +829,7 @@ Każdy etap ma dwa wiersze sterujące. **Model i moc** to zalecenie w postaci `m
 - [ ] **E18-01 Cechy z rysunku** — proporcje dają cechy przy wspólnym limicie tuszu: zasięg, masa, siła ciosu, skoczność; kartka pokazuje je paskami już w trakcie rysowania.
 - [ ] **E18-02 Testy balansu** — turnieje bot kontra bot między typami rysunków (długie ręce, ciężki, mały, bez rąk): udział wygranych w widełkach, a żadna prosta taktyka (ciągły blok, samo stukanie, lot) nie wygrywa stale; strojenie tylko w `fight-config.js`.
 - [ ] **E18-03 Odczucie gry** — plamy tuszu przy trafieniu, wstrząs i zwolnienie przy nokaucie, taniec zwycięzcy; w budżecie klatki telefonu.
-- [ ] **E18-04 Urządzenia i sieci** — telefon i komputer, obie orientacje, telefon jako host; mecz z dwóch różnych sieci na wdrożonej stronie (z `?pojedynek`); lista kroków dla użytkownika i poprawki z jego testów.
+- [ ] **E18-04 Urządzenia i sieci** — telefon i komputer, obie orientacje, telefon jako host; mecz z dwóch różnych sieci na wdrożonej stronie (z `?duel`); lista kroków dla użytkownika i poprawki z jego testów.
 
 **Testy etapu:** testy balansu i pozostałe testy etapu PASS; wszystkie scenariusze bez regresji; mecz na prawdziwych urządzeniach (użytkownik).
 
@@ -841,9 +848,9 @@ Każdy etap ma dwa wiersze sterujące. **Model i moc** to zalecenie w postaci `m
 - [ ] **E19-01 Pomiary** — `src/utils/performance.js`. Czas klatki oraz liczba i rozmiar wiadomości, w obu trybach. Zmierz też gumkę: każdy jej ruch, który tnie kreskę, wysyła `stroke-remove` i wszystkie punkty kawałków (szacunek: 100–200 KB/s przy długiej kresce). Zmierz też start strony po wygaśnięciu pamięci (10 min, §3.1) na danych komórkowych — moduły sprawdzane piętro po piętrze mogą go wydłużyć; wtedy `stamp-assets` dopisze `<link rel="modulepreload">` z wersją (audyt E7). Zmierz też na telefonie koszt kontekstu dźwięku, który działa od pierwszego gestu do końca ekranu — z nim i bez niego; `suspend()` u gościa wymagałby nowego gestu, bo dźwięk wyzwala tam wiadomość z sieci (D-17, audyt E8).
 - [ ] **E19-02 Pętla animacji** — usuń zbędne alokacje wskazane przez pomiary.
 - [ ] **E19-03 Urządzenia** — słabszy telefon, obie orientacje, różne rozmiary ekranu.
-- [ ] **E19-04 Testy przed publikacją** — pełna lista z §6.2, z różnych lokalizacji i sieci; w tym P12 i P13 (dwa telefony — nie zrobione w E6–E7) i P3 przez HTTPS; Pojedynek przez `?pojedynek`.
+- [ ] **E19-04 Testy przed publikacją** — pełna lista z §6.2, z różnych lokalizacji i sieci; w tym P12 i P13 (dwa telefony — nie zrobione w E6–E7) i P3 przez HTTPS; Pojedynek przez `?duel`.
 - [ ] **E19-05 Instrukcja** — `README.md`: krótko dla hosta i gościa, dla obu trybów, ze znanymi ograniczeniami.
-- [ ] **E19-06 Odsłonięcie Pojedynku** — po E19-04: kafel „Pojedynek” widoczny dla wszystkich, a przełącznik z E10-03 znika.
+- [ ] **E19-06 Odsłonięcie Pojedynku** — po E19-04: kafel „Pojedynek” widoczny dla wszystkich, a przełącznik z E10-04 znika.
 
 **Gotowe, gdy:** aplikacja działa przez HTTPS, a podstawowy scenariusz każdego trybu przechodzi na realnych urządzeniach w różnych sieciach, z udokumentowanymi ograniczeniami.
 
@@ -991,6 +998,7 @@ Nowy pomysł trafia tutaj jednym wierszem, a nie do kodu. Do realizacji przechod
 - Pojedynek: więcej aren; arena kurcząca się w dogrywce; przegrany rundy dorysowuje przeszkodę na następną.
 - Pojedynek: więcej kończyn i ogon (pająk, wąż); chodzenie na nogach do wskazanego punktu.
 - Pojedynek: obrażenia widoczne na rysunku (blednące kreski, nokaut rozsypuje zawodnika na kreski); wibracja telefonu przy trafieniu.
+- Wersja polska i wybór języka (D-33): drugi słownik w `src/i18n/` i przełącznik na oknie startowym.
 - Zmiana trybu w pokoju bez nowego linku; zawodnik z częściami ciała także w Zabawie; turniej (wymaga wielu gości).
 
 ## 8. Mechanizm sesji
