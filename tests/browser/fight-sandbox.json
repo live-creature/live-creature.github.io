@@ -1,0 +1,468 @@
+{
+  "prelude": "/* Piaskownica zawodnika (dev/fight-sandbox.html, E11-04): rysowanie częściami ciała prawdziwą myszą i dotykiem, opis zawodnika (K-5) i scena walki. Bez sieci. Stawy porównujemy z końcami narysowanych kresek w jednostkach kartki; „tusz zostaje na rysunku” — obrazem: tusz kartki i tusz sceny, każdy przeliczony na siatkę własnej ramki, pokrywają się z dokładnością do jednej komórki. */\nwindow.must = (ok, what) => { if (!ok) throw new Error(what); return what; };\nwindow.frames2 = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));\nwindow.pick = (part) => { document.querySelector('[data-part=\"' + part + '\"]').click(); return fightSandbox.part(); };\nwindow.say = () => document.querySelector('.message').textContent;\nwindow.make = () => { document.querySelector('.sandbox__create').click(); return say(); };\nwindow.load = (name) => { const list = document.querySelector('.sandbox__examples'); list.value = name; list.dispatchEvent(new Event('change')); return say(); };\nwindow.roles = () => (fightSandbox.fighter()?.chains ?? []).map((c) => c.role).join(' ');\n/* Węzły łańcucha w jednostkach kartki (układ postaci: K-5). */\nwindow.nodesOf = (index) => { const f = fightSandbox.fighter(); const n = f.chains[index].nodes; return Array.from({ length: n.length / 2 }, (_, i) => [f.origin.x + n[2 * i] / f.scale, f.origin.y + n[2 * i + 1] / f.scale]); };\nwindow.near = (a, b, by, what) => must(Math.hypot(a[0] - b[0], a[1] - b[1]) <= by, what + ': ' + a.map(Math.round) + ' a nie ' + b.map(Math.round));\nwindow.endsOf = (stroke) => { const p = fightSandbox.drawing.strokes[stroke].points; return [p.slice(0, 2), p.slice(-2)]; };\n/* Piksele płótna przez kopię z willReadFrequently: odczyt nie dotyka płótna aplikacji i nie budzi ostrzeżenia. */\nwindow.pixels = (selector) => { const c = document.querySelector(selector + ' canvas'); const copy = document.createElement('canvas'); copy.width = c.width; copy.height = c.height; const ctx = copy.getContext('2d', { willReadFrequently: true }); ctx.drawImage(c, 0, 0); return ctx.getImageData(0, 0, c.width, c.height); };\nwindow.inkGrid = (selector, cells = 60) => { const { data, width, height } = pixels(selector); let l = width, t = height, r = -1, b = -1; for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (data[4 * (y * width + x) + 3] > 127) { l = Math.min(l, x); r = Math.max(r, x); t = Math.min(t, y); b = Math.max(b, y); } if (r < 0) return null; const grid = new Set(); const side = Math.max(r - l, b - t) / cells; for (let y = t; y <= b; y++) for (let x = l; x <= r; x++) if (data[4 * (y * width + x) + 3] > 127) grid.add(Math.floor((x - l) / side) + ',' + Math.floor((y - t) / side)); return grid; };\nwindow.sameInk = () => { const [a, b] = [inkGrid('.pane--sheet'), inkGrid('.pane--scene')]; must(a && b, 'oba płótna mają tusz'); const covered = (from, to) => { let hit = 0; for (const key of from) { const [x, y] = key.split(',').map(Number); let found = false; for (let dx = -1; dx <= 1 && !found; dx++) for (let dy = -1; dy <= 1 && !found; dy++) found = to.has((x + dx) + ',' + (y + dy)); if (found) hit++; } return hit / from.size; }; const share = Math.min(covered(a, b), covered(b, a)); must(share > 0.99, 'tusz sceny to tusz kartki: ' + share.toFixed(3)); return 'pokrycie tuszu ' + share.toFixed(3); };\n/* Ile pikseli sceny ma kolor części (kości i stawy rentgena są kryjące). */\nwindow.colored = (selector) => { const { data } = pixels(selector); const wanted = { head: [213, 94, 0], arm: [31, 119, 208], leg: [0, 135, 95] }; const counts = { head: 0, arm: 0, leg: 0 }; for (let i = 0; i < data.length; i += 4) { if (data[i + 3] < 250) continue; for (const role in wanted) { const w = wanted[role]; if (Math.abs(data[i] - w[0]) + Math.abs(data[i + 1] - w[1]) + Math.abs(data[i + 2] - w[2]) < 24) counts[role]++; } } return counts; };\nwindow.reddish = () => { const { data } = pixels('.pane--sheet'); let n = 0; for (let i = 0; i < data.length; i += 4) if (data[i + 3] > 60 && data[i + 3] < 120 && data[i] > 190 && data[i + 1] < 70) n++; return n; };",
+  "steps": [
+    {
+      "label": "pusta piaskownica",
+      "viewport": {
+        "width": 1366,
+        "height": 768,
+        "dpr": 1
+      },
+      "goto": "./dev/fight-sandbox.html",
+      "wait": 500,
+      "eval": "must(document.querySelector('.sandbox__create').disabled && document.querySelector('.sandbox__undo').disabled, 'bez rysunku nie ma czego tworzyć ani cofać') + '; ' + must(document.querySelectorAll('[data-part]').length === 6, 'paleta: pięć części i gotowe oczy')",
+      "checkOverflow": true,
+      "separate": [
+        ".palette",
+        ".message",
+        ".pane--sheet",
+        ".pane--scene"
+      ]
+    },
+    {
+      "label": "część: głowa",
+      "eval": "pick('head')"
+    },
+    {
+      "label": "koło głowy",
+      "pointer": {
+        "type": "mouse",
+        "target": ".sheet",
+        "moveMs": 8,
+        "path": [
+          [
+            0.5,
+            0.115
+          ],
+          [
+            0.533,
+            0.121
+          ],
+          [
+            0.56,
+            0.14
+          ],
+          [
+            0.579,
+            0.167
+          ],
+          [
+            0.585,
+            0.2
+          ],
+          [
+            0.579,
+            0.233
+          ],
+          [
+            0.56,
+            0.26
+          ],
+          [
+            0.533,
+            0.279
+          ],
+          [
+            0.5,
+            0.285
+          ],
+          [
+            0.467,
+            0.279
+          ],
+          [
+            0.44,
+            0.26
+          ],
+          [
+            0.421,
+            0.233
+          ],
+          [
+            0.415,
+            0.2
+          ],
+          [
+            0.421,
+            0.167
+          ],
+          [
+            0.44,
+            0.14
+          ],
+          [
+            0.467,
+            0.121
+          ],
+          [
+            0.5,
+            0.115
+          ]
+        ]
+      }
+    },
+    {
+      "label": "sama głowa — powody odmowy",
+      "eval": "make(); must(fightSandbox.fighter() === null && JSON.stringify(fightSandbox.problems()) === JSON.stringify([{ type: 'missing', part: 'spine' }, { type: 'missing', part: 'limb' }]), 'brak kręgosłupa i kończyny') + ': ' + say()"
+    },
+    {
+      "label": "część: kręgosłup",
+      "eval": "pick('spine')"
+    },
+    {
+      "label": "kręgosłup",
+      "pointer": {
+        "type": "mouse",
+        "target": ".sheet",
+        "moveMs": 8,
+        "path": [
+          [
+            0.5,
+            0.285
+          ],
+          [
+            0.5,
+            0.62
+          ]
+        ]
+      }
+    },
+    {
+      "label": "część: ręka",
+      "eval": "pick('arm')"
+    },
+    {
+      "label": "obie ręce jedną kreską przez ciało",
+      "pointer": {
+        "type": "mouse",
+        "target": ".sheet",
+        "moveMs": 8,
+        "path": [
+          [
+            0.26,
+            0.52
+          ],
+          [
+            0.5,
+            0.38
+          ],
+          [
+            0.74,
+            0.52
+          ]
+        ]
+      }
+    },
+    {
+      "label": "część: noga",
+      "eval": "pick('leg')"
+    },
+    {
+      "label": "lewa noga",
+      "pointer": {
+        "type": "mouse",
+        "target": ".sheet",
+        "moveMs": 8,
+        "path": [
+          [
+            0.5,
+            0.62
+          ],
+          [
+            0.42,
+            0.9
+          ]
+        ]
+      }
+    },
+    {
+      "label": "prawa noga oderwana od ciała",
+      "pointer": {
+        "type": "mouse",
+        "target": ".sheet",
+        "moveMs": 8,
+        "path": [
+          [
+            0.68,
+            0.7
+          ],
+          [
+            0.72,
+            0.92
+          ]
+        ]
+      }
+    },
+    {
+      "label": "oderwana noga — odmowa ze wskazaniem kreski",
+      "eval": "(async () => { make(); await frames2(); must(JSON.stringify(fightSandbox.problems()) === JSON.stringify([{ type: 'detached', part: 'leg', strokes: [4] }]), 'powód wskazuje kreskę 4'); must(fightSandbox.onScene() === null && inkGrid('.pane--scene') === null, 'arena pusta'); must(reddish() > 500, 'poświata na kartce: ' + reddish()); return say(); })()",
+      "shot": "fight-sandbox-detached"
+    },
+    {
+      "label": "cofnięcie oderwanej nogi zdejmuje poświatę",
+      "eval": "(async () => { document.querySelector('.sandbox__undo').click(); await frames2(); must(reddish() === 0 && fightSandbox.drawing.strokes.length === 4, 'bez poświaty, cztery kreski'); return say(); })()"
+    },
+    {
+      "label": "prawa noga z biodra",
+      "pointer": {
+        "type": "mouse",
+        "target": ".sheet",
+        "moveMs": 8,
+        "path": [
+          [
+            0.5,
+            0.62
+          ],
+          [
+            0.58,
+            0.9
+          ]
+        ]
+      }
+    },
+    {
+      "label": "patyczak: role kresek i stawy na końcach kresek",
+      "eval": "make(); must(fightSandbox.drawing.strokes.map((s) => s.role).join(' ') === 'head spine arm leg leg', 'role z palety'); must(roles() === 'spine head arm arm leg leg', 'łańcuchy: ' + roles()); const [neck, pelvis] = endsOf(1); const [handA, handB] = endsOf(2); const last = (i) => nodesOf(i).at(-1); near(nodesOf(0)[0], pelvis, 12, 'miednica'); near(last(0), neck, 12, 'szyja'); near(last(2), handA, 12, 'lewa dłoń'); near(last(3), handB, 12, 'prawa dłoń'); near(nodesOf(2)[0], nodesOf(3)[0], 12, 'wspólny bark'); near(last(4), endsOf(3)[1], 12, 'lewa stopa'); near(last(5), endsOf(4)[1], 12, 'prawa stopa'); near(nodesOf(4)[0], pelvis, 14, 'biodro'); say()"
+    },
+    {
+      "label": "tusz zostaje na rysunku",
+      "eval": "(async () => { await frames2(); return sameInk(); })()",
+      "shot": "fight-sandbox-stickman"
+    },
+    {
+      "label": "część: gotowe oczy",
+      "eval": "pick('eye-spot')"
+    },
+    {
+      "label": "lewe oko stuknięciem",
+      "pointer": {
+        "type": "mouse",
+        "target": ".sheet",
+        "moveMs": 8,
+        "path": [
+          [
+            0.465,
+            0.19
+          ]
+        ]
+      }
+    },
+    {
+      "label": "prawe oko stuknięciem",
+      "pointer": {
+        "type": "mouse",
+        "target": ".sheet",
+        "moveMs": 8,
+        "path": [
+          [
+            0.535,
+            0.19
+          ]
+        ]
+      }
+    },
+    {
+      "label": "gotowe oczy stoją tam, gdzie stuknięto",
+      "eval": "make(); const f = fightSandbox.fighter(); const eyes = f.chains.flatMap((c) => c.eyes.map((e) => [c.role, e])); must(eyes.length === 2 && eyes.every(([role, e]) => role === 'head' && e.strokeIndex === -1), 'dwoje gotowych oczu na głowie'); eyes.forEach(([, e], i) => near([f.origin.x + e.x / f.scale, f.origin.y + e.y / f.scale], endsOf(5 + i)[0], 1, 'oko')); say()"
+    },
+    {
+      "label": "rentgen włączony: kości i stawy w kolorach części",
+      "eval": "(async () => { await frames2(); const before = colored('.pane--scene'); must(before.head + before.arm + before.leg === 0, 'bez rentgena sam atrament'); document.querySelector('.sandbox__xray').click(); await frames2(); const on = colored('.pane--scene'); must(on.head > 200 && on.arm > 200 && on.leg > 200, 'kolory części na arenie: ' + JSON.stringify(on)); return JSON.stringify(on); })()",
+      "shot": "fight-sandbox-xray"
+    },
+    {
+      "label": "rysunki testowe: zawodnik albo czytelny powód",
+      "eval": "(async () => { const expected = { stickman: 'spine head arm arm leg leg', squat: 'spine head arm arm leg leg', longArms: 'spine head arm arm leg leg', noArms: 'spine head leg leg', dragon: 'spine head head head leg leg leg leg', fourArmsFourLegs: 'spine head arm arm arm arm leg leg leg leg', detachedArm: '' }; const options = [...document.querySelector('.sandbox__examples').options].map((o) => o.value).filter(Boolean); must(options.join() === Object.keys(expected).join(), 'lista rysunków: ' + options); const seen = []; for (const name of options) { const text = load(name); must(roles() === expected[name], name + ': ' + roles()); await frames2(); must((inkGrid('.pane--scene') !== null) === (expected[name] !== ''), name + ': obraz areny'); must(expected[name] !== '' || /Ręka nie łączy się/.test(text), name + ': ' + text); seen.push(name); } return seen.join(', '); })()"
+    },
+    {
+      "label": "smok w rentgenie",
+      "eval": "load('dragon')",
+      "shot": "fight-sandbox-dragon"
+    },
+    {
+      "label": "rentgen wyłączony: sam atrament i tusz na rysunku",
+      "eval": "(async () => { document.querySelector('.sandbox__xray').click(); await frames2(); const off = colored('.pane--scene'); must(off.head + off.arm + off.leg === 0, 'bez kolorów'); return sameInk(); })()"
+    },
+    {
+      "label": "część: noga na wczytanym rysunku",
+      "eval": "pick('leg')"
+    },
+    {
+      "label": "piąta łapa dorysowana na kartce o innych proporcjach",
+      "pointer": {
+        "type": "mouse",
+        "target": ".sheet",
+        "moveMs": 8,
+        "path": [
+          [
+            0.6,
+            0.515
+          ],
+          [
+            0.62,
+            0.7
+          ]
+        ]
+      }
+    },
+    {
+      "label": "kreska leży pod kursorem, a smok ma pięć łap",
+      "eval": "const d = fightSandbox.drawing; near(endsOf(d.strokes.length - 1)[0], [0.6 * d.width, 0.515 * d.height], 6, 'początek kreski'); make(); must(roles() === 'spine head head head leg leg leg leg leg', roles())"
+    },
+    {
+      "label": "wyczyszczenie: kartka wraca do proporcji okna",
+      "eval": "(async () => { document.querySelector('.sandbox__clear').click(); await frames2(); const { width, height } = document.querySelector('.sheet').getBoundingClientRect(); const pane = document.querySelector('.pane--sheet'); must(Math.abs(width - pane.clientWidth) < 2 && Math.abs(height - pane.clientHeight) < 2, 'kartka wypełnia stół'); return must(document.querySelector('.sandbox__create').disabled, 'nie ma czego tworzyć'); })()"
+    },
+    {
+      "label": "telefon",
+      "viewport": {
+        "width": 360,
+        "height": 740,
+        "dpr": 2,
+        "mobile": true
+      },
+      "goto": "./dev/fight-sandbox.html",
+      "wait": 500,
+      "eval": "pick('spine')",
+      "checkOverflow": true,
+      "separate": [
+        ".palette",
+        ".message",
+        ".pane--sheet",
+        ".pane--scene"
+      ]
+    },
+    {
+      "label": "kręgosłup palcem",
+      "pointer": {
+        "type": "touch",
+        "target": ".sheet",
+        "moveMs": 12,
+        "path": [
+          [
+            0.5,
+            0.35
+          ],
+          [
+            0.5,
+            0.65
+          ]
+        ]
+      }
+    },
+    {
+      "label": "telefon — głowa",
+      "eval": "pick('head')"
+    },
+    {
+      "label": "głowa palcem",
+      "pointer": {
+        "type": "touch",
+        "target": ".sheet",
+        "moveMs": 12,
+        "path": [
+          [
+            0.5,
+            0.175
+          ],
+          [
+            0.533,
+            0.181
+          ],
+          [
+            0.56,
+            0.2
+          ],
+          [
+            0.579,
+            0.227
+          ],
+          [
+            0.585,
+            0.26
+          ],
+          [
+            0.579,
+            0.29300000000000004
+          ],
+          [
+            0.56,
+            0.32
+          ],
+          [
+            0.533,
+            0.339
+          ],
+          [
+            0.5,
+            0.345
+          ],
+          [
+            0.467,
+            0.339
+          ],
+          [
+            0.44,
+            0.32
+          ],
+          [
+            0.421,
+            0.29300000000000004
+          ],
+          [
+            0.415,
+            0.26
+          ],
+          [
+            0.421,
+            0.227
+          ],
+          [
+            0.44,
+            0.2
+          ],
+          [
+            0.467,
+            0.181
+          ],
+          [
+            0.5,
+            0.175
+          ]
+        ]
+      }
+    },
+    {
+      "label": "telefon — noga",
+      "eval": "pick('leg')"
+    },
+    {
+      "label": "nogi jedną kreską palcem",
+      "pointer": {
+        "type": "touch",
+        "target": ".sheet",
+        "moveMs": 12,
+        "path": [
+          [
+            0.35,
+            0.92
+          ],
+          [
+            0.5,
+            0.65
+          ],
+          [
+            0.65,
+            0.92
+          ]
+        ]
+      }
+    },
+    {
+      "label": "telefon: zawodnik z dotyku",
+      "eval": "(async () => { make(); must(roles() === 'spine head leg leg', roles()); await frames2(); return say() + ' ' + sameInk(); })()",
+      "checkOverflow": true,
+      "shot": "fight-sandbox-phone"
+    }
+  ]
+}

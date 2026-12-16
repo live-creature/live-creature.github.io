@@ -33,16 +33,18 @@ const SURFACE_STYLE = Object.freeze({ touchAction: 'none', userSelect: 'none' })
  * Podpina rysowanie do elementu kartki (płótna wypełniającego kartkę).
  * @param {HTMLElement} element
  * @param {ReturnType<typeof import('./strokes.js').createDrawing>} drawing
- * @param {{ minSpacingPx?: number, lineWidth?: () => number, eraser?: EraserHandlers }} [options]
+ * @param {{ minSpacingPx?: number, lineWidth?: () => number, role?: () => string | undefined, eraser?: EraserHandlers }} [options]
  *   minSpacingPx — najmniejszy odstęp punktów w pikselach ekranu (smoothing.js); lineWidth — grubość pióra
  *   w jednostkach rysunku, czytana na początku każdej kreski (bez niej kreska ma grubość domyślną modelu);
+ *   role — rola nowej kreski (K-1): część ciała wybrana na kartce zawodnika (D-24), czytana jak grubość;
+ *   bez niej kreska nie ma roli (Zabawa, D-03);
  *   eraser — gumka (np. historia z history.js); bez niej wejście tylko rysuje
  * @returns {{ destroy: () => void }}
  */
 export function attachPointerInput(
   element,
   drawing,
-  { minSpacingPx = APP_CONFIG.drawing.minPointSpacingPx, lineWidth, eraser } = {},
+  { minSpacingPx = APP_CONFIG.drawing.minPointSpacingPx, lineWidth, role, eraser } = {},
 ) {
   let pointerId = null; // wskaźnik, który teraz rysuje albo ściera
   let pointerType = ''; // jego rodzaj: mouse, touch albo pen
@@ -103,14 +105,14 @@ export function attachPointerInput(
       finish();
     }
     // Zerowy rozmiar kartki daje współrzędne NaN, a model odrzuca je (null) — kreska wtedy nie powstaje.
-    // Grubość pióra i wybór gumki czytane tylko tutaj: zmiana w trakcie ruchu dotyczy następnego.
+    // Grubość pióra, rola i wybór gumki czytane tylko tutaj: zmiana w trakcie ruchu dotyczy następnego.
     const [x, y] = toDrawing(event, element.getBoundingClientRect());
     if (eraser?.active()) {
       if (!Number.isFinite(x) || !Number.isFinite(y)) return;
       eraserAt = [x, y];
       eraser.along([x, y, x, y], event.pointerType);
     } else {
-      const id = drawing.beginStroke(x, y, lineWidth ? { lineWidth: lineWidth() } : {});
+      const id = drawing.beginStroke(x, y, { lineWidth: lineWidth?.(), role: role?.() });
       if (id === null) return;
       strokeId = id;
     }

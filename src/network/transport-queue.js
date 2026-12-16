@@ -107,7 +107,9 @@ export function createTransportQueue(drawing, { send, bufferedAmount }, options 
     const stroke = drawing.getStroke(change.id);
     if (!stroke) return null;
     if (change.kind === 'start') {
-      return { type: 'stroke-start', strokeId: change.id, x: stroke.points[0], y: stroke.points[1], lineWidth: stroke.lineWidth };
+      const { points, lineWidth, role } = stroke;
+      const start = { type: 'stroke-start', strokeId: change.id, x: points[0], y: points[1], lineWidth };
+      return role === undefined ? start : { ...start, role };
     }
     const { from, count } = change;
     return { type: 'stroke-points', strokeId: change.id, from, points: stroke.points.slice(from * 2, (from + count) * 2) };

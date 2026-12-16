@@ -110,11 +110,13 @@ export function drawStroke(ctx, stroke) {
  * Kartka jest wpisana w obszar `size` z zachowaniem proporcji i wyśrodkowana: na scenie hosta o innym
  * kształcie rysunek nie jest rozciągany. U gościa płótno ma już proporcje kartki, więc kartka wypełnia
  * je całe — tak, jak wejście wskaźnika przelicza położenie. Kreski są gładkimi krzywymi (smoothing.js),
- * każda swoją grubością z K-1 (w jednostkach rysunku, więc skaluje się razem z kartką).
+ * każda swoją grubością z K-1 (w jednostkach rysunku, więc skaluje się razem z kartką). Kolor jest jeden dla
+ * całego rysunku; kartka zawodnika (D-24) podaje też `roleColors` — wtedy kreska z rolą z tej listy ma jej kolor,
+ * a pozostałe `color`.
  * @param {CanvasRenderingContext2D} ctx
- * @param {{ width: number, height: number, strokes: ReadonlyArray<{ points: ReadonlyArray<number>, lineWidth: number }> }} drawing
+ * @param {{ width: number, height: number, strokes: ReadonlyArray<{ points: ReadonlyArray<number>, lineWidth: number, role?: string }> }} drawing
  * @param {{ width: number, height: number }} size
- * @param {{ color: string }} style
+ * @param {{ color: string, roleColors?: Readonly<Record<string, string>> }} style
  */
 export function drawStrokes(ctx, drawing, size, style) {
   const { strokes } = drawing;
@@ -126,7 +128,17 @@ export function drawStrokes(ctx, drawing, size, style) {
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   // Pętla po indeksach, bez tworzenia obiektów: na hoście to samo rysowanie idzie w każdej klatce (§4.4).
-  for (let s = 0; s < strokes.length; s += 1) drawStroke(ctx, strokes[s]);
+  const { color, roleColors } = style;
+  for (let s = 0; s < strokes.length; s += 1) {
+    if (roleColors) {
+      // Rola przychodzi też z sieci, więc tylko własne klucze listy: „constructor” to poprawna nazwa roli (K-1).
+      const { role } = strokes[s];
+      const strokeColor = role !== undefined && Object.hasOwn(roleColors, role) ? roleColors[role] : color;
+      ctx.strokeStyle = strokeColor;
+      ctx.fillStyle = strokeColor;
+    }
+    drawStroke(ctx, strokes[s]);
+  }
   ctx.restore();
 }
 

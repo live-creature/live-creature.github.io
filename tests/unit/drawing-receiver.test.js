@@ -40,6 +40,19 @@ test('kreska gościa dostaje własny numer u hosta — punkty, koniec i usunięc
   assert.equal(requests(), 0);
 });
 
+test('rola kreski gościa (E11-01) trafia do rysunku hosta; bez niej kreska nie ma roli', (t) => {
+  const { host, receiver, requests } = setup(t);
+  receiver.apply({ type: 'snapshot', drawing: snapshotOf([{ id: 1, points: [5, 5], lineWidth: 6, role: 'spine' }]) });
+  receiver.apply({ type: 'stroke-start', strokeId: 2, x: 10, y: 10, lineWidth: 6, role: 'leg' });
+  receiver.apply({ type: 'stroke-start', strokeId: 3, x: 20, y: 20, lineWidth: 6 });
+  assert.deepEqual(host.snapshot().strokes, [
+    { id: 1, points: [5, 5], lineWidth: 6, role: 'spine' },
+    { id: 2, points: [10, 10], lineWidth: 6, role: 'leg' },
+    { id: 3, points: [20, 20], lineWidth: 6 },
+  ]);
+  assert.equal(requests(), 0);
+});
+
 test('punkty nie od tego miejsca: prośba o migawkę, a do niej zmiany są pomijane', (t) => {
   const { host, receiver, requests } = setup(t);
   receiver.apply({ type: 'snapshot', drawing: snapshotOf([]) });

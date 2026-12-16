@@ -1,0 +1,266 @@
+<!doctype html>
+<!-- Piaskownica zawodnika (E11-04): próby Pojedynku bez sieci i bez widoków aplikacji. Wybierasz część ciała z palety
+     i rysujesz ją na kartce w jej kolorze (D-24); „Stwórz zawodnika” robi migawkę K-1 z rolami, parser (K-5) zamienia
+     ją w zawodnika, a scena walki pokazuje go w pozie z rysunku. Gdy zawodnik nie powstaje, strona mówi dlaczego
+     i podświetla na kartce kreski, które nie łączą się z resztą. Oczy są tylko tam, gdzie je zaznaczysz (D-34): własne
+     rysujesz, a gotowe stawiasz stuknięciem albo kółkiem o wybranej wielkości. „Rentgen” pokazuje szkielet: kości
+     i stawy w kolorach części oraz koła, którymi części będą się zderzać. Lista „Wczytaj rysunek” ma rysunki testowe
+     zawodników (tests/unit/fighter-drawings.js) — można je też poprawiać i dorysowywać.
+     Strona rozwojowa: nie jest częścią aplikacji, więc ma własne style i polskie napisy, bez słownika z i18n/. -->
+<html lang="pl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Live Creature — piaskownica zawodnika</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M6 20c0-7 4.5-13 10-13s10 6 10 13c0 4-3 6-10 6S6 24 6 20z' fill='%23d55e00'/%3E%3C/svg%3E">
+  <style>
+    :root { --ink: #1b1d22; --paper: #f4efe6; } /* atrament i papier jak w aplikacji (base.css) */
+    * { box-sizing: border-box; }
+    body { margin: 0; height: 100vh; height: 100dvh; display: flex; flex-direction: column; font-family: system-ui, sans-serif;
+           background: #dcd8cf; color: var(--ink); }
+    header { display: flex; gap: 8px; align-items: center; padding: 10px 12px; flex-wrap: wrap; }
+    button, select { font: inherit; padding: 8px 12px; }
+    button[aria-pressed='true'].sandbox__xray { background: var(--ink); color: var(--paper); }
+    .palette { display: flex; flex-wrap: wrap; gap: 4px; }
+    .palette__part { display: inline-flex; align-items: center; gap: 6px; border: 2px solid transparent; border-radius: 8px;
+                     background: var(--paper); cursor: pointer; }
+    .palette__part::before { content: ''; width: 14px; height: 14px; border-radius: 50%; background: var(--part); }
+    .palette__part--ready::before { background: none; border: 3px solid var(--part);
+                                    box-shadow: inset 0 0 0 2px var(--paper), inset 0 0 0 6px var(--part); }
+    .palette__part[aria-pressed='true'] { border-color: var(--part); font-weight: 600; }
+    .message { margin: 0; padding: 0 12px 8px; min-height: 28px; font-size: 14px; }
+    .message--problem { color: #a3150c; font-weight: 600; }
+    main { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 0 12px 12px; min-height: 0; }
+    section { display: flex; flex-direction: column; min-height: 0; }
+    h2 { margin: 0 0 4px; font-size: 13px; font-weight: 600; }
+    .pane { flex: 1; position: relative; border: 1px solid #b9b3a6; border-radius: 8px; overflow: hidden; background: var(--paper); }
+    /* Stół jest ciemniejszy od kartki, bo kartka wczytanego rysunku ma własne proporcje i nie wypełnia go całego. */
+    .pane--sheet { background: #cbc6ba; }
+    .sheet { position: absolute; inset: 0; margin: auto; background: var(--paper); }
+    @media (max-width: 640px) { main { grid-template-columns: 1fr; grid-template-rows: 1.3fr 1fr; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="palette" role="group" aria-label="Część ciała"></div>
+    <button class="sandbox__undo" type="button" disabled>Cofnij</button>
+    <button class="sandbox__clear" type="button" disabled>Wyczyść</button>
+    <button class="sandbox__create" type="button" disabled>Stwórz zawodnika</button>
+    <button class="sandbox__xray" type="button" aria-pressed="false">Rentgen</button>
+    <select class="sandbox__examples" aria-label="Wczytaj rysunek">
+      <option value="">Wczytaj rysunek…</option>
+    </select>
+  </header>
+  <p class="message" role="status"></p>
+  <main>
+    <section>
+      <h2>Kartka — wybierz część i rysuj</h2>
+      <div class="pane pane--sheet"><div class="sheet"></div></div>
+    </section>
+    <section>
+      <h2>Arena — zawodnik w pozie z rysunku</h2>
+      <div class="pane pane--scene" role="img" aria-label="Zawodnik"></div>
+    </section>
+  </main>
+  <script type="module">
+    import { APP_CONFIG } from '../src/config/app-config.js';
+    import { applySheetTransform, createCanvas, drawStroke, drawStrokes } from '../src/drawing/canvas.js';
+    import { createHistory } from '../src/drawing/history.js';
+    import { attachPointerInput } from '../src/drawing/input.js';
+    import { createDrawing, sheetFrame } from '../src/drawing/strokes.js';
+    import { createFightScene } from '../src/fight/fight-scene.js';
+    import { parseFighter } from '../src/fight/fighter-parser.js';
+    import { FIGHTER_DRAWINGS } from '../tests/unit/fighter-drawings.js';
+
+    const find = (selector) => document.querySelector(selector);
+    const sheetPane = find('.pane--sheet');
+    const message = find('.message');
+    const colors = APP_CONFIG.fighterPartColors;
+    const EYE_SPOT = APP_CONFIG.eyeSpotRole;
+
+    // --- Paleta: wybrana część to rola następnej kreski. ---
+    const PARTS = [
+      ['head', 'Głowa'],
+      ['spine', 'Kręgosłup'],
+      ['arm', 'Ręka'],
+      ['leg', 'Noga'],
+      ['eye', 'Oczy własne'],
+      [EYE_SPOT, 'Oczy gotowe'],
+    ];
+    let part = 'head';
+    const partButtons = PARTS.map(([role, label]) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = role === EYE_SPOT ? 'palette__part palette__part--ready' : 'palette__part';
+      button.dataset.part = role;
+      button.textContent = label;
+      button.style.setProperty('--part', colors[role] ?? colors.eye);
+      button.setAttribute('aria-pressed', String(role === part));
+      button.addEventListener('click', () => {
+        part = role;
+        for (const other of partButtons) other.setAttribute('aria-pressed', String(other === button));
+      });
+      return button;
+    });
+    find('.palette').append(...partButtons);
+
+    // --- Kartka: kreski w kolorach części, gotowe oczy jako znak oka, a pod spodem poświata oderwanych kresek. ---
+    const drawing = createDrawing();
+    const strokeStyle = { color: getComputedStyle(document.documentElement).getPropertyValue('--ink').trim(), roleColors: colors };
+    const HALO = { color: 'rgba(214, 40, 28, 0.35)', extra: 34 };
+    // Podgląd gotowego oka na kartce: miejsce dokładne, wielkość stuknięcia przybliżona — właściwą liczy parser
+    // z wielkości całej postaci.
+    const READY_EYE_PREVIEW = 24;
+    let highlighted = [];
+    function drawReadyEye(ctx, { points, lineWidth }) {
+      const xs = points.filter((_, i) => i % 2 === 0);
+      const ys = points.filter((_, i) => i % 2 === 1);
+      const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+      const radius = Math.max(READY_EYE_PREVIEW, (Math.max(right - left, bottom - top) + lineWidth) / 2);
+      const [x, y] = [(left + right) / 2, (top + bottom) / 2];
+      ctx.strokeStyle = colors.eye;
+      ctx.fillStyle = colors.eye;
+      ctx.lineWidth = radius * 0.2;
+      ctx.beginPath();
+      ctx.arc(x, y, radius * 0.9, 0, 2 * Math.PI);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(x, y, radius * 0.4, 0, 2 * Math.PI);
+      ctx.fill();
+    }
+    const sheetBox = find('.sheet');
+    const sheet = createCanvas(sheetBox, {
+      label: 'Kartka do rysowania',
+      draw(ctx, size) {
+        const { width, height, strokes } = drawing;
+        if (highlighted.length > 0) {
+          ctx.save();
+          applySheetTransform(ctx, drawing, size);
+          ctx.strokeStyle = HALO.color;
+          ctx.fillStyle = HALO.color;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          for (const index of highlighted) drawStroke(ctx, { ...strokes[index], lineWidth: strokes[index].lineWidth + HALO.extra });
+          ctx.restore();
+        }
+        drawStrokes(ctx, { width, height, strokes: strokes.filter(({ role }) => role !== EYE_SPOT) }, size, strokeStyle);
+        ctx.save();
+        applySheetTransform(ctx, drawing, size);
+        for (const stroke of strokes) if (stroke.role === EYE_SPOT) drawReadyEye(ctx, stroke);
+        ctx.restore();
+      },
+    });
+    const history = createHistory(drawing); // przed słuchaczem kartki, który czyta canUndo (history.js)
+    attachPointerInput(sheet.canvas, drawing, { role: () => part });
+
+    // Pusta kartka w proporcjach panelu (D-14), jak u gościa; pierwsza kreska je zamraża. Element kartki ma zawsze jej
+    // proporcje, także po wczytaniu rysunku i zmianie okna: wejście przelicza położenie wskaźnika względem niego.
+    const fitSheet = () => {
+      const { clientWidth, clientHeight } = sheetPane;
+      if (clientWidth === 0 || clientHeight === 0) return;
+      if (drawing.isEmpty && !history.canUndo) drawing.setSheet(sheetFrame(clientWidth, clientHeight));
+      const scale = Math.min(clientWidth / drawing.width, clientHeight / drawing.height);
+      sheetBox.style.width = `${drawing.width * scale}px`;
+      sheetBox.style.height = `${drawing.height * scale}px`;
+    };
+    new ResizeObserver(fitSheet).observe(sheetPane);
+    fitSheet();
+
+    // --- Zawodnik i powody odmowy. ---
+    const MISSING = {
+      spine: 'Brakuje kręgosłupa — narysuj tułów.',
+      head: 'Brakuje głowy.',
+      limb: 'Brakuje ręki albo nogi — tylko nimi można uderzyć.',
+    };
+    const DETACHED = { spine: 'Kawałek tułowia', head: 'Głowa', arm: 'Ręka', leg: 'Noga', eye: 'Oko' };
+    const describe = (problem) => {
+      if (problem.type === 'missing') return MISSING[problem.part];
+      if (problem.type === 'detached') return `${DETACHED[problem.part]} nie łączy się z resztą — dorysuj połączenie (zaznaczone na czerwono).`;
+      return 'Kreska bez części ciała — narysuj ją jeszcze raz z palety.';
+    };
+    const scene = createFightScene(find('.pane--scene'));
+    let result = { fighter: null, problems: [] };
+    const say = (text, isProblem = false) => {
+      message.textContent = text;
+      message.classList.toggle('message--problem', isProblem);
+    };
+    const START_HINT = 'Narysuj kręgosłup, głowę i choć jedną rękę albo nogę. Części muszą się stykać.';
+    say(START_HINT);
+
+    const createFighter = () => {
+      result = parseFighter(drawing.snapshot());
+      const { fighter, problems } = result;
+      highlighted = problems.flatMap((problem) => problem.strokes ?? []);
+      sheet.requestRedraw();
+      scene.show(fighter);
+      if (fighter === null) {
+        say(problems.map(describe).join(' '), true);
+        return;
+      }
+      const count = (role) => fighter.chains.filter((chain) => chain.role === role).length;
+      const eyes = fighter.chains.reduce((sum, chain) => sum + chain.eyes.length, 0);
+      say(`Zawodnik gotowy — głowy: ${count('head')}, ręce: ${count('arm')}, nogi: ${count('leg')}, oczy: ${eyes}.`);
+    };
+    find('.sandbox__create').addEventListener('click', createFighter);
+
+    const xrayButton = find('.sandbox__xray');
+    xrayButton.addEventListener('click', () => {
+      const on = xrayButton.getAttribute('aria-pressed') !== 'true';
+      xrayButton.setAttribute('aria-pressed', String(on));
+      scene.setXray(on);
+    });
+
+    // Rysunki testowe: wczytany od razu staje się zawodnikiem albo pokazuje powód odmowy.
+    const EXAMPLES = {
+      stickman: 'Patyczak',
+      squat: 'Przysadzisty',
+      longArms: 'Długie ręce',
+      noArms: 'Bez rąk',
+      dragon: 'Smok z trzema głowami',
+      fourArmsFourLegs: 'Cztery ręce, cztery nogi',
+      detachedArm: 'Oderwana ręka (odmowa)',
+    };
+    const examples = find('.sandbox__examples');
+    for (const name of Object.keys(FIGHTER_DRAWINGS)) examples.add(new Option(EXAMPLES[name] ?? name, name));
+    examples.addEventListener('change', () => {
+      if (examples.value === '') return;
+      drawing.load(FIGHTER_DRAWINGS[examples.value]);
+      examples.value = ''; // ten sam rysunek da się wczytać jeszcze raz
+      createFighter();
+    });
+    find('.sandbox__undo').addEventListener('click', () => history.undo());
+    find('.sandbox__clear').addEventListener('click', () => drawing.clear());
+
+    const showButtons = () => {
+      find('.sandbox__undo').disabled = !history.canUndo;
+      find('.sandbox__clear').disabled = drawing.isEmpty;
+      find('.sandbox__create').disabled = drawing.isEmpty;
+    };
+    drawing.subscribe((change) => {
+      // Powody dotyczą rysunku sprzed zmiany: numery kresek mogły się przesunąć, a brak — zniknąć. Zawodnik na arenie
+      // zostaje do następnego „Stwórz zawodnika”.
+      if (highlighted.length > 0 || message.classList.contains('message--problem')) {
+        highlighted = [];
+        say(START_HINT);
+      }
+      if (change.type === 'clear' || change.type === 'load' || change.type === 'sheet') fitSheet();
+      showButtons();
+      sheet.requestRedraw();
+    });
+    history.subscribe(() => {
+      fitSheet();
+      showButtons();
+    });
+
+    // Stan dla prób w konsoli i scenariusza tests/browser/fight-sandbox.json.
+    window.fightSandbox = {
+      drawing,
+      part: () => part,
+      fighter: () => result.fighter,
+      problems: () => result.problems,
+      onScene: () => scene.fighter(),
+      highlighted: () => [...highlighted],
+    };
+  </script>
+</body>
+</html>

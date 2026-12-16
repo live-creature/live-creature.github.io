@@ -66,6 +66,26 @@ test('każda kreska ma swoją grubość z rysunku (K-1)', () => {
   );
 });
 
+test('kolory ról (D-24): kreska w kolorze swojej części, bez znanej roli — w kolorze rysunku; Zabawa ról nie koloruje', () => {
+  const strokes = [
+    { points: [0, 0, 10, 10], lineWidth: 4, role: 'arm' },
+    { points: [50, 50], lineWidth: 4, role: 'eye' },
+    { points: [0, 0, 20, 10], lineWidth: 4 },
+    { points: [0, 0, 30, 10], lineWidth: 4, role: 'constructor' }, // poprawna nazwa roli (K-1), a nie klucz listy
+  ];
+  const colorsWith = (style) => {
+    const { ctx } = recordingContext();
+    const used = [];
+    ctx.stroke = () => used.push(ctx.strokeStyle);
+    ctx.fill = () => used.push(ctx.fillStyle);
+    drawStrokes(ctx, { width: 1000, height: 1000, strokes }, { width: 100, height: 100 }, style);
+    return used;
+  };
+  const { color } = STYLE;
+  assert.deepEqual(colorsWith({ color, roleColors: { arm: '#0000ff', eye: '#ff00ff' } }), ['#0000ff', '#ff00ff', color, color]);
+  assert.deepEqual(colorsWith(STYLE), [color, color, color, color]);
+});
+
 test('kartka o innym kształcie niż płótno jest wpisana i wyśrodkowana, a nie rozciągnięta', () => {
   const { ctx, calls } = recordingContext();
   // Kartka pionowa 1:2 na poziomej scenie 400×200: skala z wysokości, wolne miejsce po bokach.

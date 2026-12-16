@@ -45,6 +45,19 @@ test('pierwsza zmiana po przerwie wychodzi od razu, kolejne punkty — jedną pa
   assert.deepEqual(sent[1], { type: 'stroke-points', strokeId: id, from: 1, points: [20, 20, 30, 30, 40, 40] });
 });
 
+test('początek kreski niesie jej rolę (E11-01), a kreska bez roli nie ma tego pola', (t) => {
+  const { drawing, sent, tick } = setup(t);
+  tick(1000);
+  const arm = drawing.beginStroke(10, 10, { lineWidth: 5, role: 'arm' });
+  drawing.endStroke(arm);
+  const plain = drawing.beginStroke(20, 20, { lineWidth: 5 });
+  drawing.endStroke(plain);
+  assert.deepEqual(sent.filter((message) => message.type === 'stroke-start'), [
+    { type: 'stroke-start', strokeId: arm, x: 10, y: 10, lineWidth: 5, role: 'arm' },
+    { type: 'stroke-start', strokeId: plain, x: 20, y: 20, lineWidth: 5 },
+  ]);
+});
+
 test('cofnięty zegar systemowy nie wstrzymuje punktów dłużej niż czas paczki', (t) => {
   const { drawing, sent, tick } = setup(t);
   tick(60_000);
@@ -204,6 +217,7 @@ test('przez prawdziwy protokół do hosta: losowe rysowanie, cofanie, czyszczeni
 
   let seed = 11;
   const random = () => ((seed = (seed * 48271) % 2147483647) / 2147483647);
+  const roles = [undefined, ...Object.keys(APP_CONFIG.fighterPartColors)];
   for (let round = 0; round < 250; round += 1) {
     if (random() < 0.1) link.congested = !link.congested;
     const roll = random();
@@ -213,7 +227,8 @@ test('przez prawdziwy protokół do hosta: losowe rysowanie, cofanie, czyszczeni
       guest.clear();
       guest.setSheet(sheetFrame(300 + random() * 900, 600));
     } else {
-      const id = guest.beginStroke(random() * guest.width, random() * guest.height, { lineWidth: 3 + random() * 30 });
+      const options = { lineWidth: 3 + random() * 30, role: roles[round % roles.length] };
+      const id = guest.beginStroke(random() * guest.width, random() * guest.height, options);
       const length = Math.floor(random() * 30);
       for (let i = 0; i < length; i += 1) {
         tick(Math.floor(random() * 20));
@@ -226,7 +241,7 @@ test('przez prawdziwy protokół do hosta: losowe rysowanie, cofanie, czyszczeni
   link.congested = false;
   tick(10 * BATCH);
   assert.equal(requests, 0, 'host ani razu nie musiał prosić o migawkę');
-  // Kreski bez identyfikatorów (host numeruje po swojemu): punkty i grubości.
+  // Kreski bez identyfikatorów (host numeruje po swojemu): punkty, grubości i role.
   const shape = (drawing) => drawing.snapshot().strokes.map(({ id, ...stroke }) => stroke);
   assert.deepEqual(shape(host), shape(guest));
   assert.deepEqual([host.width, host.height], [guest.width, guest.height]);

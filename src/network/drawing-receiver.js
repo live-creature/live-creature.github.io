@@ -50,11 +50,11 @@ export function createDrawingReceiver(drawing, { requestSnapshot }) {
     return null;
   }
 
-  function startStroke({ strokeId, x, y, lineWidth }) {
+  function startStroke({ strokeId, x, y, lineWidth, role }) {
     // Gość nie używa identyfikatora drugi raz (K-1), więc powtórzony start to rozjazd.
     if (strokeIds.has(strokeId)) return desync(`ponowny start kreski ${strokeId}`);
-    // Bez grubości (starsza wersja gościa) model bierze domyślną.
-    const id = drawing.beginStroke(x, y, { lineWidth });
+    // Bez grubości (starsza wersja gościa) model bierze domyślną; bez roli (Zabawa, D-03) kreska jej nie ma.
+    const id = drawing.beginStroke(x, y, { lineWidth, role });
     if (id === null) return desync('rysunek hosta nie przyjął kreski');
     strokeIds.set(strokeId, id);
   }

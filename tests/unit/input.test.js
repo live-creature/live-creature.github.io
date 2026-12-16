@@ -68,6 +68,24 @@ test('bez pióra kreska ma grubość domyślną modelu', () => {
   assert.equal(drawing.strokes[0].lineWidth, APP_CONFIG.drawing.defaultLineWidth);
 });
 
+test('rola wybrana na kartce trafia do nowej kreski, czytana na jej początku; bez wyboru kreska nie ma roli', () => {
+  let part = 'arm';
+  const { drawing, send } = setup({ role: () => part });
+  send('pointerdown', 0, 0);
+  part = 'leg'; // zmiana części w trakcie kreski dotyczy dopiero następnej
+  send('pointermove', 10, 0);
+  send('pointerup', 10, 0);
+  send('pointerdown', 50, 50);
+  send('pointerup', 60, 50);
+  assert.deepEqual(drawing.strokes.map((stroke) => stroke.role), ['arm', 'leg']);
+
+  // Zabawa (D-03): kartka bez wyboru części — w migawce nie ma nawet pola roli.
+  const play = setup({ lineWidth: () => 7 });
+  play.send('pointerdown', 0, 0);
+  play.send('pointerup', 0, 0);
+  assert.deepEqual(play.drawing.snapshot().strokes, [{ id: 1, points: [0, 0], lineWidth: 7 }]);
+});
+
 test('kolejne przeciągnięcia dają kolejne kreski', () => {
   const { drawing, send, points } = setup();
   send('pointerdown', 0, 0);

@@ -22,7 +22,8 @@ const round = (value) => Math.round(value * SCALE) / SCALE;
 // co gość widzi na kartce, a host nie dostaje współrzędnych bez ograniczeń.
 const clampToSheet = (value, max) => Math.min(max, Math.max(0, round(value)));
 const isPlainObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
-const isValidRole = (role) =>
+/** Rola kreski, jaką przyjmuje K-1 — sam zapis, bez listy znanych ról. @param {unknown} role */
+export const isValidRole = (role) =>
   typeof role === 'string' && role.length <= maxRoleLength && ROLE_PATTERN.test(role);
 const isOnSheet = (value, max) => typeof value === 'number' && value >= 0 && value <= max;
 

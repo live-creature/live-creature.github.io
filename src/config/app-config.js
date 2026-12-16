@@ -48,6 +48,20 @@ export const APP_CONFIG = Object.freeze({
     // zmian na sekundę, a każdy zapis to cały rysunek w JSON. Ukrycie i zamknięcie strony zapisują od razu.
     saveDelayMs: 500,
   }),
+  // Części ciała zawodnika w Pojedynku (D-24): rola kreski (K-1) → jej kolor na kartce, w kolejności palety.
+  // Stoją tutaj, a nie w fight/, bo potrzebuje ich też kartka, a ui/ i drawing/ nie znają fight/ (§3.3). Kolory
+  // mają na papierze kartki (--paper) kontrast co najmniej 3:1 i różnią się także przy zaburzeniach widzenia
+  // czerwieni i zieleni. Zabawa ról nie nadaje (D-03) i rysuje wszystko atramentem.
+  fighterPartColors: Object.freeze({
+    head: '#d55e00',
+    spine: '#1b1d22',
+    arm: '#1f77d0',
+    leg: '#00875f',
+    eye: '#a3268f',
+  }),
+  // Rola kreski, która nie jest tuszem, tylko wskazuje miejsce gotowego oka (D-34): stuknięcie — miejsce, kółko —
+  // także wielkość. Własne oko gracza to zwykła kreska z rolą `eye`.
+  eyeSpotRole: 'eye-spot',
   room: Object.freeze({
     // Kod przepisuje człowiek z ekranu hosta, więc jest krótki. Ponad 200 tysięcy kombinacji wystarcza:
     // pokój żyje tylko w czasie sesji (D-05), a kod to wygoda, nie zabezpieczenie (§1.2).

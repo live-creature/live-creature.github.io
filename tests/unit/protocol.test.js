@@ -65,6 +65,7 @@ const SAMPLES = [
   ['guest', { type: 'snapshot', guestId: GUEST_ID, drawing: SMALL_DRAWING }],
   ['guest', { type: 'stroke-start', guestId: GUEST_ID, strokeId: 3, x: 0, y: 1833.3, lineWidth: 6.5 }],
   ['guest', { type: 'stroke-start', guestId: GUEST_ID, strokeId: 4, x: 5, y: 5 }], // bez grubości (starszy gość)
+  ['guest', { type: 'stroke-start', guestId: GUEST_ID, strokeId: 5, x: 5, y: 5, lineWidth: 7, role: 'arm' }], // Pojedynek (E11-01)
   ['guest', { type: 'stroke-points', guestId: GUEST_ID, strokeId: 3, from: 1, points: [410.5, 220, 412, 224.5] }],
   ['guest', { type: 'stroke-end', guestId: GUEST_ID, strokeId: 3 }],
   ['guest', { type: 'stroke-remove', guestId: GUEST_ID, strokeId: maxStrokeId }],
@@ -156,6 +157,9 @@ test('błędna wiadomość własna to błąd programu: wysyłanie rzuca TypeErro
     { type: 'stroke-start', guestId: GUEST_ID, strokeId: 1, x: Number.NaN, y: 1 },
     { type: 'stroke-start', guestId: GUEST_ID, strokeId: 1, x: 1, y: 1, lineWidth: minLineWidth - 0.1 },
     { type: 'stroke-start', guestId: GUEST_ID, strokeId: 1, x: 1, y: 1, lineWidth: '8' },
+    { type: 'stroke-start', guestId: GUEST_ID, strokeId: 1, x: 1, y: 1, role: 'Arm' },
+    { type: 'stroke-start', guestId: GUEST_ID, strokeId: 1, x: 1, y: 1, role: null },
+    { type: 'stroke-start', guestId: GUEST_ID, strokeId: 1, x: 1, y: 1, role: 'a'.repeat(maxRoleLength + 1) },
     { type: 'stroke-points', guestId: GUEST_ID, strokeId: 1, from: 0, points: [1, 1] },
     { type: 'stroke-points', guestId: GUEST_ID, strokeId: 1, from: 1, points: [1, 1, 1] },
     { type: 'stroke-points', guestId: GUEST_ID, strokeId: 1, from: 1, points: [1, , 2, 2] }, // dziura w tablicy

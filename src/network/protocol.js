@@ -4,7 +4,7 @@
 // transport przenosi tylko napisy.
 
 import { APP_CONFIG } from '../config/app-config.js';
-import { isValidLineWidth, validateSnapshot } from '../drawing/strokes.js';
+import { isValidLineWidth, isValidRole, validateSnapshot } from '../drawing/strokes.js';
 import { randomString } from '../utils/random.js';
 
 /**
@@ -96,6 +96,8 @@ const pointsField = field((value) => {
   return null;
 });
 const lineWidthField = field((value) => problemIf(!isValidLineWidth(value), 'nieprawidłowa grubość kreski'));
+// Rola kreski (E11-01): sito sprawdza sam zapis, jak w migawce — nieznaną rolę pomija dopiero czytelnik rysunku (K-1).
+const roleField = field((value) => problemIf(!isValidRole(value), 'nieprawidłowa rola kreski'));
 const seqField = field((value) => problemIf(!(Number.isSafeInteger(value) && value >= 0), 'nieprawidłowy numer'));
 const flagField = field((value) => problemIf(typeof value !== 'boolean', 'oczekiwano true albo false'));
 const oneOfField = (...allowed) => field((value) => problemIf(!allowed.includes(value), 'nieznana wartość'));
@@ -219,7 +221,13 @@ const MESSAGE_TYPES = Object.freeze({
   snapshot: { from: GUEST, fields: { drawing: drawingField } },
   'stroke-start': {
     from: GUEST,
-    fields: { strokeId: strokeIdField, x: coordinateField, y: coordinateField, lineWidth: optional(lineWidthField) },
+    fields: {
+      strokeId: strokeIdField,
+      x: coordinateField,
+      y: coordinateField,
+      lineWidth: optional(lineWidthField),
+      role: optional(roleField),
+    },
   },
   'stroke-points': { from: GUEST, fields: { strokeId: strokeIdField, from: pointNumberField, points: pointsField } },
   'stroke-end': { from: GUEST, fields: { strokeId: strokeIdField } },

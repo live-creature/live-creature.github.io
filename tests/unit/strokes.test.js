@@ -115,6 +115,16 @@ test('nieprawidłowa rola to błąd programu', () => {
   assert.equal(drawing.isEmpty, true);
 });
 
+test('części ciała zawodnika z konfiguracji (D-24) to poprawne role K-1, każda w innym kolorze', () => {
+  const parts = Object.entries(APP_CONFIG.fighterPartColors);
+  assert.deepEqual(parts.map(([role]) => role), ['head', 'spine', 'arm', 'leg', 'eye']);
+  const drawing = createDrawing();
+  for (const [role] of parts) drawing.beginStroke(5, 5, { role });
+  assert.deepEqual(drawing.snapshot().strokes.map((stroke) => stroke.role), parts.map(([role]) => role));
+  assert.equal(new Set(parts.map(([, color]) => color)).size, parts.length);
+  for (const [role, color] of parts) assert.match(color, /^#[0-9a-f]{6}$/, role);
+});
+
 test('grubość kreski: domyślna, zaokrąglona i przycięta do granic jak punkt do kartki', () => {
   const drawing = createDrawing();
   const width = (lineWidth) => drawing.getStroke(drawing.beginStroke(1, 1, { lineWidth })).lineWidth;
