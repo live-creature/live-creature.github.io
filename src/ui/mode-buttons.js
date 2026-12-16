@@ -1,13 +1,15 @@
 // Przyciski trybów stworka — wspólne dla panelu hosta (E6-05) i sterów gościa (E6-07, D-21): podpisy zachowań
 // i trybów szturchnięcia oraz sam przycisk-przełącznik. Jedno źródło, więc oba widoki mówią o trybach tak samo.
 
-// Podpisy zachowań (K-4). Listę nazw daje silnik (BEHAVIOR_NAMES, K-3) — tryb bez podpisu dostaje przycisk
-// ze swoją nazwą, więc nowy tryb trafia do obu widoków bez zmian w nich.
+import { t } from '../i18n/i18n.js';
+
+// Podpisy zachowań (K-4) — klucze słownika (D-33). Listę nazw daje silnik (BEHAVIOR_NAMES, K-3) — tryb bez podpisu
+// dostaje przycisk ze swoją nazwą, więc nowy tryb trafia do obu widoków bez zmian w nich.
 const BEHAVIOR_LABELS = new Map([
-  ['idle', 'spoczynek'],
-  ['explorer', 'odkrywca'],
-  ['follower', 'podążanie'],
-  ['party', 'impreza'],
+  ['idle', 'behavior.idle'],
+  ['explorer', 'behavior.explorer'],
+  ['follower', 'behavior.follower'],
+  ['party', 'behavior.party'],
 ]);
 
 /**
@@ -15,15 +17,15 @@ const BEHAVIOR_LABELS = new Map([
  * @param {string} name nazwa zachowania z silnika
  */
 export function behaviorLabel(name) {
-  return BEHAVIOR_LABELS.get(name) ?? name;
+  return BEHAVIOR_LABELS.has(name) ? t(BEHAVIOR_LABELS.get(name)) : name;
 }
 
-// Tryby szturchnięcia (D-20) w kolejności przycisków; pierwszy jest domyślny. „przesuwa” — stworek sunie
-// i zostaje w nowym miejscu (docelowy), „wraca” — odskakuje i wraca tam, gdzie stał. Nazwy trybów są te same
-// co w poke silnika (K-3) i w wiadomości `poke` (K-2).
+// Tryby szturchnięcia (D-20) w kolejności przycisków; pierwszy jest domyślny. `push` — stworek sunie i zostaje
+// w nowym miejscu (docelowy), `spring` — odskakuje i wraca tam, gdzie stał. Nazwy trybów są te same co w poke
+// silnika (K-3) i w wiadomości `poke` (K-2); `label` to klucz podpisu w słowniku.
 export const POKE_MODES = Object.freeze([
-  Object.freeze({ mode: 'push', label: 'przesuwa' }),
-  Object.freeze({ mode: 'spring', label: 'wraca' }),
+  Object.freeze({ mode: 'push', label: 'poke.push' }),
+  Object.freeze({ mode: 'spring', label: 'poke.spring' }),
 ]);
 
 /**

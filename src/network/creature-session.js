@@ -1,7 +1,7 @@
 // Sesja stworka (E7-00): reguły, według których host dzieli się stworkiem z gościem — co i kiedy wysłać
 // (K-2 `creature`, `pose`, `control`), polecenia gościa ze sterami (D-21), pompa punktu palca gościa oraz stery
 // przy zerwaniu i powitaniu. Bez DOM i bez efektów ubocznych przy imporcie (§4.1): stworka i lustro tworzą
-// fabryki, a zegar i widok podaje app.js (w testach — atrapy). Silnika moduł nie importuje — dostaje jego
+// fabryki, a zegar i widok podaje tryb Zabawy (modes/play-mode.js) (w testach — atrapy). Silnika moduł nie importuje — dostaje jego
 // uchwyty (K-3) — a z sieci zna tylko `state`, `subscribe`, `send` i `sendLatest` sesji hosta i połączenia
 // gościa (network.js), więc testy podstawiają za nie atrapę.
 
@@ -11,7 +11,7 @@ import { logger } from '../utils/logger.js';
 const { poseIntervalMs } = APP_CONFIG.network;
 
 /**
- * Zegar strony, wstrzykiwany: w przeglądarce `setInterval` i `requestAnimationFrame` (podaje je app.js),
+ * Zegar strony, wstrzykiwany: w przeglądarce `setInterval` i `requestAnimationFrame` (podaje je tryb Zabawy),
  * w testach zegar ręczny.
  * @typedef {{
  *   every: (ms: number, callback: () => void) => () => void,

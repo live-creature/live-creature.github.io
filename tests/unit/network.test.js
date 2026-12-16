@@ -192,8 +192,8 @@ async function settle(rounds = 20) {
   for (let i = 0; i < rounds; i += 1) await new Promise((resolve) => setImmediate(resolve));
 }
 
-// Zdarzenia sesji: stany, wiadomości, drogi i kroki łączenia (E9-03) oraz — u hosta — przyjęcia gościa (welcome,
-// E6-06). `sequence` — stany i kroki w kolejności nadejścia.
+// Zdarzenia sesji: stany, wiadomości, drogi i kroki łączenia (E9-03) oraz powitania (welcome — u hosta identyfikator
+// przyjętego gościa, E6-06, u gościa tryb pokoju, E10-03). `sequence` — stany i kroki w kolejności nadejścia.
 function record(session) {
   const states = [];
   const messages = [];
@@ -205,7 +205,7 @@ function record(session) {
     if (event.type === 'state') {
       states.push(event.error ? `${event.state}:${event.error}` : event.state);
       sequence.push(states.at(-1));
-    } else if (event.type === 'welcome') welcomes.push(event.guestId);
+    } else if (event.type === 'welcome') welcomes.push('guestId' in event ? event.guestId : event.mode);
     else if (event.type === 'route') routes.push(event.route);
     else if (event.type === 'step') {
       steps.push(event.step);
@@ -370,6 +370,65 @@ test('host zgłasza każde przyjęcie gościa (welcome, E6-06) — także tego s
   await settle();
   assert.equal(await intruding, false);
   assert.deepEqual(hostLog.welcomes, [guest.guestId, guest.guestId]);
+});
+
+test('tryb pokoju (E10-03): host podaje go w każdym welcome, a gość dostaje go zdarzeniem tuż przed connected', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const net = createFakeNetwork();
+  const host = createHostSession({ mode: 'duel', openPeer: net.openPeer });
+  await host.open();
+  const connection = createGuestConnection({ openPeer: net.openPeer });
+  const order = [];
+  connection.subscribe((event) => {
+    if (event.type === 'state') order.push(event.state);
+    else if (event.type === 'welcome') order.push(`welcome:${event.mode}`);
+  });
+  connection.join(host.roomCode);
+  await settle();
+  assert.deepEqual(order, ['connecting', 'welcome:duel', 'connected']);
+  // Każde ponowne powitanie (po zerwaniu) niesie tryb od nowa — host mógł się w przerwie zmienić.
+  net.cutAll();
+  await settle();
+  t.mock.timers.tick(reconnectDelaysMs[0]);
+  await settle();
+  assert.deepEqual(order.slice(3), ['reconnecting', 'welcome:duel', 'connected']);
+  // Host bez trybu (sprzed E10-03) — gość dostaje null i sam przyjmuje Zabawę.
+  const oldHost = createHostSession({ openPeer: net.openPeer });
+  await oldHost.open();
+  const guest = createGuestSession({ openPeer: net.openPeer });
+  const guestLog = record(guest);
+  const joining = guest.join(oldHost.roomCode);
+  await settle();
+  assert.equal(await joining, true);
+  assert.deepEqual(guestLog.welcomes, [null]);
+  assert.throws(() => createHostSession({ mode: 'Duel' }), TypeError);
+});
+
+test('słuchacz welcome może zamknąć sesję gościa (tryb, którego aplikacja nie zna): bez connected i bez migawki', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const net = createFakeNetwork();
+  const hostDrawing = createDrawing();
+  const host = createHostSession({ drawing: hostDrawing, mode: 'team-2', openPeer: net.openPeer });
+  const hostLog = record(host);
+  await host.open();
+  const guest = createGuestSession({ drawing: createDrawing(), openPeer: net.openPeer });
+  const guestLog = record(guest);
+  guest.subscribe((event) => {
+    if (event.type === 'welcome') guest.close();
+  });
+  const joining = guest.join(host.roomCode);
+  await settle();
+  assert.equal(await joining, false);
+  assert.deepEqual(guestLog.states, ['connecting', 'closed']);
+  assert.deepEqual(guestLog.welcomes, ['team-2']);
+  const sentTypes = () => net.pairs[0].guestSide.sent.map((frame) => JSON.parse(frame).type);
+  assert.deepEqual(sentTypes(), ['hello'], 'zamknięta sesja nie wysyła migawki');
+  t.mock.timers.tick(heartbeatIntervalMs * 3);
+  t.mock.timers.tick(closeLingerMs);
+  await settle();
+  assert.deepEqual(sentTypes(), ['hello'], 'ani pulsu');
+  assert.equal(host.state, 'waiting', 'pokój wolny dla następnego gościa');
+  assert.equal(hostLog.states.at(-1), 'waiting');
 });
 
 test('droga połączenia (E9-03): po powitaniu host i gość ogłaszają ją zdarzeniem route, a odmowa drogi nie ma', async (t) => {
@@ -752,6 +811,56 @@ async function pass(t, ms) {
 }
 
 const sentOfType = (link, type) => link.sent.filter((frame) => frame.includes(`"type":"${type}"`)).length;
+
+test('rysunek podany po powitaniu (E10-03): w zdarzeniu welcome migawka jest pierwszą wiadomością, a później idzie od razu', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const net = createFakeNetwork();
+  const { hostDrawing, guestDrawing } = drawingPair();
+  const early = guestDrawing.beginStroke(10, 10);
+  guestDrawing.addPoint(early, 50, 80);
+  guestDrawing.endStroke(early);
+  const host = createHostSession({ drawing: hostDrawing, mode: 'play', openPeer: net.openPeer });
+  await host.open();
+  // Gość bez trybu w adresie: ekran trybu i jego rysunek powstają dopiero w pierwszym zdarzeniu welcome.
+  const connection = createGuestConnection({ openPeer: net.openPeer });
+  let screenReady = false;
+  connection.subscribe((event) => {
+    if (event.type !== 'welcome' || screenReady) return;
+    screenReady = true;
+    connection.useDrawing(guestDrawing);
+  });
+  connection.join(host.roomCode);
+  await settle();
+  assert.equal(connection.state, 'connected');
+  const sentTypes = (link) => link.sent.map((frame) => JSON.parse(frame).type);
+  assert.deepEqual(sentTypes(net.pairs[0].guestSide), ['hello', 'snapshot']);
+  assert.deepEqual(picture(hostDrawing), picture(guestDrawing));
+  assert.throws(() => connection.useDrawing(createDrawing()), /ma już rysunek/);
+  // Następna sesja (po zerwaniu) zaczyna od migawki tego samego rysunku, jak z rysunkiem z opcji.
+  const line = guestDrawing.beginStroke(200, 300);
+  guestDrawing.addPoint(line, 220, 330);
+  net.cutAll();
+  await settle();
+  guestDrawing.endStroke(line);
+  await pass(t, reconnectDelaysMs[0]);
+  assert.equal(connection.state, 'connected');
+  assert.deepEqual(sentTypes(net.pairs[1].guestSide).slice(0, 2), ['hello', 'snapshot']);
+  assert.deepEqual(picture(hostDrawing), picture(guestDrawing));
+
+  // Rysunek podany, gdy sesja jest już połączona (tryb wczytywany przez import()): migawka idzie od razu.
+  const late = createGuestSession({ openPeer: net.openPeer });
+  const lateDrawing = createDrawing();
+  connection.close();
+  await pass(t, closeLingerMs);
+  const joining = late.join(host.roomCode);
+  await settle();
+  assert.equal(await joining, true);
+  assert.deepEqual(sentTypes(net.pairs[2].guestSide), ['hello']);
+  late.useDrawing(lateDrawing);
+  await settle();
+  assert.deepEqual(sentTypes(net.pairs[2].guestSide), ['hello', 'snapshot']);
+  assert.deepEqual(picture(hostDrawing), picture(lateDrawing));
+});
 
 test('rysunek na żywo: host ma ten sam rysunek co gość po kreskach, cofaniu, czyszczeniu i ponownym połączeniu', async (t) => {
   const { hostDrawing, guestDrawing } = drawingPair();

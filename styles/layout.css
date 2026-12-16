@@ -17,10 +17,29 @@
   text-align: center;
 }
 
+/* Wczytywanie modułu trybu (E10-05, ui/loading-ui.js): napis pojawia się dopiero po chwili — moduł z pamięci
+   przeglądarki przychodzi szybciej, a napis mignąłby tylko między ekranami. */
+.app__loading--late {
+  animation: app-loading-late 0.2s 0.4s both;
+}
+
+@keyframes app-loading-late {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Moduł trybu się nie wczytał: komunikat (status-ui.js) na środku pustego ekranu. */
+.app__failed {
+  width: min(100% - 2 * var(--space-5), 400px);
+  margin: auto;
+  padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+}
+
 /* Ekran startowy */
 .start {
   width: 100%;
-  max-width: 400px;
+  max-width: 440px;
   margin: auto;
   padding: calc(var(--space-6) + var(--safe-top)) calc(var(--space-5) + var(--safe-right))
     calc(var(--space-6) + var(--safe-bottom)) calc(var(--space-5) + var(--safe-left));
@@ -67,6 +86,49 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+}
+
+/* Kafle trybów (E10-04): obok siebie, gdy każdy ma co najmniej 160 px, inaczej jeden pod drugim (telefon
+   w pionie). Pojedynczy kafel (Pojedynek ukryty) zajmuje całą szerokość jak dawny przycisk „Utwórz pokój”. */
+.start__modes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: var(--space-3);
+}
+
+.start__mode {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  min-height: 48px; /* wygodny cel dotyku na telefonie */
+  padding: var(--space-4);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  text-align: left;
+  cursor: pointer;
+  user-select: none;
+  transition: border-color 0.15s, background-color 0.15s;
+}
+
+.start__mode:hover {
+  border-color: var(--accent);
+  background: var(--surface-hover);
+}
+
+.start__mode:active {
+  transform: translateY(1px);
+}
+
+.start__mode-name {
+  font: 700 1.375rem/1.2 var(--font-display);
+  color: var(--accent);
+}
+
+.start__mode-text {
+  font-size: 0.875rem;
+  color: var(--text-dim);
 }
 
 .start__note,
@@ -116,4 +178,68 @@
 
 .start__code::placeholder {
   letter-spacing: 0.2em;
+}
+
+/* Telefon w poziomie (E10-04): na niskim ekranie nagłówek staje w wierszu nad trzema kolumnami — kafle,
+   „lub” w pionie i dołączanie kodem — zamiast jednej wysokiej kolumny do przewijania. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .start {
+    max-width: 800px;
+    padding-top: calc(var(--space-4) + var(--safe-top));
+    padding-bottom: calc(var(--space-4) + var(--safe-bottom));
+    display: grid;
+    grid-template-columns: minmax(0, 1.4fr) auto minmax(0, 1fr);
+    grid-template-areas:
+      "header header header"
+      "new divider join";
+    gap: var(--space-4) var(--space-5);
+    align-items: start;
+  }
+
+  .start__header {
+    grid-area: header;
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+    column-gap: var(--space-3);
+    margin-bottom: 0;
+  }
+
+  .start__icon {
+    width: 40px;
+    height: 40px;
+  }
+
+  .start__title {
+    font-size: 1.75rem;
+  }
+
+  .start__tagline {
+    flex-basis: 100%;
+    max-width: none;
+  }
+
+  .start__new {
+    grid-area: new;
+  }
+
+  .start__join {
+    grid-area: join;
+  }
+
+  .start__divider {
+    grid-area: divider;
+    flex-direction: column;
+    align-self: stretch;
+  }
+
+  .start__divider::before,
+  .start__divider::after {
+    width: 1px;
+    height: auto;
+  }
+
+  .start__mode {
+    padding: var(--space-3);
+  }
 }

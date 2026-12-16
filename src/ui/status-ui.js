@@ -2,6 +2,7 @@
 // oraz komunikat z wyjaśnieniem i przyciskami, gdy połączenie się nie udało. Pokazuje wyłącznie to,
 // co mu się poda — o stanie decyduje sieć (network.js), a o tym, co robią przyciski, app.js.
 
+import { t } from '../i18n/i18n.js';
 import { logger } from '../utils/logger.js';
 
 export const STATUS_STATES = Object.freeze([
@@ -14,25 +15,26 @@ export const STATUS_STATES = Object.freeze([
   'error',
 ]);
 
+// Opisy stanów — klucze słownika (D-33); napis powstaje przy pokazaniu, więc idzie za bieżącym językiem.
 const LABELS = Object.freeze({
   host: {
-    idle: 'Przygotowuję pokój',
-    waiting: 'Czekam na gościa',
-    connecting: 'Gość się łączy…',
-    connected: 'Gość połączony',
-    reconnecting: 'Łączę ponownie…',
-    disconnected: 'Rozłączono',
-    error: 'Błąd połączenia',
+    idle: 'status.host.idle',
+    waiting: 'status.host.waiting',
+    connecting: 'status.host.connecting',
+    connected: 'status.host.connected',
+    reconnecting: 'status.host.reconnecting',
+    disconnected: 'status.host.disconnected',
+    error: 'status.host.error',
   },
   guest: {
-    idle: 'Przygotowuję połączenie',
-    waiting: 'Czekam na hosta',
-    connecting: 'Łączę z pokojem…',
-    connected: 'Połączono',
+    idle: 'status.guest.idle',
+    waiting: 'status.guest.waiting',
+    connecting: 'status.guest.connecting',
+    connected: 'status.guest.connected',
     // Po zerwaniu gość łączy się sam (network.js) — rysuje dalej, a host dostanie rysunek po połączeniu.
-    reconnecting: 'Łączę ponownie…',
-    disconnected: 'Rozłączono',
-    error: 'Nie udało się połączyć',
+    reconnecting: 'status.guest.reconnecting',
+    disconnected: 'status.guest.disconnected',
+    error: 'status.guest.error',
   },
 });
 
@@ -43,17 +45,17 @@ const LABELS = Object.freeze({
 export function statusLabel(role, state) {
   const labels = LABELS[role];
   if (!labels || !Object.hasOwn(labels, state)) throw new Error(`Nieznany stan „${state}” dla roli „${role}”`);
-  return labels[state];
+  return t(labels[state]);
 }
 
 // Kroki łączenia gościa (network.js, zdarzenie `step`): w stanie `connecting` napis mówi, na co gość czeka —
 // przy długim łączeniu widać, który krok się dłuży, a każdy ma własny limit i komunikat (E9-03). Najwyżej
 // 22 znaki: tyle mieści pasek gościa przy 360 px (scenariusz connect-limits.json sprawdza ucięcie).
 const GUEST_STEPS = Object.freeze({
-  server: 'Łączę z serwerem…',
-  answer: 'Czekam na hosta…',
-  path: 'Szukam drogi do hosta…',
-  greeting: 'Witam się z hostem…',
+  server: 'status.step.server',
+  answer: 'status.step.answer',
+  path: 'status.step.path',
+  greeting: 'status.step.greeting',
 });
 
 /**
@@ -61,18 +63,18 @@ const GUEST_STEPS = Object.freeze({
  * @param {string} step krok z network.js (`ConnectStep`)
  */
 export function stepLabel(step) {
-  return Object.hasOwn(GUEST_STEPS, step) ? GUEST_STEPS[step] : '';
+  return Object.hasOwn(GUEST_STEPS, step) ? t(GUEST_STEPS[step]) : '';
 }
 
 /**
  * Droga połączenia słowami dla trybu diagnostycznego (E9-03): czy połączenie idzie bezpośrednio, czy przez
  * przekaźnik — na telefonie nie widać konsoli, więc test w prawdziwej sieci (§6.3) czyta to z ekranu.
- * Krótko, bo stoi w miejscu opisu stanu: dłuższy napis („Połączono · przez przekaźnik (UDP)”) ucina się
+ * Krótko, bo stoi w miejscu opisu stanu: dłuższy napis („Connected · via relay (UDP)”) ucina się
  * w pasku gościa przy 360 px i w panelu hosta (scenariusz relay.json).
  * @param {{ kind: string, protocol?: string | null }} route droga z network.js (zdarzenie `route`)
  */
 export function routeLabel(route) {
-  const base = route?.kind === 'relay' ? 'Przekaźnik' : 'Bezpośrednio';
+  const base = t(route?.kind === 'relay' ? 'status.route.relay' : 'status.route.direct');
   return route?.protocol ? `${base} · ${String(route.protocol).toUpperCase()}` : base;
 }
 
@@ -116,111 +118,54 @@ export function createStatusIndicator(role) {
   return { element, set };
 }
 
-/** Działania, które komunikat może zaproponować; co robią, podaje wywołujący (app.js). */
+/** Działania, które komunikat może zaproponować, z kluczem podpisu w słowniku; co robią, podaje wywołujący (app.js). */
 export const NOTICE_ACTIONS = Object.freeze({
-  retry: 'Spróbuj ponownie',
-  reconnect: 'Połącz ponownie',
-  'change-code': 'Wpisz inny kod',
-  reload: 'Odśwież stronę',
+  retry: 'action.retry',
+  reconnect: 'action.reconnect',
+  'change-code': 'action.change-code',
+  reload: 'action.reload',
 });
 
 // Komunikaty dla kodów błędów z network.js (i stanu `disconnected`): co się stało, co można zrobić
 // i które działania mają sens — pierwsze jest główne. Najpierw wersja dla roli, potem wspólna;
 // nieznany kod dostaje komunikat `internal`.
+// Tytuł i treść to klucze słownika (en.js: notice.<kod>.title i .text).
 const NOTICES = Object.freeze({
   common: {
-    signaling: {
-      title: 'Brak połączenia z serwerem',
-      text: 'Sprawdź, czy masz internet, i spróbuj ponownie.',
-      actions: ['retry'],
-    },
-    library: {
-      title: 'Nie udało się wczytać połączenia',
-      text: 'Odśwież stronę. Jeśli to nie pomoże, sprawdź internet.',
-      actions: ['reload'],
-    },
-    unsupported: {
-      title: 'Ta przeglądarka nie obsługuje połączeń',
-      text: 'Otwórz stronę w aktualnym Chrome albo Edge.',
-      actions: [],
-    },
+    signaling: { title: 'notice.signaling.title', text: 'notice.signaling.text', actions: ['retry'] },
+    library: { title: 'notice.library.title', text: 'notice.library.text', actions: ['reload'] },
+    unsupported: { title: 'notice.unsupported.title', text: 'notice.unsupported.text', actions: [] },
     // Host odpowiedział, a drogi nie ma ani bezpośrednio, ani przez przekaźnik (D-29) — sieć blokuje też jego port.
-    'p2p-failed': {
-      title: 'Sieć blokuje połączenie',
-      text:
-        'Host odpowiada, ale sieć nie przepuszcza połączenia — tak bywa w sieciach firmowych i szkolnych. ' +
-        'Spróbujcie innej sieci po jednej ze stron, np. danych komórkowych zamiast Wi-Fi.',
-      actions: ['retry'],
-    },
-    protocol: {
-      title: 'Różne wersje aplikacji',
-      text: 'Odśwież stronę na obu urządzeniach, żeby miały tę samą wersję.',
-      actions: ['reload'],
-    },
-    internal: {
-      title: 'Coś poszło nie tak',
-      text: 'Spróbuj ponownie. Jeśli błąd wraca, odśwież stronę.',
-      actions: ['retry'],
-    },
+    'p2p-failed': { title: 'notice.p2p-failed.title', text: 'notice.p2p-failed.text', actions: ['retry'] },
+    protocol: { title: 'notice.protocol.title', text: 'notice.protocol.text', actions: ['reload'] },
+    // Moduł trybu (Pojedynek, import() w app.js — E10-05) się nie wczytał: sieć albo wdrożenie w trakcie.
+    'mode-load': { title: 'notice.mode-load.title', text: 'notice.mode-load.text', actions: ['reload'] },
+    internal: { title: 'notice.internal.title', text: 'notice.internal.text', actions: ['retry'] },
   },
   host: {
-    signaling: {
-      title: 'Pokój nie powstał',
-      text: 'Brak połączenia z serwerem. Sprawdź, czy masz internet, i spróbuj ponownie.',
-      actions: ['retry'],
-    },
-    'room-code-taken': {
-      title: 'Pokój nie powstał',
-      text: 'Nie udało się zarezerwować kodu pokoju. Spróbuj ponownie.',
-      actions: ['retry'],
-    },
+    // Host mówi o pokoju, który nie powstał — gość o połączeniu z pokojem.
+    signaling: { title: 'notice.host-signaling.title', text: 'notice.host-signaling.text', actions: ['retry'] },
+    'room-code-taken': { title: 'notice.room-code-taken.title', text: 'notice.room-code-taken.text', actions: ['retry'] },
   },
   guest: {
-    'invalid-code': {
-      title: 'To nie jest kod pokoju',
-      text: 'Kod ma 4 znaki — przepisz go z ekranu hosta.',
-      actions: ['change-code'],
-    },
+    'invalid-code': { title: 'notice.invalid-code.title', text: 'notice.invalid-code.text', actions: ['change-code'] },
     'room-not-found': {
-      title: 'Nie ma takiego pokoju',
-      text: 'Sprawdź kod na ekranie hosta. Jeśli host zamknął kartę, poproś o nowy kod.',
+      title: 'notice.room-not-found.title',
+      text: 'notice.room-not-found.text',
       actions: ['retry', 'change-code'],
     },
-    'room-busy': {
-      title: 'Pokój jest zajęty',
-      text: 'Ktoś inny już rysuje w tym pokoju — w pokoju jest miejsce dla jednego gościa.',
-      actions: ['retry', 'change-code'],
-    },
+    'room-busy': { title: 'notice.room-busy.title', text: 'notice.room-busy.text', actions: ['retry', 'change-code'] },
     // Pokój jest na serwerze, ale strona hosta milczy — to nie sieć gościa, więc podpowiedź dotyczy hosta.
-    'no-answer': {
-      title: 'Host nie odpowiada',
-      text: 'Pokój jest, ale strona hosta nie odpowiada — np. komputer usnął. Poproś hosta, żeby wrócił do pokoju, i spróbuj ponownie.',
-      actions: ['retry'],
-    },
-    handshake: {
-      title: 'Host nie odpowiada',
-      text: 'Połączenie powstało, ale host nie odpowiedział. Spróbuj ponownie za chwilę.',
-      actions: ['retry'],
-    },
-    'room-closed': {
-      title: 'Host zamknął pokój',
-      text: 'Jeśli chcecie rysować dalej, poproś hosta o nowy kod.',
-      actions: ['change-code'],
-    },
+    'no-answer': { title: 'notice.no-answer.title', text: 'notice.no-answer.text', actions: ['retry'] },
+    handshake: { title: 'notice.handshake.title', text: 'notice.handshake.text', actions: ['retry'] },
+    'room-closed': { title: 'notice.room-closed.title', text: 'notice.room-closed.text', actions: ['change-code'] },
     // Koniec serii prób bez pokoju na serwerze: zamknięta karta hosta albo host bez internetu — tego strona
     // nie odróżni, więc gość może jeszcze spróbować albo wpisać nowy kod.
-    'room-gone': {
-      title: 'Pokoju już nie ma',
-      text:
-        'Host zamknął stronę albo stracił internet. Rysunek został na tym urządzeniu — gdy host wróci, ' +
-        'połącz się ponownie; jeśli dostaniesz nowy kod, wpisz go.',
-      actions: ['reconnect', 'change-code'],
-    },
-    disconnected: {
-      title: 'Połączenie zerwane',
-      text: 'Rysunek został na tym urządzeniu. Połącz się ponownie, a host znowu go zobaczy.',
-      actions: ['reconnect'],
-    },
+    'room-gone': { title: 'notice.room-gone.title', text: 'notice.room-gone.text', actions: ['reconnect', 'change-code'] },
+    disconnected: { title: 'notice.disconnected.title', text: 'notice.disconnected.text', actions: ['reconnect'] },
+    // Host podał w powitaniu tryb pokoju, którego ta wersja aplikacji nie zna (E10-03) — zwykle starsza strona
+    // gościa, więc pomaga odświeżenie (nowa wersja); kod jest dobry, więc „Wpisz inny kod” nie ma sensu.
+    'unknown-mode': { title: 'notice.unknown-mode.title', text: 'notice.unknown-mode.text', actions: ['reload'] },
   },
 });
 
@@ -244,8 +189,8 @@ export function connectionNotice(role, code, handlers = {}) {
   }
   const actions = notice.actions
     .filter((key) => typeof handlers[key] === 'function')
-    .map((key, index) => ({ label: NOTICE_ACTIONS[key], onSelect: handlers[key], primary: index === 0 }));
-  return { title: notice.title, text: notice.text, actions };
+    .map((key, index) => ({ label: t(NOTICE_ACTIONS[key]), onSelect: handlers[key], primary: index === 0 }));
+  return { title: t(notice.title), text: t(notice.text), actions };
 }
 
 /**

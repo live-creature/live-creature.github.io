@@ -11,7 +11,7 @@
         "mobile": false
       },
       "goto": "./",
-      "eval": "(async () => { forgetTab(); addFrame('h1', './', 'left:16px;width:900px;height:640px'); await waitUntil(() => hostDoc()?.querySelector('.start__create'), 'ekranu startowego w ramce hosta'); hostDoc().querySelector('.start__create').click(); await waitUntil(() => hostState() === 'waiting' && hostCode(), 'pokoju hosta'); window.roomCode = hostCode(); if (sessionStorage.getItem('live-creature.hostRoom') !== roomCode) throw new Error('kod pokoju nie trafił do pamięci karty'); addFrame('g1', './?room=' + roomCode, 'right:16px;width:360px;height:620px'); const ms = await waitUntil(() => guestState() === 'connected' && hostState() === 'connected', 'połączenia gościa'); return 'pokój ' + roomCode + ', gość połączony po ' + ms + ' ms'; })()"
+      "eval": "(async () => { forgetTab(); addFrame('h1', './', 'left:16px;width:900px;height:640px'); await waitUntil(() => hostDoc()?.querySelector('.start__create'), 'ekranu startowego w ramce hosta'); hostDoc().querySelector('.start__create').click(); await waitUntil(() => hostState() === 'waiting' && hostCode(), 'pokoju hosta'); window.roomCode = hostCode(); if (sessionStorage.getItem('live-creature.hostRoom') !== roomCode) throw new Error('kod pokoju nie trafił do pamięci karty'); addFrame('g1', './?room=' + roomCode + '&mode=play', 'right:16px;width:360px;height:620px'); const ms = await waitUntil(() => guestState() === 'connected' && hostState() === 'connected', 'połączenia gościa'); return 'pokój ' + roomCode + ', gość połączony po ' + ms + ' ms'; })()"
     },
     {
       "label": "gość rysuje — host ma ten sam rysunek",
@@ -61,12 +61,12 @@
     },
     {
       "label": "„Wstecz” u hosta zamyka pokój i zapomina kod; „Dalej” — nowy pokój",
-      "eval": "(async () => { frame('h1').contentWindow.history.back(); await waitUntil(() => hostDoc().querySelector('.start__create'), 'ekranu startowego w ramce hosta', 5000); if (sessionStorage.getItem('live-creature.hostRoom') !== null) throw new Error('kod pokoju został w pamięci karty'); await waitUntil(() => guestState() === 'disconnected' && guestNotice()?.title === 'Host zamknął pokój', 'komunikatu o zamknięciu pokoju u gościa', 5000); const actions = guestNotice().actions.join(', '); if (actions !== 'Wpisz inny kod') throw new Error('przyciski u gościa: ' + actions); frame('h1').contentWindow.history.forward(); await waitUntil(() => hostState() === 'waiting' && hostCode(), 'nowego pokoju', 12000); if (hostCode() === roomCode) throw new Error('po „Dalej” ten sam kod'); window.roomCode = hostCode(); return 'stary pokój zamknięty (gość: ' + guestState() + ', „' + guestNotice().title + '”), nowy pokój ' + roomCode; })()",
+      "eval": "(async () => { frame('h1').contentWindow.history.back(); await waitUntil(() => hostDoc().querySelector('.start__create'), 'ekranu startowego w ramce hosta', 5000); if (sessionStorage.getItem('live-creature.hostRoom') !== null) throw new Error('kod pokoju został w pamięci karty'); await waitUntil(() => guestState() === 'disconnected' && guestNotice()?.title === 'The host closed the room', 'komunikatu o zamknięciu pokoju u gościa', 5000); const actions = guestNotice().actions.join(', '); if (actions !== 'Enter another code') throw new Error('przyciski u gościa: ' + actions); frame('h1').contentWindow.history.forward(); await waitUntil(() => hostState() === 'waiting' && hostCode(), 'nowego pokoju', 12000); if (hostCode() === roomCode) throw new Error('po „Dalej” ten sam kod'); window.roomCode = hostCode(); return 'stary pokój zamknięty (gość: ' + guestState() + ', „' + guestNotice().title + '”), nowy pokój ' + roomCode; })()",
       "shot": "guest-room-closed"
     },
     {
       "label": "gość w nowym pokoju",
-      "eval": "(async () => { frame('g1').src = './?room=' + roomCode; const ms = await waitUntil(() => guestState() === 'connected' && hostState() === 'connected', 'gościa w nowym pokoju'); return 'gość połączony z ' + roomCode + ' po ' + ms + ' ms'; })()"
+      "eval": "(async () => { frame('g1').src = './?room=' + roomCode + '&mode=play'; const ms = await waitUntil(() => guestState() === 'connected' && hostState() === 'connected', 'gościa w nowym pokoju'); return 'gość połączony z ' + roomCode + ' po ' + ms + ' ms'; })()"
     },
     {
       "label": "host zamyka kartę — gość nie odróżni tego od odświeżenia i łączy się ponownie",
@@ -79,7 +79,7 @@
     },
     {
       "label": "po serii bez pokoju — „Pokoju już nie ma” z „Połącz ponownie” i „Wpisz inny kod”",
-      "eval": "(async () => { await waitUntil(() => guestState() === 'disconnected', 'końca serii prób', 14000); clearInterval(guestWatch); const s = Math.round((Date.now() - closedAt) / 1000); if (s > 65) throw new Error('seria trwała ' + s + ' s'); const notice = guestNotice(); if (notice?.title !== 'Pokoju już nie ma') throw new Error('komunikat: ' + JSON.stringify(notice)); if (notice.actions.join(', ') !== 'Połącz ponownie, Wpisz inny kod') throw new Error('przyciski: ' + notice.actions.join(', ')); if ([...guestStates].includes('error')) throw new Error('stan error w trakcie serii'); return 'koniec serii po ' + s + ' s: „' + notice.title + '” (' + notice.actions.join(', ') + ')'; })()",
+      "eval": "(async () => { await waitUntil(() => guestState() === 'disconnected', 'końca serii prób', 14000); clearInterval(guestWatch); const s = Math.round((Date.now() - closedAt) / 1000); if (s > 65) throw new Error('seria trwała ' + s + ' s'); const notice = guestNotice(); if (notice?.title !== 'The room is gone') throw new Error('komunikat: ' + JSON.stringify(notice)); if (notice.actions.join(', ') !== 'Reconnect, Enter another code') throw new Error('przyciski: ' + notice.actions.join(', ')); if ([...guestStates].includes('error')) throw new Error('stan error w trakcie serii'); return 'koniec serii po ' + s + ' s: „' + notice.title + '” (' + notice.actions.join(', ') + ')'; })()",
       "checkOverflow": true,
       "shot": "guest-room-gone"
     }

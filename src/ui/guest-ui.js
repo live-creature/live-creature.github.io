@@ -3,16 +3,17 @@
 // Pusta kartka przyjmuje proporcje wolnego miejsca w bieżącej orientacji; pierwsza kreska je zamraża
 // aż do wyczyszczenia (D-14) — potem obrót telefonu tylko zmniejsza kartkę, nie zmienia jej kształtu.
 // Po OŻYW u hosta (E6-06, D-02) w miejscu kartki staje lustro stworka hosta, a pasek narzędzi ma tylko
-// „Rysuj dalej”, który wraca do kartki. Lustrem zarządza app.js — widok daje mu kontener i mówi, kiedy
+// „Rysuj dalej”, który wraca do kartki. Lustrem zarządza play-mode.js — widok daje mu kontener i mówi, kiedy
 // lustro widać. Gdy host odda stery (E6-07, D-21), przy lustrze pojawiają się przyciski zachowań
 // i szturchnięcia (na telefonie w panelu wysuwanym z lewej, E8-03), a widok zgłasza stuknięcia i palec
-// na lustrze — co z nich idzie do hosta, decyduje app.js.
+// na lustrze — co z nich idzie do hosta, decyduje play-mode.js.
 
 import { APP_CONFIG } from '../config/app-config.js';
 import { createCanvas, drawStrokes } from '../drawing/canvas.js';
 import { createHistory } from '../drawing/history.js';
 import { attachPointerInput } from '../drawing/input.js';
 import { sheetFrame } from '../drawing/strokes.js';
+import { t } from '../i18n/i18n.js';
 import { logger } from '../utils/logger.js';
 import { createConfirmDialog } from './confirm-dialog.js';
 import { createDrawer } from './drawer.js';
@@ -20,11 +21,9 @@ import { behaviorLabel, createModeButton, POKE_MODES, pressMode } from './mode-b
 import { createMuteButton } from './mute-button.js';
 import { createNotice, createStatusIndicator } from './status-ui.js';
 
-// Nazwy rozmiarów pióra z APP_CONFIG.drawing.penLineWidths — dla czytnika ekranu i w podpowiedzi myszy.
-const PEN_LABELS = Object.freeze({ thin: 'Cienkie pióro', medium: 'Średnie pióro', thick: 'Grube pióro' });
-const ERASER_LABEL = 'Gumka';
-// Przełącznik ma stałą nazwę, a stan podaje aria-pressed — ikona pokazuje, co zrobi kliknięcie.
-const FULLSCREEN_LABEL = 'Pełny ekran';
+// Nazwy rozmiarów pióra z APP_CONFIG.drawing.penLineWidths (klucze słownika) — dla czytnika ekranu i w podpowiedzi
+// myszy.
+const PEN_LABELS = Object.freeze({ thin: 'guest.pen.thin', medium: 'guest.pen.medium', thick: 'guest.pen.thick' });
 
 /**
  * @param {HTMLElement} container
@@ -40,14 +39,14 @@ const FULLSCREEN_LABEL = 'Pełny ekran';
  *   canMute?: boolean,
  *   onMute?: (muted: boolean) => void,
  * }} options
- *   drawing — model rysunku (K-1), który tworzy app.js; behaviors — nazwy zachowań stworka w kolejności
- *   przycisków sterów (z silnika, K-3); onCreatureShown — lustro stworka pojawiło się albo zniknęło (app.js
+ *   drawing — model rysunku (K-1), który tworzy play-mode.js; behaviors — nazwy zachowań stworka w kolejności
+ *   przycisków sterów (z silnika, K-3); onCreatureShown — lustro stworka pojawiło się albo zniknęło (play-mode.js
  *   uruchamia wtedy albo zatrzymuje jego pętlę); onBehavior — kliknięcie przycisku zachowania w sterach;
  *   onPoke — stuknięcie w lustro (piksele CSS okna i tryb szturchnięcia wybrany w sterach); onPoint — punkt
  *   wskazany palcem lub kursorem nad lustrem; onPointGone — wskazanego punktu już nie ma. Stuknięcia i punkt
- *   widok zgłasza zawsze — app.js wysyła je hostowi tylko przy sterach; canMute — przeglądarka ma dźwięk,
+ *   widok zgłasza zawsze — play-mode.js wysyła je hostowi tylko przy sterach; canMute — przeglądarka ma dźwięk,
  *   więc pasek ma przycisk wyciszenia (E8-03); onMute — jego kliknięcie: true — wycisz, false — przywróć dźwięk
- *   (app.js zmienia dźwięk i pokazuje go przez setMuted)
+ *   (play-mode.js zmienia dźwięk i pokazuje go przez setMuted)
  * @returns {{
  *   setStatus: (state: string, label?: string) => void,
  *   showNotice: ReturnType<typeof createNotice>['show'],
@@ -84,12 +83,14 @@ export function createGuestView(
 ) {
   const view = document.createElement('section');
   view.className = 'guest';
-  view.setAttribute('aria-label', 'Widok gościa');
+  view.setAttribute('aria-label', t('guest.view'));
+  // Napisy ze słownika (D-33): czysty tekst bez znaczników, więc wolno je wpisać w szablon. Przełącznik pełnego
+  // ekranu ma stałą nazwę, a stan podaje aria-pressed — ikona pokazuje, co zrobi kliknięcie.
   view.innerHTML = `
     <header class="guest__bar">
-      <p class="guest__room"><span class="guest__room-label">Pokój </span><strong class="guest__code"></strong></p>
+      <p class="guest__room"><span class="guest__room-label">${t('guest.room')} </span><strong class="guest__code"></strong></p>
       <button type="button" class="button button--small guest__fullscreen" aria-pressed="false"
-        aria-label="${FULLSCREEN_LABEL}" title="${FULLSCREEN_LABEL}" hidden>
+        aria-label="${t('guest.fullscreen')}" title="${t('guest.fullscreen')}" hidden>
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"
           stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path class="fullscreen-enter" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" />
@@ -100,26 +101,26 @@ export function createGuestView(
     </header>
     <div class="guest__stage">
       <div class="guest__sheet">
-        <p class="guest__hint">Narysuj tu stworka</p>
+        <p class="guest__hint">${t('guest.sheetHint')}</p>
       </div>
-      <div class="guest__creature" hidden></div>
+      <div class="guest__creature" role="img" aria-label="${t('guest.creatureLabel')}" hidden></div>
     </div>
-    <div class="guest__steer" id="guest-steer" role="group" aria-label="Stery stworka" hidden>
+    <div class="guest__steer" id="guest-steer" role="group" aria-label="${t('controls.label')}" hidden>
       <div class="guest__steer-group" role="group" aria-labelledby="guest-behavior-label">
-        <span id="guest-behavior-label" class="guest__steer-label">Zachowanie</span>
+        <span id="guest-behavior-label" class="guest__steer-label">${t('behavior.title')}</span>
         <div class="guest__steer-buttons guest__behavior"></div>
       </div>
       <div class="guest__steer-group" role="group" aria-labelledby="guest-poke-label">
-        <span id="guest-poke-label" class="guest__steer-label">Szturchnięcie</span>
+        <span id="guest-poke-label" class="guest__steer-label">${t('poke.title')}</span>
         <div class="guest__steer-buttons guest__poke"></div>
       </div>
     </div>
     <p class="visually-hidden guest__steer-news" role="status"></p>
-    <div class="guest__tools" role="toolbar" aria-label="Rysunek">
-      <div class="pens" role="group" aria-label="Pióro i gumka"></div>
-      <button type="button" class="button guest__undo" disabled>Cofnij</button>
-      <button type="button" class="button guest__clear" disabled>Wyczyść</button>
-      <button type="button" class="button button--primary guest__draw" hidden>Rysuj dalej</button>
+    <div class="guest__tools" role="toolbar" aria-label="${t('guest.tools')}">
+      <div class="pens" role="group" aria-label="${t('guest.pens')}"></div>
+      <button type="button" class="button guest__undo" disabled>${t('guest.undo')}</button>
+      <button type="button" class="button guest__clear" disabled>${t('guest.clear')}</button>
+      <button type="button" class="button button--primary guest__draw" hidden>${t('guest.keepDrawing')}</button>
     </div>`;
   // Kod pochodzi z adresu, więc trafia na stronę wyłącznie jako tekst.
   view.querySelector('.guest__code').textContent = roomCode;
@@ -160,7 +161,7 @@ export function createGuestView(
     color: getComputedStyle(view).getPropertyValue('--ink').trim(),
   };
   const sheet = createCanvas(view.querySelector('.guest__sheet'), {
-    label: 'Kartka do rysowania',
+    label: t('guest.sheetLabel'),
     draw: (ctx, size) => drawStrokes(ctx, drawing, size, strokeStyle),
   });
   // Historia dla „Cofnij” — przed słuchaczem rysunku niżej, bo ten czyta canUndo (history.js).
@@ -191,7 +192,7 @@ export function createGuestView(
     const sample = document.createElement('span');
     sample.className = 'pen__sample';
     sample.style.setProperty('--pen-width', String(width));
-    return toolButton(name, PEN_LABELS[name], sample, () => {
+    return toolButton(name, t(PEN_LABELS[name]), sample, () => {
       penWidth = width;
       eraserChosen = false;
       hideRing();
@@ -199,7 +200,7 @@ export function createGuestView(
   });
   const eraserIcon = document.createElement('span');
   eraserIcon.className = 'pen__eraser';
-  toolButtons.push(toolButton('eraser', ERASER_LABEL, eraserIcon, () => (eraserChosen = true)));
+  toolButtons.push(toolButton('eraser', t('guest.eraser'), eraserIcon, () => (eraserChosen = true)));
   view.querySelector('.pens').append(...toolButtons);
 
   // Rozmiar gumki zależy od wskaźnika (decyzja użytkownika po teście E3-10): palcem większa, myszą i rysikiem
@@ -279,15 +280,25 @@ export function createGuestView(
     fitSheet();
   });
   stageObserver.observe(stage);
+  // Pierwszy pomiar od razu, a nie dopiero w obserwatorze (po klatce): ekran gościa tworzony po powitaniu hosta
+  // (E10-03) wysyła migawkę zaraz, więc host dostaje od razu kartkę w proporcjach ekranu gościa, a nie domyślną.
+  // Obszar treści jak w contentRect obserwatora: prostokąt sceny bez jej wewnętrznych odstępów.
+  {
+    const box = stage.getBoundingClientRect();
+    const style = getComputedStyle(stage);
+    stageWidth = Math.max(0, box.width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight));
+    stageHeight = Math.max(0, box.height - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom));
+    if (stageWidth > 0 && stageHeight > 0) fitSheet();
+  }
 
   // Poprawianie pomyłek: „Cofnij” cofa ostatnią czynność — kreskę albo starcie gumką (kolejne naciśnięcia —
   // kolejne czynności), „Wyczyść” usuwa wszystko, ale dopiero po potwierdzeniu, bo tego nie da się cofnąć.
   const undoButton = view.querySelector('.guest__undo');
   const clearButton = view.querySelector('.guest__clear');
   const confirmClear = createConfirmDialog(view, {
-    title: 'Wyczyścić cały rysunek?',
-    message: 'Wszystkie kreski znikną i nie da się ich przywrócić.',
-    confirmLabel: 'Wyczyść',
+    title: t('guest.clearTitle'),
+    message: t('guest.clearMessage'),
+    confirmLabel: t('guest.clear'),
   });
   undoButton.addEventListener('click', () => history.undo());
   clearButton.addEventListener('click', async () => {
@@ -331,7 +342,7 @@ export function createGuestView(
   // i przy stworku — przed oddaniem sterów gość ich nie widzi (niespodzianka). Na większym ekranie w pionie stoją
   // między lustrem a „Rysuj dalej”, w poziomie obok lustra (klasa guest--steer przestawia siatkę, guest.css);
   // na telefonie — w panelu wysuwanym (niżej). Wciśnięte
-  // zachowanie to tryb stworka hosta (setCreatureBehavior), więc kliknięcie tylko prosi app.js o zmianę;
+  // zachowanie to tryb stworka hosta (setCreatureBehavior), więc kliknięcie tylko prosi play-mode.js o zmianę;
   // tryb szturchnięcia należy do gościa jak pióro i idzie z każdym stuknięciem.
   const steerPanel = view.querySelector('.guest__steer');
   const steerNews = view.querySelector('.guest__steer-news');
@@ -343,7 +354,7 @@ export function createGuestView(
   for (const button of behaviorButtons) button.addEventListener('click', onBehaviorClick);
   let pokeMode = POKE_MODES[0].mode;
   const pokeButtons = POKE_MODES.map(({ mode, label }) =>
-    createModeButton({ className: 'guest__poke-mode', key: 'mode', value: mode, label, pressed: mode === pokeMode }),
+    createModeButton({ className: 'guest__poke-mode', key: 'mode', value: mode, label: t(label), pressed: mode === pokeMode }),
   );
   view.querySelector('.guest__poke').append(...pokeButtons);
   const onPokeMode = (event) => {
@@ -358,7 +369,7 @@ export function createGuestView(
   const drawer = createDrawer({
     root: view,
     panel: steerPanel,
-    title: 'Stery',
+    title: t('controls.title'),
     className: 'guest__drawer-handle',
     choices: '.mode-button',
   });
@@ -490,9 +501,7 @@ export function createGuestView(
       const focused = document.activeElement;
       showSteer();
       keepFocus(focused);
-      steerNews.textContent = granted
-        ? 'Host oddał ci stery: wybierz zachowanie albo stuknij stworka.'
-        : 'Stery wróciły do hosta.';
+      steerNews.textContent = t(granted ? 'controls.granted' : 'controls.returned');
     },
     setMuted: (muted) => mute?.set(muted),
     destroy() {

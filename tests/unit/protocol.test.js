@@ -8,6 +8,7 @@ import {
   createMessageDecoder,
   encodeMessage,
   isValidGuestId,
+  isValidRoomMode,
 } from '../../src/network/protocol.js';
 
 const { maxFrameBytes, maxMessageBytes } = APP_CONFIG.network;
@@ -54,7 +55,9 @@ const POSE = {
 // Po jednym przykładzie każdego typu, z nadawcą, który może go wysłać.
 const SAMPLES = [
   ['guest', { type: 'hello', guestId: GUEST_ID }],
-  ['host', { type: 'welcome', guestId: GUEST_ID }],
+  ['host', { type: 'welcome', guestId: GUEST_ID }], // bez trybu (host sprzed E10-03)
+  ['host', { type: 'welcome', guestId: GUEST_ID, mode: 'play' }],
+  ['host', { type: 'welcome', guestId: GUEST_ID, mode: 'duel' }],
   ['host', { type: 'reject', guestId: GUEST_ID, reason: 'room-busy' }],
   ['host', { type: 'reject', guestId: GUEST_ID, reason: 'protocol' }],
   ['guest', { type: 'bye', guestId: GUEST_ID }],
@@ -96,6 +99,21 @@ test('identyfikator gościa: losowy, poprawny i niepowtarzalny', () => {
   for (const bad of ['', 'abc', 'ABCDEFGHIJKL', 'abcdefgh-ijk', 'a'.repeat(33), null, 12345678]) {
     assert.equal(isValidGuestId(bad), false, String(bad));
   }
+});
+
+test('tryb pokoju w powitaniu (E10-03): identyfikator sprawdzony co do zapisu, a nie co do listy trybów', () => {
+  for (const mode of ['play', 'duel', 'team-2']) assert.ok(isValidRoomMode(mode), mode);
+  for (const bad of ['Duel', '', ' play', '2v2', 'tańczy', 'a'.repeat(33), null, undefined, 1]) {
+    assert.equal(isValidRoomMode(bad), false, String(bad));
+  }
+  // Tryb, którego ta wersja nie zna, przechodzi dalej: o nieznanym trybie mówi aplikacja, a nie zgubione powitanie.
+  assert.deepEqual(guestSide().decode(frame({ type: 'welcome', mode: 'team-2' })), {
+    status: 'message',
+    message: { type: 'welcome', guestId: GUEST_ID, mode: 'team-2' },
+  });
+  const bad = guestSide().decode(frame({ type: 'welcome', mode: 'Pojedynek' }));
+  assert.equal(bad.error, 'bad-payload');
+  assert.equal(bad.detail, 'welcome — mode: nieprawidłowy tryb pokoju');
 });
 
 test('każdy typ wiadomości przechodzi przez ramkę bez zmian, z wersją protokołu w kopercie', () => {
@@ -174,6 +192,11 @@ test('błędna wiadomość własna to błąd programu: wysyłanie rzuca TypeErro
     { type: 'poke', guestId: GUEST_ID, x: 1, y: 1, mode: 'push', reach: 10, seenAt: -1 },
     { type: 'point', guestId: GUEST_ID, x: 5 },
     { type: 'point', guestId: GUEST_ID, x: 5, y: Number.NaN },
+    // Tryb pokoju (E10-03).
+    { type: 'welcome', guestId: GUEST_ID, mode: 'Duel' },
+    { type: 'welcome', guestId: GUEST_ID, mode: '' },
+    { type: 'welcome', guestId: GUEST_ID, mode: null },
+    { type: 'welcome', guestId: GUEST_ID, mode: 'a'.repeat(33) },
   ];
   for (const message of bad) assert.throws(() => encodeMessage(message), TypeError, JSON.stringify(message));
 });

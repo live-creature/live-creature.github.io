@@ -2,16 +2,22 @@
 // panel je pokazuje, rysuje z linku QR (qr-code.js) i kopiuje link do schowka.
 
 import { APP_CONFIG } from '../config/app-config.js';
+import { t } from '../i18n/i18n.js';
 import { logger } from '../utils/logger.js';
 import { createQrSvg, loadQrLibrary, qrMatrix } from './qr-code.js';
 
 const { copyFeedbackMs } = APP_CONFIG.room;
-const COPY_LABEL = 'Kopiuj';
-const QR_PLACEHOLDER_LABEL = 'Tu pojawi się kod QR do zeskanowania telefonem';
 
 // Zastępnik kodu, zanim pokój powstanie (albo gdy nie powstał): kropki dla oka, zdanie dla czytnika ekranu.
-const EMPTY_CODE = `<span aria-hidden="true">····</span><span
-  class="visually-hidden">Kod pokoju jeszcze nie istnieje</span>`;
+function emptyCode() {
+  const dots = document.createElement('span');
+  dots.setAttribute('aria-hidden', 'true');
+  dots.textContent = '····';
+  const spoken = document.createElement('span');
+  spoken.className = 'visually-hidden';
+  spoken.textContent = t('room.codeMissing');
+  return [dots, spoken];
+}
 
 /**
  * Czy adres prowadzi tylko do tego komputera (localhost, 127.x.x.x, ::1) — wtedy telefon go nie otworzy.
@@ -38,23 +44,21 @@ export function isLocalOnlyUrl(href) {
 export function createRoomPanel() {
   const element = document.createElement('section');
   element.className = 'room';
-  element.setAttribute('aria-label', 'Pokój');
+  element.setAttribute('aria-label', t('room.label'));
   element.innerHTML = `
     <div class="room__main">
       <div class="room__code-block">
-        <p class="room__label">Kod pokoju</p>
-        <p class="room__code room__code--empty">${EMPTY_CODE}</p>
+        <p class="room__label"></p>
+        <p class="room__code room__code--empty"></p>
       </div>
-      <div class="room__qr" role="img" aria-label="${QR_PLACEHOLDER_LABEL}"><span>QR</span></div>
+      <div class="room__qr" role="img"><span>QR</span></div>
     </div>
     <div class="room__link-row">
-      <input class="input room__link" type="text" readonly value=""
-        placeholder="Link dla gościa pojawi się tutaj" aria-label="Link dla gościa">
-      <button type="button" class="button button--small room__copy" disabled>${COPY_LABEL}</button>
+      <input class="input room__link" type="text" readonly value="">
+      <button type="button" class="button button--small room__copy" disabled></button>
     </div>
-    <p class="room__note room__copy-hint" hidden>Link jest zaznaczony — skopiuj go ręcznie (Ctrl+C).</p>
-    <p class="room__note room__local-note" hidden>Telefon nie otworzy adresu tego komputera. Otwórz tę stronę
-      adresem z sieci lokalnej (192.168…), który podaje serwer.</p>
+    <p class="room__note room__copy-hint" hidden></p>
+    <p class="room__note room__local-note" hidden></p>
     <p class="visually-hidden room__announce" aria-live="polite"></p>`;
   const codeElement = element.querySelector('.room__code');
   const linkInput = element.querySelector('.room__link');
@@ -63,6 +67,15 @@ export function createRoomPanel() {
   const localNote = element.querySelector('.room__local-note');
   const announce = element.querySelector('.room__announce');
   const qrBox = element.querySelector('.room__qr');
+  // Napisy ze słownika (D-33) — jako tekst i atrybuty, nie jako HTML.
+  element.querySelector('.room__label').textContent = t('room.codeLabel');
+  codeElement.replaceChildren(...emptyCode());
+  qrBox.setAttribute('aria-label', t('room.qrPlaceholder'));
+  linkInput.placeholder = t('room.linkPlaceholder');
+  linkInput.setAttribute('aria-label', t('room.linkLabel'));
+  copyButton.textContent = t('room.copy');
+  copyHint.textContent = t('room.copyHint');
+  localNote.textContent = t('room.localNote');
   let feedbackTimer = null;
   // Numer ostatniego zlecenia QR: wynik wczytywania biblioteki dla poprzedniego pokoju (albo po zamknięciu
   // panelu) przychodzi za późno i jest pomijany.
@@ -73,7 +86,7 @@ export function createRoomPanel() {
     qrBox.hidden = false;
     qrBox.classList.remove('room__qr--ready');
     qrBox.innerHTML = '<span>QR</span>';
-    qrBox.setAttribute('aria-label', QR_PLACEHOLDER_LABEL);
+    qrBox.setAttribute('aria-label', t('room.qrPlaceholder'));
   }
 
   async function showQr({ code, link }) {
@@ -83,7 +96,7 @@ export function createRoomPanel() {
       if (request !== qrRequest) return;
       qrBox.replaceChildren(createQrSvg(qrMatrix(qrcode, link)));
       qrBox.classList.add('room__qr--ready');
-      qrBox.setAttribute('aria-label', `Kod QR z linkiem do pokoju ${code} — zeskanuj go aparatem telefonu`);
+      qrBox.setAttribute('aria-label', t('room.qrLabel', { code }));
     } catch (error) {
       if (request !== qrRequest) return;
       // Bez QR pokój działa dalej: zostają kod i link. Brak pliku biblioteki to błąd wdrożenia — do konsoli.
@@ -94,19 +107,19 @@ export function createRoomPanel() {
 
   function resetCopyFeedback() {
     clearTimeout(feedbackTimer);
-    copyButton.textContent = COPY_LABEL;
+    copyButton.textContent = t('room.copy');
     copyHint.hidden = true;
     announce.textContent = '';
   }
 
   function showCopyResult(copied) {
     resetCopyFeedback();
-    copyButton.textContent = copied ? 'Skopiowano' : 'Zaznaczono';
+    copyButton.textContent = t(copied ? 'room.copied' : 'room.selected');
     // Porażka zostawia zaznaczony link i podpowiedź na stałe (do następnej próby): użytkownik musi coś zrobić.
     copyHint.hidden = copied;
-    announce.textContent = copied ? 'Link skopiowany.' : copyHint.textContent;
+    announce.textContent = copied ? t('room.copiedNews') : copyHint.textContent;
     feedbackTimer = setTimeout(() => {
-      copyButton.textContent = COPY_LABEL;
+      copyButton.textContent = t('room.copy');
       announce.textContent = '';
     }, copyFeedbackMs);
   }
@@ -155,7 +168,7 @@ export function createRoomPanel() {
     codeElement.classList.toggle('room__code--empty', !room);
     // Kod i link trafiają na stronę wyłącznie jako tekst.
     if (room) codeElement.textContent = room.code;
-    else codeElement.innerHTML = EMPTY_CODE;
+    else codeElement.replaceChildren(...emptyCode());
     linkInput.value = room?.link ?? '';
     copyButton.disabled = !room;
     localNote.hidden = !room || !isLocalOnlyUrl(room.link);

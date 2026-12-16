@@ -203,6 +203,15 @@ html:has(.guest) body {
   user-select: none;
 }
 
+/* Widok dołączania (E10-03, join-ui.js): zanim gość pozna tryb pokoju, w miejscu kartki stoi jedno zdanie —
+   tym samym przyciemnionym kolorem co inne podpowiedzi, wyśrodkowane w scenie. */
+.guest__joining {
+  max-width: 22rem;
+  margin: 0;
+  color: var(--text-dim);
+  text-align: center;
+}
+
 /* Pióro z gumką, Cofnij i Wyczyść: w pionie pod kartką, pod kciukiem, na całą szerokość. Mniejszy odstęp
    niż gdzie indziej — cztery przyciski przełącznika, Cofnij i Wyczyść mieszczą się w rzędzie na 360 px. */
 .guest__tools {

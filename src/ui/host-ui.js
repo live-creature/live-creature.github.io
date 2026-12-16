@@ -8,14 +8,15 @@
 // pasek akcji zostawiał stworkowi ok. 90 px wysokości. Na telefonie panel trybów wysuwa się z lewej (E8-03,
 // ui/drawer.js) spod uchwytu w rogu pola stworka, więc nie zabiera stworkowi miejsca. Ostatni w panelu stoi
 // suwak wielkości stworka (E8-05).
-// Silnikiem stworka zarządza app.js (cykl życia ekranu) — widok tylko zgłasza kliknięcie OŻYW,
+// Silnikiem stworka zarządza play-mode.js (cykl życia ekranu) — widok tylko zgłasza kliknięcie OŻYW,
 // wybór zachowania, stuknięcie w pole stworka (E6-00: szturchnięcie, z wybranym trybem — D-20),
 // punkt wskazany nad nim kursorem lub palcem (E6-05: podążanie), przełącznik sterów (E6-07, D-21) i suwak
-// wielkości (E8-05), pokazuje tryb, stery i wielkość, które podaje app.js, oraz przełącza pola (§3.3: ui bez
-// fizyki). O tym, czyje polecenia dochodzą do stworka, decyduje app.js — widok przy sterach u gościa tylko
+// wielkości (E8-05), pokazuje tryb, stery i wielkość, które podaje play-mode.js, oraz przełącza pola (§3.3: ui bez
+// fizyki). O tym, czyje polecenia dochodzą do stworka, decyduje play-mode.js — widok przy sterach u gościa tylko
 // wyłącza swoje przyciski trybów.
 
 import { createCanvas, drawStrokes } from '../drawing/canvas.js';
+import { t } from '../i18n/i18n.js';
 import { createDrawer } from './drawer.js';
 import { behaviorLabel, createModeButton, POKE_MODES, pressMode } from './mode-buttons.js';
 import { createMuteButton } from './mute-button.js';
@@ -37,20 +38,20 @@ import { createNotice, createStatusIndicator } from './status-ui.js';
  *   canMute?: boolean,
  *   onMute?: (muted: boolean) => void,
  * }} options
- *   drawing — rysunek gościa u hosta (K-1), który tworzy app.js, a wypełnia sesja sieci;
+ *   drawing — rysunek gościa u hosta (K-1), który tworzy play-mode.js, a wypełnia sesja sieci;
  *   behaviors — nazwy zachowań stworka w kolejności przycisków (z silnika, K-3);
- *   onAnimate — kliknięcie czynnego OŻYW (app.js ożywia wtedy aktualną migawkę rysunku);
- *   onBehavior — kliknięcie przycisku zachowania (app.js przełącza wtedy stworka, K-3);
+ *   onAnimate — kliknięcie czynnego OŻYW (play-mode.js ożywia wtedy aktualną migawkę rysunku);
+ *   onBehavior — kliknięcie przycisku zachowania (play-mode.js przełącza wtedy stworka, K-3);
  *   onPoke — stuknięcie w pole stworka, punkt w pikselach CSS okna i tryb szturchnięcia wybrany
- *   w panelu trybów (app.js szturcha wtedy stworka, K-3);
- *   onPoint — punkt wskazany nad polem stworka, w pikselach CSS okna (app.js podaje go silnikowi
+ *   w panelu trybów (play-mode.js szturcha wtedy stworka, K-3);
+ *   onPoint — punkt wskazany nad polem stworka, w pikselach CSS okna (play-mode.js podaje go silnikowi
  *   jako wejście 'point', K-3); onPointGone — wskazanego punktu już nie ma;
  *   onControl — kliknięcie przełącznika sterów (E6-07, D-21): true — oddaj gościowi, false — odbierz
- *   (app.js zmienia stery i pokazuje je przez setControl);
- *   onScale — przesunięcie suwaka wielkości (E8-05): wielkość względem rysunku, 1 to 100% (app.js zmienia
+ *   (play-mode.js zmienia stery i pokazuje je przez setControl);
+ *   onScale — przesunięcie suwaka wielkości (E8-05): wielkość względem rysunku, 1 to 100% (play-mode.js zmienia
  *   wtedy stworka, K-3, a suwak pokazuje wielkość z silnika przez setScale);
  *   canMute — przeglądarka ma dźwięk, więc nagłówek panelu ma przycisk wyciszenia (E8-03); onMute — jego
- *   kliknięcie: true — wycisz, false — przywróć dźwięk (app.js zmienia dźwięk i pokazuje go przez setMuted)
+ *   kliknięcie: true — wycisz, false — przywróć dźwięk (play-mode.js zmienia dźwięk i pokazuje go przez setMuted)
  * @returns {{
  *   setStatus: (state: string, label?: string) => void,
  *   setRoom: (room: { code: string, link: string } | null) => void,
@@ -92,9 +93,10 @@ export function createHostView(
 ) {
   const view = document.createElement('section');
   view.className = 'host';
-  view.setAttribute('aria-label', 'Widok hosta');
+  view.setAttribute('aria-label', t('host.view'));
+  // Napisy ze słownika (D-33): czysty tekst bez znaczników, więc wolno je wpisać w szablon.
   view.innerHTML = `
-    <div class="host__scene" role="img" aria-label="Scena stworka"></div>
+    <div class="host__scene" role="img" aria-label="${t('host.stage')}"></div>
     <div class="host__side">
       <aside class="host__panel">
         <header class="host__panel-header">
@@ -104,22 +106,22 @@ export function createHostView(
       </aside>
       <div class="host__modes" id="host-modes" hidden>
         <div class="host__mode-group host__control" role="group" aria-labelledby="host-control-label">
-          <span id="host-control-label" class="host__mode-label">Stery</span>
+          <span id="host-control-label" class="host__mode-label">${t('controls.title')}</span>
           <div class="host__mode-buttons">
-            <button type="button" class="mode-button host__control-mode" data-steer="host" aria-pressed="true">host</button>
-            <button type="button" class="mode-button host__control-mode" data-steer="guest" aria-pressed="false" disabled>gość</button>
+            <button type="button" class="mode-button host__control-mode" data-steer="host" aria-pressed="true">${t('controls.host')}</button>
+            <button type="button" class="mode-button host__control-mode" data-steer="guest" aria-pressed="false" disabled>${t('controls.guest')}</button>
           </div>
         </div>
         <div class="host__mode-group" role="group" aria-labelledby="host-behavior-label">
-          <span id="host-behavior-label" class="host__mode-label">Zachowanie</span>
+          <span id="host-behavior-label" class="host__mode-label">${t('behavior.title')}</span>
           <div class="host__mode-buttons host__behavior"></div>
         </div>
         <div class="host__mode-group host__poke" role="group" aria-labelledby="host-poke-label">
-          <span id="host-poke-label" class="host__mode-label">Szturchnięcie</span>
+          <span id="host-poke-label" class="host__mode-label">${t('poke.title')}</span>
           <div class="host__mode-buttons host__poke-buttons"></div>
         </div>
         <div class="host__mode-group host__size">
-          <label class="host__mode-label" for="host-size">Wielkość</label>
+          <label class="host__mode-label" for="host-size">${t('host.size')}</label>
           <div class="host__size-control">
             <input type="range" id="host-size" class="host__size-slider" step="1">
             <span class="host__size-value" aria-hidden="true"></span>
@@ -129,14 +131,14 @@ export function createHostView(
     </div>
     <div class="host__stage" hidden>
       <div class="host__sheet">
-        <p class="host__sheet-hint">Tu pojawi się rysunek gościa</p>
+        <p class="host__sheet-hint">${t('host.sheetHint')}</p>
       </div>
     </div>
-    <div class="host__creature" hidden></div>
+    <div class="host__creature" role="img" aria-label="${t('host.creatureLabel')}" hidden></div>
     <div class="host__actions">
       <button type="button" class="button button--primary host__animate" disabled
-        aria-describedby="host-animate-hint">OŻYW</button>
-      <p id="host-animate-hint" class="host__hint">Przycisk ożyje, gdy gość coś narysuje.</p>
+        aria-describedby="host-animate-hint">${t('host.animate')}</button>
+      <p id="host-animate-hint" class="host__hint">${t('host.animateWaiting')}</p>
     </div>`;
 
   const panel = view.querySelector('.host__panel');
@@ -161,7 +163,7 @@ export function createHostView(
   const stage = view.querySelector('.host__stage');
   const sheetHint = view.querySelector('.host__sheet-hint');
   const sheet = createCanvas(view.querySelector('.host__sheet'), {
-    label: 'Rysunek gościa',
+    label: t('host.sheetLabel'),
     draw: (ctx, size) => drawStrokes(ctx, drawing, size, strokeStyle),
   });
 
@@ -196,15 +198,15 @@ export function createHostView(
     span.textContent = text;
     return span;
   };
-  const hostSteersHint = hintVariant('Kliknij stworka, żeby go szturchnąć. OŻYW podmieni go na aktualny rysunek gościa.');
-  const guestSteersHint = hintVariant('Stworkiem steruje gość. OŻYW podmieni go na aktualny rysunek gościa.');
+  const hostSteersHint = hintVariant(t('host.hostSteers', { animate: t('host.animate') }));
+  const guestSteersHint = hintVariant(t('host.guestSteers', { animate: t('host.animate') }));
   const showAnimateState = () => {
     const next = `${drawing.isEmpty ? 'empty' : 'ready'}|${creatureShown}|${guestSteers}`;
     if (next === animateState) return;
     animateState = next;
     animateButton.disabled = drawing.isEmpty;
     if (!creatureShown) {
-      animateHint.textContent = drawing.isEmpty ? 'Przycisk ożyje, gdy gość coś narysuje.' : 'Ożyw rysunek gościa.';
+      animateHint.textContent = t(drawing.isEmpty ? 'host.animateWaiting' : 'host.animateReady');
       return;
     }
     if (hostSteersHint.parentNode !== animateHint) animateHint.replaceChildren(hostSteersHint, guestSteersHint);
@@ -216,7 +218,7 @@ export function createHostView(
   });
 
   // Panel trybów (E6-05, D-06), widoczny tylko przy stworku. Wciśnięty przycisk zachowania to tryb,
-  // w którym stworek naprawdę jest: kliknięcie tylko prosi app.js o zmianę, a przycisk przełącza
+  // w którym stworek naprawdę jest: kliknięcie tylko prosi play-mode.js o zmianę, a przycisk przełącza
   // dopiero setBehavior z trybem ogłoszonym przez silnik (K-3) — tryb, który nie wszedł, albo powrót
   // do spoczynku po błędzie widać w panelu tak, jak na scenie.
   const modes = view.querySelector('.host__modes');
@@ -227,11 +229,11 @@ export function createHostView(
   const onBehaviorClick = (event) => onBehavior?.(event.currentTarget.dataset.behavior);
   for (const button of behaviorButtons) button.addEventListener('click', onBehaviorClick);
 
-  // Tryb szturchnięcia (D-20) w panelu trybów (POKE_MODES: „przesuwa” — domyślny, „wraca”). Wybór należy
+  // Tryb szturchnięcia (D-20) w panelu trybów (POKE_MODES: `push` — domyślny, `spring`). Wybór należy
   // do widoku i zostaje przy kolejnym OŻYW.
   let pokeMode = POKE_MODES[0].mode;
   const pokeButtons = POKE_MODES.map(({ mode, label }) =>
-    createModeButton({ className: 'host__poke-mode', key: 'mode', value: mode, label, pressed: mode === pokeMode }),
+    createModeButton({ className: 'host__poke-mode', key: 'mode', value: mode, label: t(label), pressed: mode === pokeMode }),
   );
   view.querySelector('.host__poke-buttons').append(...pokeButtons);
   const onPokeMode = (event) => {
@@ -241,7 +243,7 @@ export function createHostView(
   for (const button of pokeButtons) button.addEventListener('click', onPokeMode);
 
   // Stery (E6-07, D-21): para przycisków jak pozostałe grupy panelu — wciśnięty mówi, kto steruje.
-  // Kliknięcie tylko prosi app.js o zmianę; przyciski przełącza dopiero setControl, bo stery zależą
+  // Kliknięcie tylko prosi play-mode.js o zmianę; przyciski przełącza dopiero setControl, bo stery zależą
   // też od połączenia (rozłączenie i nowy gość oddają je hostowi). „gość” jest czynny tylko przy
   // połączonym gościu; przy sterach u gościa przyciski zachowań i szturchnięcia są wyłączone, a tryb
   // wybrany przez gościa i tak widać jako wciśnięty.
@@ -252,7 +254,7 @@ export function createHostView(
 
   // Wielkość stworka (E8-05, decyzja użytkownika 2026-12-12): suwak w pełnych procentach wielkości z rysunku, od
   // najmniejszej do największej, w której stworek z tego rysunku mieści się w scenie — zakres i wielkość podaje
-  // silnik przez app.js (setScale), więc suwak pokazuje wielkość, w którą stworek naprawdę idzie. Przesuwanie od razu
+  // silnik przez play-mode.js (setScale), więc suwak pokazuje wielkość, w którą stworek naprawdę idzie. Przesuwanie od razu
   // zmienia stworka, także przy sterach u gościa: wielkość ustawia tylko host.
   const sizeSlider = view.querySelector('.host__size-slider');
   const sizeValue = view.querySelector('.host__size-value');
@@ -266,7 +268,7 @@ export function createHostView(
   const drawer = createDrawer({
     root: view,
     panel: modes,
-    title: 'Tryby',
+    title: t('host.modes'),
     className: 'host__drawer-handle',
     choices: '.mode-button',
   });
@@ -281,7 +283,7 @@ export function createHostView(
   creatureMount.addEventListener('pointerdown', onCreaturePointer);
 
   // Punkt wskazany nad polem stworka (E6-05, D-06): kursor myszy bez wciskania albo palec w czasie
-  // dotyku — app.js robi z niego wejście 'point' trybów (K-3), za którym idzie podążanie (E6-03).
+  // dotyku — play-mode.js robi z niego wejście 'point' trybów (K-3), za którym idzie podążanie (E6-03).
   // Zejście kursora z pola i oderwanie palca (po pointerup dotyku przychodzi pointerleave) albo
   // przerwany dotyk kasują punkt. Liczy się główny wskaźnik: drugi palec nie przestawia punktu.
   const onPointerAt = (event) => {

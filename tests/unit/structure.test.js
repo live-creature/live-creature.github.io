@@ -13,21 +13,24 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const PROJECT = fileURLToPath(new URL('../..', import.meta.url));
 
 // Kto kogo może importować (§3.3). Klucz: obszar — folder w src/, a „app” to src/app.js; wartość: obszary,
-// z których wolno mu importować poza własnym. `modes` i `fight` powstają w etapach 10–11 (D-22, §3.6).
+// z których wolno mu importować poza własnym. `modes` i `fight` powstają w etapach 10–11 (D-22, §3.6), `i18n` —
+// w E10-02 (D-33): napisy bierze z niego tylko `ui`, a sam słownik nie zależy od niczego poza dziennikiem.
 const ALLOWED_IMPORTS = Object.freeze({
   app: ['audio', 'config', 'creature', 'drawing', 'modes', 'network', 'ui', 'utils'],
   modes: ['audio', 'config', 'creature', 'drawing', 'fight', 'network', 'ui', 'utils'],
   config: [],
   utils: ['config'],
+  i18n: ['utils'],
   audio: ['config', 'utils'],
   drawing: ['config', 'utils'],
   network: ['config', 'drawing', 'utils'],
   creature: ['config', 'drawing', 'utils'],
   fight: ['config', 'creature', 'drawing', 'utils'],
-  ui: ['config', 'drawing', 'utils'],
+  ui: ['config', 'drawing', 'i18n', 'utils'],
 });
 
-// K-3: spoza silnika wolno importować tylko jego wejście. Wyjątek: Pojedynek bierze gotowe klocki z listy w §3.6.
+// K-3: spoza silnika wolno importować tylko jego wejście. Pojedynek korzysta z tego samego wejścia (§3.6), a poza nim
+// bierze gotowe klocki z listy w §3.6.
 const CREATURE_ENTRY = 'src/creature/creature.js';
 const CREATURE_PARTS_FOR_FIGHT = Object.freeze([
   'src/creature/skin.js',
@@ -221,13 +224,13 @@ test('granice modułów (§3.3): każdy obszar importuje tylko z dozwolonych', (
   assert.deepEqual(problems, []);
 });
 
-test('wejście do silnika (K-3): spoza creature/ tylko creature.js, a Pojedynek — tylko klocki z listy w §3.6', () => {
+test('wejście do silnika (K-3): spoza creature/ tylko creature.js, a Pojedynek — także klocki z listy w §3.6', () => {
   const problems = [];
   for (const [file, targets] of IMPORTS) {
     const from = area(file);
     if (from === 'creature') continue;
     for (const target of targets.filter((path) => path.startsWith('src/creature/'))) {
-      const allowed = from === 'fight' ? CREATURE_PARTS_FOR_FIGHT.includes(target) : target === CREATURE_ENTRY;
+      const allowed = target === CREATURE_ENTRY || (from === 'fight' && CREATURE_PARTS_FOR_FIGHT.includes(target));
       if (!allowed) problems.push(`${file} → ${target}`);
     }
   }

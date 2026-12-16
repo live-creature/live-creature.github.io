@@ -66,6 +66,11 @@ export const APP_CONFIG = Object.freeze({
     // zlewa się z kodem i aparaty go nie znajdują.
     qrQuietZone: 4,
   }),
+  modes: Object.freeze({
+    // Kafel Pojedynku na ekranie startowym (E10-04). Tryb w budowie jest ukryty na publicznej stronie do E19-06
+    // (D-22); `duel` w adresie (np. `/?duel`) pokazuje kafel mimo to. E19-06 usuwa ten przełącznik.
+    showDuel: false,
+  }),
   network: Object.freeze({
     // Największa ramka kanału danych. Chrome przyjmuje do 256 KiB, ale kanał jest uporządkowany:
     // duża ramka zatrzymuje wszystkie następne, więc kreski na żywo czekałyby za migawką. 16 KiB

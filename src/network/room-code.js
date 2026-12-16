@@ -1,11 +1,15 @@
 // Kod pokoju: losowanie, walidacja, odczyt z tego, co wpisał lub wkleił gość, i zapis w adresie
-// strony (`?room=KOD`). Czysta logika bez DOM i bez sieci — tego samego adresu używa wejście gościa
-// (app.js) i link udostępniany przez hosta (E3-05). Długość i alfabet kodu: APP_CONFIG.room.
+// strony (`?room=KOD`) razem z podpowiedzią trybu pokoju (`&mode=play`, E10-03). Czysta logika bez DOM
+// i bez sieci — tego samego adresu używa wejście gościa (app.js) i link udostępniany przez hosta (E3-05).
+// Długość i alfabet kodu: APP_CONFIG.room.
 
 import { APP_CONFIG } from '../config/app-config.js';
 import { randomString } from '../utils/random.js';
 
 const ROOM_PARAM = 'room';
+// Podpowiedź trybu w linku: gość od razu buduje ekran trybu hosta, zamiast czekać na powitanie. To tylko
+// podpowiedź — źródłem prawdy jest tryb z `welcome` (K-2), a o tym, czy tryb jest znany, decyduje aplikacja.
+const MODE_PARAM = 'mode';
 const { codeLength, codeAlphabet } = APP_CONFIG.room;
 
 // Link wklejony zamiast kodu — sam albo w zdaniu z komunikatora: parametr od „?” lub „&”
@@ -61,19 +65,32 @@ export function roomCodeFromSearch(search) {
 }
 
 /**
- * Część `?…` adresu widoku gościa dla kodu — ta sama dla linku i dla kodu wpisanego ręcznie.
- * @param {string} roomCode
+ * Podpowiedź trybu pokoju z części `?…` adresu, małymi literami; pusty napis, gdy jej nie ma.
+ * Niesprawdzona — tryb ocenia aplikacja, która zna swoje tryby.
+ * @param {string} search
  */
-export function guestSearch(roomCode) {
-  return `?${new URLSearchParams({ [ROOM_PARAM]: normalizeRoomCode(roomCode) })}`;
+export function roomModeFromSearch(search) {
+  return (new URLSearchParams(search).get(MODE_PARAM) ?? '').trim().toLowerCase();
 }
 
 /**
- * Pełny link dla gościa: adres strony hosta z `?room=KOD` zamiast jego parametrów i bez `#…`.
+ * Część `?…` adresu widoku gościa dla kodu — ta sama dla linku i dla kodu wpisanego ręcznie (wtedy bez trybu).
+ * @param {string} roomCode
+ * @param {string} [mode] tryb pokoju jako podpowiedź dla gościa
+ */
+export function guestSearch(roomCode, mode) {
+  const params = new URLSearchParams({ [ROOM_PARAM]: normalizeRoomCode(roomCode) });
+  if (mode) params.set(MODE_PARAM, mode);
+  return `?${params}`;
+}
+
+/**
+ * Pełny link dla gościa: adres strony hosta z `?room=KOD` (i trybem pokoju) zamiast jego parametrów i bez `#…`.
  * Wynik `URL.href` jest zawsze ASCII (reszta zakodowana procentowo), więc nadaje się wprost do QR.
  * @param {string} roomCode
  * @param {string} pageUrl adres strony hosta
+ * @param {string} [mode] tryb pokoju jako podpowiedź dla gościa
  */
-export function guestUrl(roomCode, pageUrl) {
-  return new URL(guestSearch(roomCode), pageUrl).href;
+export function guestUrl(roomCode, pageUrl, mode) {
+  return new URL(guestSearch(roomCode, mode), pageUrl).href;
 }

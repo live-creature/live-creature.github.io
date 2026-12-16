@@ -9,12 +9,13 @@ import {
   statusLabel,
   stepLabel,
 } from '../../src/ui/status-ui.js';
+import { t } from '../../src/i18n/i18n.js';
 
 test('droga połączenia słowami (E9-03): bezpośrednio albo przez przekaźnik, z protokołem, gdy jest znany', () => {
-  assert.equal(routeLabel({ kind: 'direct', protocol: 'udp' }), 'Bezpośrednio · UDP');
-  assert.equal(routeLabel({ kind: 'relay', protocol: 'tcp' }), 'Przekaźnik · TCP');
-  assert.equal(routeLabel({ kind: 'relay', protocol: null }), 'Przekaźnik');
-  assert.equal(routeLabel({ kind: 'direct' }), 'Bezpośrednio');
+  assert.equal(routeLabel({ kind: 'direct', protocol: 'udp' }), 'Direct · UDP');
+  assert.equal(routeLabel({ kind: 'relay', protocol: 'tcp' }), 'Relay · TCP');
+  assert.equal(routeLabel({ kind: 'relay', protocol: null }), 'Relay');
+  assert.equal(routeLabel({ kind: 'direct' }), 'Direct');
 });
 
 test('kroki łączenia gościa (E9-03): każdy ma własny napis, inny niż ogólne „Łączę z pokojem…”; nieznany — pusty', () => {
@@ -43,7 +44,7 @@ test('host, który milczy, to inny komunikat niż sieć bez drogi — i oba daj�
   const blocked = connectionNotice('guest', 'p2p-failed', ALL_HANDLERS);
   assert.notEqual(silent.title, blocked.title);
   assert.match(silent.text, /host/i);
-  for (const notice of [silent, blocked]) assert.equal(notice.actions[0].label, NOTICE_ACTIONS.retry);
+  for (const notice of [silent, blocked]) assert.equal(notice.actions[0].label, t(NOTICE_ACTIONS.retry));
 });
 
 test('każdy stan ma opis dla hosta i dla gościa', () => {
@@ -51,7 +52,7 @@ test('każdy stan ma opis dla hosta i dla gościa', () => {
   for (const role of ['host', 'guest']) {
     for (const state of STATUS_STATES) assert.ok(statusLabel(role, state).length > 0);
   }
-  assert.equal(statusLabel('guest', 'connected'), 'Połączono');
+  assert.equal(statusLabel('guest', 'connected'), 'Connected');
 });
 
 test('nieznany stan lub rola to błąd, a nie pusty napis', () => {
@@ -88,7 +89,7 @@ test('każdy kod błędu ma własny komunikat: co się stało i co zrobić', () 
       const notice = connectionNotice(role, code, ALL_HANDLERS);
       assert.ok(notice.title.length > 0 && notice.text.length > 0, `${role}/${code}`);
       if (code !== 'internal') assert.notEqual(notice.text, generic.text, `${role}/${code} ma tylko ogólny komunikat`);
-      for (const action of notice.actions) assert.ok(Object.values(NOTICE_ACTIONS).includes(action.label));
+      for (const action of notice.actions) assert.ok(Object.values(NOTICE_ACTIONS).map((key) => t(key)).includes(action.label));
       // Tylko przeglądarka bez WebRTC nie ma wyjścia w tej aplikacji — reszta proponuje co najmniej jedno działanie.
       if (code !== 'unsupported') assert.ok(notice.actions.length > 0, `${role}/${code} bez działania`);
     }
@@ -105,14 +106,14 @@ test('przyciski: tylko działania z obsługą, pierwsze z nich jest główne', (
   });
   assert.deepEqual(
     notice.actions.map(({ label, primary }) => [label, primary]),
-    [['Wpisz inny kod', true]],
+    [['Enter another code', true]],
   );
   notice.actions[0].onSelect();
   assert.deepEqual(calls, ['change-code']);
   assert.deepEqual(connectionNotice('guest', 'room-not-found').actions, []);
   assert.deepEqual(
     connectionNotice('guest', 'room-busy', ALL_HANDLERS).actions.map(({ label, primary }) => [label, primary]),
-    [['Spróbuj ponownie', true], ['Wpisz inny kod', false]],
+    [['Try again', true], ['Enter another code', false]],
   );
 });
 

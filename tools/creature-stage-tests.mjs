@@ -2296,7 +2296,7 @@ for (const [name, drawing] of Object.entries(drawings)) {
 
 // --- Lustro u gościa (E6-06, D-02): cały łańcuch od silnika hosta do ekranu gościa. Host: 40 s trybów
 // (odkrywca, podążanie, impreza, spoczynek) ze szturchnięciami, klatki 60 Hz. Poza z ostatniej narysowanej
-// klatki co 66 ms z własnego zegara (jak setInterval w app.js — niezgrany z klatkami), przez JSON. Sieć:
+// klatki co 66 ms z własnego zegara (jak setInterval w modes/play-mode.js — niezgrany z klatkami), przez JSON. Sieć:
 // opóźnienie 40 ms z rozrzutem do 50 ms, co 5 s zator na 250 ms (Wi-Fi telefonu w oszczędzaniu energii),
 // raz luka 1,5 s; dostawa w kolejności wysłania (kanał uporządkowany, K-2). Gość: zegar z innym zerem,
 // ekran 90 Hz, bufor póz i ciało lustra. Wzorzec: tusz hosta z każdej klatki 60 Hz, interpolowany do

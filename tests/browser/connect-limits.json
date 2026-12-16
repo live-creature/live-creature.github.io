@@ -10,21 +10,21 @@
     },
     {
       "label": "cichy host: „Czekam na hosta…”, po 10 s „Host nie odpowiada”, a host dalej czeka",
-      "eval": "(async () => { window.silentHost = true; startJoin('g1'); const { elapsed, texts } = await failedJoin('g1', 'Czekam na hosta…', 'Host nie odpowiada', 14000); if (elapsed < 9500) throw new Error('błąd po ' + elapsed + ' ms, a limit odpowiedzi to 10 s'); return 'po ' + elapsed + ' ms; napisy: ' + texts.join(' → '); })()",
+      "eval": "(async () => { window.silentHost = true; startJoin('g1'); const { elapsed, texts } = await failedJoin('g1', 'Waiting for host…', \"The host isn't responding\", 14000); if (elapsed < 9500) throw new Error('błąd po ' + elapsed + ' ms, a limit odpowiedzi to 10 s'); return 'po ' + elapsed + ' ms; napisy: ' + texts.join(' → '); })()",
       "shot": "connect-no-answer"
     },
     {
       "label": "host znów odpowiada: „Spróbuj ponownie” łączy",
-      "eval": "(async () => { window.silentHost = false; const button = guestDoc('g1').querySelector('.notice:not([hidden]) .notice__actions button'); if (button?.textContent !== 'Spróbuj ponownie') throw new Error('przycisk: ' + button?.textContent); button.click(); const ms = await waitUntil(() => guestState('g1') === 'connected' && hostState() === 'connected', 'połączenia po ponownej próbie'); closeGuest('g1'); await waitUntil(() => hostState() === 'waiting', 'powrotu hosta do czekania', 20000); return 'połączony po ' + ms + ' ms; gość wyszedł, host znów czeka'; })()"
+      "eval": "(async () => { window.silentHost = false; const button = guestDoc('g1').querySelector('.notice:not([hidden]) .notice__actions button'); if (button?.textContent !== 'Try again') throw new Error('przycisk: ' + button?.textContent); button.click(); const ms = await waitUntil(() => guestState('g1') === 'connected' && hostState() === 'connected', 'połączenia po ponownej próbie'); closeGuest('g1'); await waitUntil(() => hostState() === 'waiting', 'powrotu hosta do czekania', 20000); return 'połączony po ' + ms + ' ms; gość wyszedł, host znów czeka'; })()"
     },
     {
       "label": "sieć bez drogi: gość dostaje odpowiedź hosta i szuka drogi",
-      "eval": "(async () => { sessionStorage.setItem(NO_PATH_KEY, '1'); startJoin('g2'); const ms = await waitUntil(() => guestWin('g2')?.statusTexts?.includes('Szukam drogi do hosta…') || guestState('g2') === 'error', 'kroku drogi', 12000); sessionStorage.removeItem(NO_PATH_KEY); return 'krok drogi po ' + ms + ' ms (stan ' + guestState('g2') + ')'; })()"
+      "eval": "(async () => { sessionStorage.setItem(NO_PATH_KEY, '1'); startJoin('g2'); const ms = await waitUntil(() => guestWin('g2')?.statusTexts?.includes('Finding path to host…') || guestState('g2') === 'error', 'kroku drogi', 12000); sessionStorage.removeItem(NO_PATH_KEY); return 'krok drogi po ' + ms + ' ms (stan ' + guestState('g2') + ')'; })()"
     },
     {
       "label": "sieć bez drogi: po limicie drogi „Sieć blokuje połączenie”, a host dalej czeka",
       "wait": 15000,
-      "eval": "(async () => { const { elapsed, texts } = await failedJoin('g2', 'Szukam drogi do hosta…', 'Sieć blokuje połączenie', 12000); if (elapsed < 19500 || elapsed > 25000) throw new Error('błąd po ' + elapsed + ' ms, a limit drogi to 20 s od odpowiedzi'); return 'po ' + elapsed + ' ms; napisy: ' + texts.join(' → '); })()",
+      "eval": "(async () => { const { elapsed, texts } = await failedJoin('g2', 'Finding path to host…', 'The network is blocking the connection', 12000); if (elapsed < 19500 || elapsed > 25000) throw new Error('błąd po ' + elapsed + ' ms, a limit drogi to 20 s od odpowiedzi'); return 'po ' + elapsed + ' ms; napisy: ' + texts.join(' → '); })()",
       "shot": "connect-no-path"
     }
   ]

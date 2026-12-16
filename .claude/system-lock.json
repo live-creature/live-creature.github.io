@@ -8,7 +8,7 @@
     "CLAUDE.md": "1d3df3f227708161",
     "tests/unit/plan.test.js": "1d4525e9ec343781",
     "tests/unit/session-briefing.test.js": "8639d18e6603c375",
-    "tests/unit/structure.test.js": "f959ce3c130d27ca",
+    "tests/unit/structure.test.js": "8dd21109e5b99b40",
     "tests/unit/system-lock.test.js": "76db22647b28587b",
     "tools/system-lock.mjs": "199fd8cb49d7b27a"
   },

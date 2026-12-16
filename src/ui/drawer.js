@@ -9,8 +9,8 @@
 // i dotyk zostają w panelu), a po zamknięciu fokus wraca na uchwyt.
 
 import { APP_CONFIG } from '../config/app-config.js';
+import { t } from '../i18n/i18n.js';
 
-const CLOSE_LABEL = 'Zamknij';
 // Atrybuty okna modalnego na czas otwarcia; po zamknięciu panel odzyskuje własne (np. grupę ze swoją nazwą).
 const DIALOG_ATTRIBUTES = ['role', 'aria-modal', 'aria-labelledby'];
 
@@ -51,8 +51,8 @@ export function createDrawer({ root, panel, title, className, choices }) {
     </button>`;
   header.querySelector('.drawer-header__title').textContent = title;
   const closeButton = header.querySelector('.drawer-close');
-  closeButton.setAttribute('aria-label', CLOSE_LABEL);
-  closeButton.title = CLOSE_LABEL;
+  closeButton.setAttribute('aria-label', t('drawer.close'));
+  closeButton.title = t('drawer.close');
 
   // Tło pod panelem: przyciemnia resztę widoku i przejmuje stuknięcie obok panelu, żeby nie trafiło w stworka.
   const scrim = document.createElement('div');

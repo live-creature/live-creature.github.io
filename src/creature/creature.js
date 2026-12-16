@@ -20,7 +20,7 @@
 // Wersja 5 (E6-06, D-02): lustro u gościa. Stworek hosta oddaje szkielet (oś i oczy z analizy rysunku)
 // i pozę z ostatniej klatki (węzły, grubość, powieki, wzrok, kadr — pose.js); createCreatureMirror
 // rysuje je u gościa na tej samej migawce, bez fizyki i zachowań. Silnik dalej nie zna sieci: szkielet
-// i pozy przenosi app.js.
+// i pozy przenosi sesja stworka (network/creature-session.js).
 // Wersja 6 (E6-07, D-21): stery gościa. Lustro przelicza stuknięcie na punkt rysunku z zasięgiem trafienia
 // w skali ekranu gościa i chwilą pozy, którą gość widział (pokeTarget); poke przyjmuje oba, a punkt
 // przesuwa o drogę ciała od tamtej chwili (body-trail.js) — lustro pokazuje stworka z opóźnieniem.
@@ -155,8 +155,8 @@ export function createCreature(snapshot, { container, config = CREATURE_CONFIG }
   // Granice ślizgu stworka (D-20): do pierwszego rysowania kartka, potem cała widoczna scena —
   // pas obok wpisanego rysunku też jest sceną.
   rig.setBounds(0, 0, sheet.width, sheet.height);
+  // Płótno bez etykiety dostępności: napisy zna tylko słownik (D-33), więc nazwę sceny daje kontener widoku.
   const scene = createCanvas(container, {
-    label: 'Ożywiony stworek',
     draw: (ctx, size) => {
       if (size !== sceneSize) {
         sceneSize = size;

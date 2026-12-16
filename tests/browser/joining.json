@@ -15,7 +15,7 @@
     },
     {
       "label": "gość z kodem pokoju, którego nie ma",
-      "eval": "(async () => { const other = roomCode === 'K7QM' ? 'K7QP' : 'K7QM'; openGuest('g0', other, 0); const ms = await waitUntil(() => guestState('g0') === 'error', 'błędu u gościa'); const title = noticeTitle(guestDoc('g0')); if (title !== 'Nie ma takiego pokoju') throw new Error('komunikat: ' + title); if (hostState() !== 'waiting') throw new Error('host: ' + hostState()); closeGuest('g0'); return other + ': ' + title + ' po ' + ms + ' ms'; })()"
+      "eval": "(async () => { const other = roomCode === 'K7QM' ? 'K7QP' : 'K7QM'; openGuest('g0', other, 0); const ms = await waitUntil(() => guestState('g0') === 'error', 'błędu u gościa'); const title = noticeTitle(guestDoc('g0')); if (title !== 'No such room') throw new Error('komunikat: ' + title); if (hostState() !== 'waiting') throw new Error('host: ' + hostState()); closeGuest('g0'); return other + ': ' + title + ' po ' + ms + ' ms'; })()"
     },
     {
       "label": "gość dołącza",
@@ -24,11 +24,11 @@
     },
     {
       "label": "kopia karty gościa (ten sam guestId, jak „Duplikuj kartę”) → pokój zajęty, pierwszy gość bez przerwy",
-      "eval": "(async () => { const id = sessionStorage.getItem(GUEST_ID_KEY); if (!id) throw new Error('brak guestId pierwszego gościa'); const seen = new Set(); const watch = setInterval(() => seen.add(guestState('g1') + '/' + hostState()), 20); let title; try { openGuest('dup', roomCode, 1, true); await waitUntil(() => guestState('dup') === 'error', 'odmowy u kopii karty'); title = noticeTitle(guestDoc('dup')); await new Promise((done) => setTimeout(done, 2500)); } finally { clearInterval(watch); } if (title !== 'Pokój jest zajęty') throw new Error('komunikat kopii: ' + title); const states = [...seen].join(', '); if (states !== 'connected/connected') throw new Error('pierwszy gość / host po drodze: ' + states); if (sessionStorage.getItem(GUEST_ID_KEY) === id) throw new Error('kopia nie wzięła nowego identyfikatora'); closeGuest('dup'); return title + ' w kopii; pierwszy gość / host cały czas: ' + states; })()"
+      "eval": "(async () => { const id = sessionStorage.getItem(GUEST_ID_KEY); if (!id) throw new Error('brak guestId pierwszego gościa'); const seen = new Set(); const watch = setInterval(() => seen.add(guestState('g1') + '/' + hostState()), 20); let title; try { openGuest('dup', roomCode, 1, true); await waitUntil(() => guestState('dup') === 'error', 'odmowy u kopii karty'); title = noticeTitle(guestDoc('dup')); await new Promise((done) => setTimeout(done, 2500)); } finally { clearInterval(watch); } if (title !== 'The room is full') throw new Error('komunikat kopii: ' + title); const states = [...seen].join(', '); if (states !== 'connected/connected') throw new Error('pierwszy gość / host po drodze: ' + states); if (sessionStorage.getItem(GUEST_ID_KEY) === id) throw new Error('kopia nie wzięła nowego identyfikatora'); closeGuest('dup'); return title + ' w kopii; pierwszy gość / host cały czas: ' + states; })()"
     },
     {
       "label": "drugi gość: pokój zajęty",
-      "eval": "(async () => { openGuest('g2', roomCode, 1); await waitUntil(() => guestState('g2') === 'error', 'odmowy u drugiego gościa'); const title = noticeTitle(guestDoc('g2')); if (title !== 'Pokój jest zajęty') throw new Error('komunikat: ' + title); if (hostState() !== 'connected' || guestState('g1') !== 'connected') throw new Error('pierwszy gość stracił połączenie'); return title + '; pierwszy gość nadal połączony'; })()",
+      "eval": "(async () => { openGuest('g2', roomCode, 1); await waitUntil(() => guestState('g2') === 'error', 'odmowy u drugiego gościa'); const title = noticeTitle(guestDoc('g2')); if (title !== 'The room is full') throw new Error('komunikat: ' + title); if (hostState() !== 'connected' || guestState('g1') !== 'connected') throw new Error('pierwszy gość stracił połączenie'); return title + '; pierwszy gość nadal połączony'; })()",
       "shot": "joining-busy"
     },
     {
@@ -41,7 +41,7 @@
     },
     {
       "label": "host wychodzi z pokoju („Wstecz”) → gość: pokój zamknięty",
-      "eval": "(async () => { history.back(); await waitUntil(() => document.querySelector('.start__create'), 'ekranu startowego hosta'); await waitUntil(() => noticeTitle(guestDoc('g3')) === 'Host zamknął pokój', 'komunikatu o zamknięciu u gościa'); return 'gość: ' + noticeTitle(guestDoc('g3')) + ' (stan ' + guestState('g3') + ')'; })()",
+      "eval": "(async () => { history.back(); await waitUntil(() => document.querySelector('.start__create'), 'ekranu startowego hosta'); await waitUntil(() => noticeTitle(guestDoc('g3')) === 'The host closed the room', 'komunikatu o zamknięciu u gościa'); return 'gość: ' + noticeTitle(guestDoc('g3')) + ' (stan ' + guestState('g3') + ')'; })()",
       "shot": "joining-room-closed"
     }
   ]

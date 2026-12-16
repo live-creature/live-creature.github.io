@@ -4,7 +4,7 @@
 // (render/pose-buffer.js) we własnej pętli requestAnimationFrame. Ta sama skóra (skin.js), te same oczy
 // (createEyeLayout) i ten sam renderer co u hosta, ale bez fizyki, zachowań i losowości — miejsce,
 // szturchnięcia, marsz i mrugnięcia są jak u hosta, z opóźnieniem bufora. Do pierwszej pozy scena jest
-// pusta. Silnik nie zna sieci (K-3): pozy z wiadomości podaje app.js; wejściem jest creature.js
+// pusta. Silnik nie zna sieci (K-3): pozy z wiadomości podaje sesja stworka gościa; wejściem jest creature.js
 // (createCreatureMirror).
 // Stery gościa (E6-07, K-3 wersja 6): lustro przelicza punkt ekranu na jednostki rysunku przez kadr, który
 // właśnie pokazuje, a dla stuknięcia dokłada zasięg trafienia w skali swojego ekranu i czas hosta
@@ -126,8 +126,8 @@ export function createMirror(snapshot, { container, skeleton, config = CREATURE_
   // Rozmiar sceny z ostatniego rysowania (piksele CSS) — według niego przeliczamy punkty ekranu, jak
   // w creature.js: sceny bez rozmiaru createCanvas nie rysuje, a ukrytą scenę rozpoznaje sceneRect.
   let sceneSize = null;
+  // Płótno bez etykiety dostępności: napisy zna tylko słownik (D-33), więc nazwę sceny daje kontener widoku.
   const scene = createCanvas(container, {
-    label: 'Stworek hosta',
     draw: (ctx, size) => {
       sceneSize = size;
       if (shownAt !== null) renderer.draw(ctx, size);

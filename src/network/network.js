@@ -18,12 +18,19 @@ import { APP_CONFIG } from '../config/app-config.js';
 import { logger } from '../utils/logger.js';
 import { createDrawingReceiver } from './drawing-receiver.js';
 import { openPeer as openPeerWithPeerJs } from './peer-manager.js';
-import { createGuestId, createMessageDecoder, encodeMessage, isValidGuestId } from './protocol.js';
+import { createGuestId, createMessageDecoder, encodeMessage, isValidGuestId, isValidRoomMode } from './protocol.js';
 import { generateRoomCode, isValidRoomCode } from './room-code.js';
 import { createTransportQueue } from './transport-queue.js';
 
 // Kod pokoju i identyfikator gościa — reszta aplikacji bierze te funkcje stąd, a nie z modułów wewnętrznych.
-export { guestSearch, guestUrl, isValidRoomCode, roomCodeFromInput, roomCodeFromSearch } from './room-code.js';
+export {
+  guestSearch,
+  guestUrl,
+  isValidRoomCode,
+  roomCodeFromInput,
+  roomCodeFromSearch,
+  roomModeFromSearch,
+} from './room-code.js';
 export { createGuestId, isValidGuestId } from './protocol.js';
 
 const {
@@ -79,13 +86,16 @@ function watchRoute(link, onChange) {
  * @typedef {{ type: 'state', state: string, error: string | null, roomCode: string | null }
  *   | { type: 'message', message: { type: string, guestId: string, [field: string]: unknown } }
  *   | { type: 'welcome', guestId: string }
+ *   | { type: 'welcome', mode: string | null }
  *   | { type: 'route', route: import('./peer-manager.js').Route }
  *   | { type: 'step', step: ConnectStep }} SessionEvent
  *   `state` — po każdej zmianie stanu; `error` — kod błędu przy stanie `error` (kody z peer-manager.js
  *   i te z opisów sesji poniżej). `message` — wiadomość od drugiej strony poza powitaniem i pożegnaniem.
- *   `welcome` (tylko sesja hosta, E6-06) — host przyjął gościa, także tego samego ponownie (odświeżenie
+ *   `welcome` u hosta (E6-06, z `guestId`) — host przyjął gościa, także tego samego ponownie (odświeżenie
  *   strony, powrót po zerwaniu), gdy stan zostaje `connected`: gość zaczyna od zera, więc aplikacja wysyła mu
- *   pełny stan, np. stworka. `route` (E9-03) — chwilę po przyjęciu: którędy idzie to połączenie, bezpośrednio
+ *   pełny stan, np. stworka. `welcome` u gościa (E10-03, z `mode`) — host przyjął to połączenie; `mode` to tryb
+ *   pokoju z powitania (null: host go nie podał). Przychodzi przy każdym powitaniu, tuż przed stanem `connected`.
+ *   `route` (E9-03) — chwilę po przyjęciu: którędy idzie to połączenie, bezpośrednio
  *   czy przez przekaźnik (`Route` z peer-manager.js) — i potem przy każdej zmianie drogi (watchRoute);
  *   nie przychodzi, gdy drogi nie da się odczytać albo połączenie zdążyło się skończyć. `step` (tylko gość, E9-03) — w stanie `connecting`: na co gość teraz czeka.
  * @typedef {'server' | 'answer' | 'path' | 'greeting'} ConnectStep
@@ -176,11 +186,14 @@ function startHeartbeat({ ping, onSilence }) {
  * ⇄ `connected`; `reconnecting` — dawny kod jeszcze zajęty albo, bez gościa, pokój bez serwera (nikt nowy nie
  * dołączy; przyjęty gość rysuje dalej, więc wtedy stan zostaje `connected`); końcowe: `error` (kod
  * z peer-manager.js) i `closed`.
- * @param {{ drawing?: ReturnType<typeof import('../drawing/strokes.js').createDrawing>, roomCode?: string | null, openPeer?: typeof openPeerWithPeerJs }} [options]
+ * @param {{ drawing?: ReturnType<typeof import('../drawing/strokes.js').createDrawing>, roomCode?: string | null, mode?: string, openPeer?: typeof openPeerWithPeerJs }} [options]
  *   drawing — model, na który sesja nanosi rysunek gościa (bez niego wiadomości rysunku idą do subskrybentów);
- *   roomCode — dawny kod tego pokoju (np. sprzed odświeżenia strony); openPeer — w testach atrapa sieci
+ *   roomCode — dawny kod tego pokoju (np. sprzed odświeżenia strony); mode — tryb pokoju (D-22, E10-03), który
+ *   gość dostaje w każdym `welcome` (bez niego powitanie go nie niesie, jak przed E10); openPeer — w testach
+ *   atrapa sieci
  */
-export function createHostSession({ drawing, roomCode: previousCode = null, openPeer = openPeerWithPeerJs } = {}) {
+export function createHostSession({ drawing, roomCode: previousCode = null, mode, openPeer = openPeerWithPeerJs } = {}) {
+  if (mode !== undefined && !isValidRoomMode(mode)) throw new TypeError(`Nieprawidłowy tryb pokoju: ${mode}.`);
   const subscribers = createSubscribers();
   let state = 'idle';
   let error = null;
@@ -367,7 +380,7 @@ export function createHostSession({ drawing, roomCode: previousCode = null, open
       acceptedId = message.guestId;
       previous?.heartbeat.stop();
       previous?.link.close();
-      sendOver(link, { type: 'welcome', guestId: acceptedId });
+      sendOver(link, { type: 'welcome', guestId: acceptedId, ...(mode === undefined ? {} : { mode }) });
       refreshState();
       // Po stanie: słuchacz, który od razu wyśle gościowi pełny stan, widzi już pokój z gościem.
       subscribers.emit({ type: 'welcome', guestId: acceptedId });
@@ -547,11 +560,12 @@ export function createHostSession({ drawing, roomCode: previousCode = null, open
  * `invalid-code` (kod w złym formacie, bez łączenia), `room-busy` (pokój ma już gościa), `protocol` (inna
  * wersja aplikacji u hosta), `handshake` (host nie odpowiedział na powitanie), `room-closed` (host zamknął pokój).
  * @param {{ guestId?: string, drawing?: ReturnType<typeof import('../drawing/strokes.js').createDrawing>, openPeer?: typeof openPeerWithPeerJs }} [options]
- *   drawing — model, który sesja wysyła hostowi (bez niego `snapshot-request` idzie do subskrybentów);
- *   openPeer — w testach atrapa sieci
+ *   drawing — model, który sesja wysyła hostowi (bez niego `snapshot-request` idzie do subskrybentów); można go
+ *   podać później przez `useDrawing`; openPeer — w testach atrapa sieci
  */
-export function createGuestSession({ guestId = createGuestId(), drawing, openPeer = openPeerWithPeerJs } = {}) {
+export function createGuestSession({ guestId = createGuestId(), drawing: initialDrawing, openPeer = openPeerWithPeerJs } = {}) {
   if (!isValidGuestId(guestId)) throw new TypeError('Nieprawidłowy identyfikator gościa.');
+  let drawing = initialDrawing ?? null;
   const subscribers = createSubscribers();
   let state = 'idle';
   let error = null;
@@ -566,6 +580,16 @@ export function createGuestSession({ guestId = createGuestId(), drawing, openPee
   let heartbeat = null;
 
   const isOver = () => state === 'error' || state === 'closed' || state === 'disconnected';
+
+  // Wysyłka rysunku przyjętego połączenia, od migawki.
+  function startTransport() {
+    const opened = link;
+    transport = createTransportQueue(drawing, {
+      send: (change) => sendOver(opened, { ...change, guestId }),
+      bufferedAmount: () => opened.bufferedAmount(),
+    });
+    transport.sendSnapshot();
+  }
 
   // Zaległe zmiany przepadają razem z połączeniem: następna sesja zaczyna od migawki. Puls kończy się z nim.
   function stopTransport() {
@@ -601,14 +625,13 @@ export function createGuestSession({ guestId = createGuestId(), drawing, openPee
       if (message.type === 'welcome') {
         clearTimeout(timer);
         const opened = link;
+        // Tryb pokoju idzie do aplikacji przed stanem `connected` (E10-03): gość bez trybu w adresie dopiero teraz
+        // buduje ekran trybu i podaje jego rysunek (useDrawing), więc ekran podpina się w tej samej kolejności co
+        // zbudowany przed łączeniem. Słuchacz może tu też zamknąć sesję (tryb, którego aplikacja nie zna).
+        subscribers.emit({ type: 'welcome', mode: message.mode ?? null });
+        if (isOver()) return;
         // Migawka jest pierwszą wiadomością po powitaniu (K-2) — host buduje na niej dalsze zmiany.
-        if (drawing) {
-          transport = createTransportQueue(drawing, {
-            send: (change) => sendOver(opened, { ...change, guestId }),
-            bufferedAmount: () => opened.bufferedAmount(),
-          });
-          transport.sendSnapshot();
-        }
+        if (drawing) startTransport();
         // Cisza od hosta: zamknięta pokrywa laptopa, utracony zasięg — rozłączenie, którego WebRTC nie zgłosił.
         let routeBeat = () => {};
         heartbeat = startHeartbeat({
@@ -726,6 +749,17 @@ export function createGuestSession({ guestId = createGuestId(), drawing, openPee
     },
 
     /**
+     * Rysunek podany po utworzeniu sesji (E10-03: ekran trybu powstaje dopiero po `welcome`). Podany w zdarzeniu
+     * `welcome` rusza jak podany na starcie — migawka idzie zaraz po powitaniu; podany po połączeniu — od razu.
+     * @param {ReturnType<typeof import('../drawing/strokes.js').createDrawing>} next
+     */
+    useDrawing(next) {
+      if (drawing) throw new Error('Sesja gościa ma już rysunek.');
+      drawing = next;
+      if (state === 'connected') startTransport();
+    },
+
+    /**
      * Wysyła wiadomość do hosta; `guestId` dopisuje sesja.
      * @param {{ type: string, [field: string]: unknown }} message
      * @returns {boolean} false przed powitaniem i po rozłączeniu
@@ -780,8 +814,9 @@ const RECONNECTABLE_ERRORS = new Set(['signaling', 'p2p-failed', 'room-not-found
  * (`room-closed` — tego nikt nie ponawia); `error` — błąd dołączenia albo taki, którego ponawianie nie naprawi.
  * @param {Parameters<typeof createGuestSession>[0]} [options] jak w createGuestSession
  */
-export function createGuestConnection({ guestId = createGuestId(), drawing, openPeer = openPeerWithPeerJs } = {}) {
+export function createGuestConnection({ guestId = createGuestId(), drawing: initialDrawing, openPeer = openPeerWithPeerJs } = {}) {
   if (!isValidGuestId(guestId)) throw new TypeError('Nieprawidłowy identyfikator gościa.');
+  let drawing = initialDrawing ?? null;
   const subscribers = createSubscribers();
   let state = 'idle';
   let error = null;
@@ -879,6 +914,17 @@ export function createGuestConnection({ guestId = createGuestId(), drawing, open
       if (state !== 'idle') throw new Error('Połączenie gościa dołącza tylko raz.');
       roomCode = code;
       attempt();
+    },
+
+    /**
+     * Rysunek podany po utworzeniu połączenia (jak `useDrawing` sesji gościa): bieżąca sesja wysyła go od razu
+     * albo zaraz po powitaniu, a każda następna — od powitania, jak rysunek z opcji.
+     * @param {ReturnType<typeof import('../drawing/strokes.js').createDrawing>} next
+     */
+    useDrawing(next) {
+      if (drawing) throw new Error('Połączenie gościa ma już rysunek.');
+      drawing = next;
+      session?.useDrawing(next);
     },
 
     /**

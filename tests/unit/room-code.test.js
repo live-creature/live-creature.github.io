@@ -9,6 +9,7 @@ import {
   normalizeRoomCode,
   roomCodeFromInput,
   roomCodeFromSearch,
+  roomModeFromSearch,
 } from '../../src/network/room-code.js';
 
 const { codeLength, codeAlphabet } = APP_CONFIG.room;
@@ -80,6 +81,20 @@ test('link gościa: adres strony hosta z ?room=KOD zamiast parametrów i bez #',
   const link = guestUrl('K7QM', 'https://zażółć.example/ścieżka/');
   assert.match(link, /^[\x21-\x7e]+$/);
   assert.equal(roomCodeFromInput(link), 'K7QM');
+});
+
+test('podpowiedź trybu pokoju (E10-03): link niesie tryb, a wpisany kod — nie', () => {
+  assert.equal(guestSearch('k7qm', 'duel'), '?room=K7QM&mode=duel');
+  assert.equal(guestSearch('K7QM', ''), '?room=K7QM');
+  assert.equal(guestUrl('K7QM', 'https://example.org/app/?room=OLD&mode=play#y', 'play'), 'https://example.org/app/?room=K7QM&mode=play');
+  assert.equal(roomModeFromSearch('?room=K7QM&mode=duel'), 'duel');
+  assert.equal(roomModeFromSearch('?mode=%20Duel%20&room=K7QM'), 'duel');
+  assert.equal(roomModeFromSearch('?room=K7QM'), '');
+  assert.equal(roomModeFromSearch(''), '');
+  // Tryb w linku nie przeszkadza w odczycie kodu — z adresu ani z wklejonego linku.
+  const link = guestUrl('K7QM', 'https://example.org/app/', 'duel');
+  assert.equal(roomCodeFromSearch(new URL(link).search), 'K7QM');
+  assert.equal(roomCodeFromInput(`Wejdź: ${link} !`), 'K7QM');
 });
 
 test('pole kodu: wpisany kod jest ujednolicany', () => {

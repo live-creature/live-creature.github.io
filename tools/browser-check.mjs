@@ -90,8 +90,16 @@ const VIEWPORTS = Object.freeze({
 
 // Strony domyślne. Host nie ma własnego adresu, więc jego widok otwiera kliknięcie na ekranie
 // startowym — gdy zmieni się ten ekran, popraw tu selektor.
+const WAIT_FOR_LOBBY =
+  "const start = Date.now(); while (!document.querySelector('.lobby')) { if (Date.now() - start > 5000) throw new Error('brak poczekalni Pojedynku'); await new Promise((done) => setTimeout(done, 50)); }";
 const DEFAULT_PAGES = [
-  { name: 'start', path: './' },
+  // Ekran startowy z samym kaflem Zabawy (Pojedynek ukryty do E19-06) i z oboma kaflami (`?duel`, E10-04).
+  { name: 'start', path: './', separate: ['.start__header', '.start__mode', '.start__note', '.start__join'] },
+  {
+    name: 'start-duel',
+    path: './?duel',
+    separate: ['.start__header', '.start__mode', '.start__note', '.start__divider', '.start__join'],
+  },
   {
     name: 'host',
     path: './',
@@ -99,8 +107,27 @@ const DEFAULT_PAGES = [
     separate: ['.host__panel', '.host__actions'],
   },
   // Przy zablokowanej sygnalizacji gość pokazuje komunikat o błędzie połączenia — dzięki temu test
-  // sprawdza też, że komunikat mieści się obok kartki i narzędzi.
-  { name: 'guest', path: './?room=K7QM', separate: ['.guest__bar', '.guest__notice', '.guest__sheet', '.guest__tools'] },
+  // sprawdza też, że komunikat mieści się obok kartki i narzędzi. Link z trybem pokoju (E10-03) otwiera
+  // od razu ekran Zabawy; sam kod — widok dołączania, który czeka na tryb z powitania hosta.
+  {
+    name: 'guest',
+    path: './?room=K7QM&mode=play',
+    separate: ['.guest__bar', '.guest__notice', '.guest__sheet', '.guest__tools'],
+  },
+  { name: 'join', path: './?room=K7QM', separate: ['.guest__bar', '.guest__notice', '.guest__joining'] },
+  // Poczekalnia Pojedynku (E10-05): moduł trybu wczytuje się przez import(), więc krok czeka na jego widok.
+  {
+    name: 'duel-host',
+    path: './?duel',
+    action: `(async () => { document.querySelector('.start__mode--duel').click(); ${WAIT_FOR_LOBBY} })()`,
+    separate: ['.host__panel', '.lobby__place'],
+  },
+  {
+    name: 'duel-guest',
+    path: './?room=K7QM&mode=duel',
+    action: `(async () => { ${WAIT_FOR_LOBBY} })()`,
+    separate: ['.guest__bar', '.guest__notice', '.lobby__place'],
+  },
 ];
 // Serwer sygnalizacji, blokowany, gdy scenariusz nie ma "signaling": true — na dwa sposoby, bo blokada
 // DevTools (Network.setBlockedURLs) nie obejmuje WebSocketu, przez który host rejestruje pokój:

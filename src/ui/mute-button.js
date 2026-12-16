@@ -4,7 +4,7 @@
 // O wyciszeniu decyduje app.js (menedżer dźwięku ekranu) — przycisk zgłasza kliknięcie, a pokazuje to, co mu się
 // poda, więc nie rozejdzie się z tym, co naprawdę słychać.
 
-const MUTE_LABEL = 'Wycisz dźwięk';
+import { t } from '../i18n/i18n.js';
 
 /**
  * @param {{ className: string, onToggle: (muted: boolean) => void }} options
@@ -16,8 +16,8 @@ export function createMuteButton({ className, onToggle }) {
   button.type = 'button';
   button.className = `button button--small mute-button ${className}`;
   button.setAttribute('aria-pressed', 'false');
-  button.setAttribute('aria-label', MUTE_LABEL);
-  button.title = MUTE_LABEL;
+  button.setAttribute('aria-label', t('sound.mute'));
+  button.title = t('sound.mute');
   button.innerHTML = `
     <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"
       stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

@@ -115,12 +115,12 @@ const drawingField = field(validateSnapshot, ({ version, width, height, strokes 
 const creatureNumberField = field((value) =>
   problemIf(!(Number.isSafeInteger(value) && value >= 1), 'nieprawidłowy numer stworka'),
 );
-const behaviorField = field((value) =>
-  problemIf(
-    !(typeof value === 'string' && value.length <= MAX_NAME_LENGTH && NAME_PATTERN.test(value)),
-    'nieprawidłowa nazwa zachowania',
-  ),
-);
+const isName = (value) => typeof value === 'string' && value.length <= MAX_NAME_LENGTH && NAME_PATTERN.test(value);
+const behaviorField = field((value) => problemIf(!isName(value), 'nieprawidłowa nazwa zachowania'));
+// Tryb pokoju (D-22, E10-03) — identyfikator jak nazwa zachowania. Sito nie zna listy trybów: tryb, którego
+// gość nie zna (np. host w nowszej wersji aplikacji), rozpoznaje aplikacja gościa i mówi o nim czytelnie,
+// zamiast gubić całe powitanie jako błędną ramkę.
+const roomModeField = field((value) => problemIf(!isName(value), 'nieprawidłowy tryb pokoju'));
 // Węzły kręgosłupa [x0, y0, …] od głowy — w szkielecie spoczynkowe, w pozie bieżące.
 const SPINE = { minLength: 4, maxLength: 2 * MAX_SPINE_NODES, low: -MAX_SCENE_COORDINATE, high: MAX_SCENE_COORDINATE, pairs: true };
 const spineField = field((value) => problemIf(!isNumberList(value, SPINE), 'nieprawidłowy kręgosłup'));
@@ -209,9 +209,10 @@ function checkPoint({ x, y }) {
  * sprawdzenie całości (check: opis problemu albo null, po sprawdzeniu pól).
  */
 const MESSAGE_TYPES = Object.freeze({
-  // Inicjujące.
+  // Inicjujące. `welcome` niesie tryb pokoju (E10-03) — pole opcjonalne, więc wersja zostaje 1: brak znaczy
+  // host sprzed trybów, czyli Zabawę.
   hello: { from: GUEST, fields: {} },
-  welcome: { from: HOST, fields: {} },
+  welcome: { from: HOST, fields: { mode: optional(roomModeField) } },
   reject: { from: HOST, fields: { reason: oneOfField('room-busy', 'protocol') } },
   bye: { from: ANY, fields: {} },
   // Dane rysowania.
@@ -303,6 +304,15 @@ export function createGuestId(pick) {
 /** @param {unknown} value */
 export function isValidGuestId(value) {
   return typeof value === 'string' && GUEST_ID_PATTERN.test(value);
+}
+
+/**
+ * Czy to poprawny zapis trybu pokoju dla `welcome` (identyfikator `[a-z][a-z0-9-]*`). Nie mówi, czy aplikacja
+ * zna ten tryb — to wie tylko ona.
+ * @param {unknown} value
+ */
+export function isValidRoomMode(value) {
+  return isName(value);
 }
 
 /**

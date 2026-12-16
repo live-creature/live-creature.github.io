@@ -3,6 +3,7 @@
 // i blokuje stronę pod spodem. Domyślnie wybrana jest bezpieczna odpowiedź — rezygnacja.
 
 import { APP_CONFIG } from '../config/app-config.js';
+import { t } from '../i18n/i18n.js';
 
 let nextId = 1; // unikalne id tytułu i treści okna dla czytników ekranu
 
@@ -12,7 +13,7 @@ let nextId = 1; // unikalne id tytułu i treści okna dla czytników ekranu
  * @returns {{ ask: () => Promise<boolean>, destroy: () => void }}
  *   ask — otwiera okno; obietnica daje true tylko po wybraniu przycisku potwierdzenia
  */
-export function createConfirmDialog(container, { title, message, confirmLabel, cancelLabel = 'Anuluj' }) {
+export function createConfirmDialog(container, { title, message, confirmLabel, cancelLabel = t('dialog.cancel') }) {
   const id = `confirm-${nextId++}`;
   const dialog = document.createElement('dialog');
   dialog.className = 'confirm';

@@ -1,10 +1,10 @@
 {
-  "prelude": "/* Każde goto zaczyna od pustej kartki: rysunek zapisany w karcie (E3-07) wróciłby z poprzedniego kroku. Przywracanie po odświeżeniu sprawdza live-drawing.json. Pusta strona about:blank (przejście w goto) nie ma pamięci karty. */ try { sessionStorage.removeItem('live-creature.guestDrawing'); } catch {} /* Grubość kreski w pikselach CSS: suma pokrycia (alfa) w poziomej linii przez kreskę pionową, w oknie ±20 px wokół fx — wygładzanie krawędzi nie zmienia sumy. */ window.lineThicknessPx = (c, fx, fy) => { const scale = c.width / c.getBoundingClientRect().width, w = c.width, y = Math.round(fy * c.height), x0 = Math.round(fx * w), r = Math.round(20 * scale), t = document.createElement('canvas'); t.width = w; t.height = 1; const g = t.getContext('2d'); g.drawImage(c, 0, y, w, 1, 0, 0, w, 1); const d = g.getImageData(0, 0, w, 1).data; let sum = 0; for (let x = Math.max(0, x0 - r); x < Math.min(w, x0 + r); x += 1) sum += d[x * 4 + 3] / 255; return sum / scale; }; window.penState = () => [...document.querySelectorAll('.pen')].map((b) => b.dataset.pen + ':' + b.getAttribute('aria-pressed')).join(' '); window.sheetPixels = () => { const c = document.querySelector('.guest__sheet canvas'), t = document.createElement('canvas'); t.width = c.width; t.height = c.height; const g = t.getContext('2d'); g.drawImage(c, 0, 0); return { w: t.width, h: t.height, d: g.getImageData(0, 0, t.width, t.height).data }; }; window.expectInk = (want) => { const { w, h, d } = sheetPixels(); const ink = (fx, fy) => { const x = Math.min(w - 4, Math.max(3, Math.round(fx * w))), y = Math.min(h - 4, Math.max(3, Math.round(fy * h))); for (let dy = -3; dy <= 3; dy += 1) for (let dx = -3; dx <= 3; dx += 1) if (d[((y + dy) * w + x + dx) * 4 + 3] > 0) return true; return false; }; const wrong = Object.entries(want).filter(([, [fx, fy, on]]) => ink(fx, fy) !== on).map(([name]) => name); if (wrong.length) throw new Error('zły tusz: ' + wrong.join(', ')); }; window.inkRows = () => { const { w, h, d } = sheetPixels(); let first = -1, last = -1; for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) if (d[(y * w + x) * 4 + 3] > 0) { if (first < 0) first = y; last = y; } return first < 0 ? null : [first / h, last / h]; }; /* Gest dwoma palcami: liczy dotknięcia drugim palcem (dowód, że gest dotarł do strony — bez tego brak powiększenia niczego by nie dowodził) i anulowania wskaźnika (przeglądarka przejęła gest). */ window.twoFingerStarts = 0; window.pointerCancels = 0; addEventListener('touchstart', (e) => { if (e.touches.length === 2) twoFingerStarts += 1; }, { capture: true, passive: true }); addEventListener('pointercancel', () => { pointerCancels += 1; }, { capture: true, passive: true }); window.expectPinchBlocked = (gestures) => { if (twoFingerStarts !== gestures) throw new Error('gest dwoma palcami nie dotarł do strony (' + twoFingerStarts + ' z ' + gestures + ') — krok niczego nie sprawdził'); if (visualViewport.scale !== 1) throw new Error('strona powiększona: skala ' + visualViewport.scale.toFixed(2)); if (pointerCancels) throw new Error('przeglądarka przejęła gest (pointercancel: ' + pointerCancels + ')'); }; window.sheetAspect = () => { const s = document.querySelector('.guest__sheet').getBoundingClientRect(); return s.width / s.height; }; window.expectEmptyState = (empty) => { const q = (s) => document.querySelector(s); if (q('.guest__hint').hidden === empty) throw new Error(empty ? 'brak podpowiedzi na pustej kartce' : 'podpowiedź na niepustej kartce'); if (q('.guest__undo').disabled !== empty || q('.guest__clear').disabled !== empty) throw new Error(empty ? 'przyciski włączone przy pustej kartce' : 'przyciski wyłączone przy niepustej kartce'); }; /* Sygnalizacja jest zablokowana (browser-check), więc gość zawsze kończy na komunikacie o błędzie; opóźnienie o 1 s ustala, że komunikat przychodzi w trakcie przytrzymanej kreski. */ const realFetch = window.fetch; window.fetch = (url, init) => String(url).includes('0.peerjs.com') ? new Promise((done) => setTimeout(done, 1000)).then(() => realFetch(url, init)) : realFetch(url, init); /* Pełny ekran (E3-11): Edge bez okna zawsze go odmawia (not granted), więc kroki pełnego ekranu podstawiają przeglądarkę — zapisują wywołania, a fullscreenElement i zdarzenie fullscreenchange zmieniają chwilę później, jak prawdziwa. Prawdziwe przełączenie sprawdza telefon. */ window.fakeFullscreen = () => { const calls = []; let element = null; const change = (next) => setTimeout(() => { element = next; document.dispatchEvent(new Event('fullscreenchange')); }); Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => element }); Element.prototype.requestFullscreen = function (options) { calls.push('wejście ' + this.localName + ' ' + (options?.navigationUI ?? '-')); change(this); return Promise.resolve(); }; document.exitFullscreen = () => { calls.push('wyjście'); change(null); return Promise.resolve(); }; return { calls, exitByBrowser: () => change(null) }; }; window.expectFullscreen = (pressed, calls) => { const b = document.querySelector('.guest__fullscreen'), icon = [...b.querySelectorAll('path')].filter((p) => getComputedStyle(p).display !== 'none').map((p) => p.getAttribute('class')).join(' '); if (b.getAttribute('aria-pressed') !== String(pressed) || icon !== (pressed ? 'fullscreen-exit' : 'fullscreen-enter')) throw new Error('przycisk: aria-pressed ' + b.getAttribute('aria-pressed') + ', ikona ' + icon); const done = window.fullscreenFake.calls.join(', '); if (calls !== undefined && done !== calls) throw new Error('wywołania: ' + (done || 'brak')); return done || 'bez wywołań'; }; window.noticeShown = async () => { for (let i = 0; i < 100 && !document.querySelector('.guest__notice:not([hidden])'); i += 1) await new Promise((done) => setTimeout(done, 50)); if (!document.querySelector('.guest__notice:not([hidden])')) throw new Error('brak komunikatu o połączeniu'); }; window.expectFullscreenPlace = () => { const q = (s) => document.querySelector(s), b = q('.guest__fullscreen'), room = q('.guest__room'), text = q('.status__text'), r = room.getBoundingClientRect(), f = b.getBoundingClientRect(), s = q('.guest__status').getBoundingClientRect(), bar = q('.guest__bar').getBoundingClientRect(); if (b.hidden || f.width === 0) throw new Error('brak przycisku pełnego ekranu'); if (f.left < r.right || f.left - r.right > 12 || f.right > s.left) throw new Error('przycisk nie stoi tuż za kodem pokoju: kod do ' + r.right.toFixed(1) + ', przycisk ' + f.left.toFixed(1) + '–' + f.right.toFixed(1) + ', status od ' + s.left.toFixed(1)); if (Math.abs(f.top + f.bottom - bar.top - bar.bottom) > 2) throw new Error('przycisk poza środkiem paska'); if (room.scrollWidth > room.clientWidth) throw new Error('kod pokoju ucięty'); /* Najdłuższy status gościa (status-ui.js) musi się zmieścić obok przycisku. */ const shown = text.textContent; text.textContent = 'Przygotowuję połączenie'; const cut = text.scrollWidth > text.clientWidth; text.textContent = shown; if (cut) throw new Error('najdłuższy status ucięty'); return 'przycisk ' + Math.round(f.width) + '×' + Math.round(f.height) + ' px tuż za kodem, pasek ' + Math.round(bar.width) + '×' + Math.round(bar.height) + ' px'; };",
+  "prelude": "/* Każde goto zaczyna od pustej kartki: rysunek zapisany w karcie (E3-07) wróciłby z poprzedniego kroku. Przywracanie po odświeżeniu sprawdza live-drawing.json. Pusta strona about:blank (przejście w goto) nie ma pamięci karty. */ try { sessionStorage.removeItem('live-creature.guestDrawing'); } catch {} /* Grubość kreski w pikselach CSS: suma pokrycia (alfa) w poziomej linii przez kreskę pionową, w oknie ±20 px wokół fx — wygładzanie krawędzi nie zmienia sumy. */ window.lineThicknessPx = (c, fx, fy) => { const scale = c.width / c.getBoundingClientRect().width, w = c.width, y = Math.round(fy * c.height), x0 = Math.round(fx * w), r = Math.round(20 * scale), t = document.createElement('canvas'); t.width = w; t.height = 1; const g = t.getContext('2d'); g.drawImage(c, 0, y, w, 1, 0, 0, w, 1); const d = g.getImageData(0, 0, w, 1).data; let sum = 0; for (let x = Math.max(0, x0 - r); x < Math.min(w, x0 + r); x += 1) sum += d[x * 4 + 3] / 255; return sum / scale; }; window.penState = () => [...document.querySelectorAll('.pen')].map((b) => b.dataset.pen + ':' + b.getAttribute('aria-pressed')).join(' '); window.sheetPixels = () => { const c = document.querySelector('.guest__sheet canvas'), t = document.createElement('canvas'); t.width = c.width; t.height = c.height; const g = t.getContext('2d'); g.drawImage(c, 0, 0); return { w: t.width, h: t.height, d: g.getImageData(0, 0, t.width, t.height).data }; }; window.expectInk = (want) => { const { w, h, d } = sheetPixels(); const ink = (fx, fy) => { const x = Math.min(w - 4, Math.max(3, Math.round(fx * w))), y = Math.min(h - 4, Math.max(3, Math.round(fy * h))); for (let dy = -3; dy <= 3; dy += 1) for (let dx = -3; dx <= 3; dx += 1) if (d[((y + dy) * w + x + dx) * 4 + 3] > 0) return true; return false; }; const wrong = Object.entries(want).filter(([, [fx, fy, on]]) => ink(fx, fy) !== on).map(([name]) => name); if (wrong.length) throw new Error('zły tusz: ' + wrong.join(', ')); }; window.inkRows = () => { const { w, h, d } = sheetPixels(); let first = -1, last = -1; for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) if (d[(y * w + x) * 4 + 3] > 0) { if (first < 0) first = y; last = y; } return first < 0 ? null : [first / h, last / h]; }; /* Gest dwoma palcami: liczy dotknięcia drugim palcem (dowód, że gest dotarł do strony — bez tego brak powiększenia niczego by nie dowodził) i anulowania wskaźnika (przeglądarka przejęła gest). */ window.twoFingerStarts = 0; window.pointerCancels = 0; addEventListener('touchstart', (e) => { if (e.touches.length === 2) twoFingerStarts += 1; }, { capture: true, passive: true }); addEventListener('pointercancel', () => { pointerCancels += 1; }, { capture: true, passive: true }); window.expectPinchBlocked = (gestures) => { if (twoFingerStarts !== gestures) throw new Error('gest dwoma palcami nie dotarł do strony (' + twoFingerStarts + ' z ' + gestures + ') — krok niczego nie sprawdził'); if (visualViewport.scale !== 1) throw new Error('strona powiększona: skala ' + visualViewport.scale.toFixed(2)); if (pointerCancels) throw new Error('przeglądarka przejęła gest (pointercancel: ' + pointerCancels + ')'); }; window.sheetAspect = () => { const s = document.querySelector('.guest__sheet').getBoundingClientRect(); return s.width / s.height; }; window.expectEmptyState = (empty) => { const q = (s) => document.querySelector(s); if (q('.guest__hint').hidden === empty) throw new Error(empty ? 'brak podpowiedzi na pustej kartce' : 'podpowiedź na niepustej kartce'); if (q('.guest__undo').disabled !== empty || q('.guest__clear').disabled !== empty) throw new Error(empty ? 'przyciski włączone przy pustej kartce' : 'przyciski wyłączone przy niepustej kartce'); }; /* Sygnalizacja jest zablokowana (browser-check), więc gość zawsze kończy na komunikacie o błędzie; opóźnienie o 1 s ustala, że komunikat przychodzi w trakcie przytrzymanej kreski. */ const realFetch = window.fetch; window.fetch = (url, init) => String(url).includes('0.peerjs.com') ? new Promise((done) => setTimeout(done, 1000)).then(() => realFetch(url, init)) : realFetch(url, init); /* Pełny ekran (E3-11): Edge bez okna zawsze go odmawia (not granted), więc kroki pełnego ekranu podstawiają przeglądarkę — zapisują wywołania, a fullscreenElement i zdarzenie fullscreenchange zmieniają chwilę później, jak prawdziwa. Prawdziwe przełączenie sprawdza telefon. */ window.fakeFullscreen = () => { const calls = []; let element = null; const change = (next) => setTimeout(() => { element = next; document.dispatchEvent(new Event('fullscreenchange')); }); Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => element }); Element.prototype.requestFullscreen = function (options) { calls.push('wejście ' + this.localName + ' ' + (options?.navigationUI ?? '-')); change(this); return Promise.resolve(); }; document.exitFullscreen = () => { calls.push('wyjście'); change(null); return Promise.resolve(); }; return { calls, exitByBrowser: () => change(null) }; }; window.expectFullscreen = (pressed, calls) => { const b = document.querySelector('.guest__fullscreen'), icon = [...b.querySelectorAll('path')].filter((p) => getComputedStyle(p).display !== 'none').map((p) => p.getAttribute('class')).join(' '); if (b.getAttribute('aria-pressed') !== String(pressed) || icon !== (pressed ? 'fullscreen-exit' : 'fullscreen-enter')) throw new Error('przycisk: aria-pressed ' + b.getAttribute('aria-pressed') + ', ikona ' + icon); const done = window.fullscreenFake.calls.join(', '); if (calls !== undefined && done !== calls) throw new Error('wywołania: ' + (done || 'brak')); return done || 'bez wywołań'; }; window.noticeShown = async () => { for (let i = 0; i < 100 && !document.querySelector('.guest__notice:not([hidden])'); i += 1) await new Promise((done) => setTimeout(done, 50)); if (!document.querySelector('.guest__notice:not([hidden])')) throw new Error('brak komunikatu o połączeniu'); }; window.expectFullscreenPlace = () => { const q = (s) => document.querySelector(s), b = q('.guest__fullscreen'), room = q('.guest__room'), text = q('.status__text'), r = room.getBoundingClientRect(), f = b.getBoundingClientRect(), s = q('.guest__status').getBoundingClientRect(), bar = q('.guest__bar').getBoundingClientRect(); if (b.hidden || f.width === 0) throw new Error('brak przycisku pełnego ekranu'); if (f.left < r.right || f.left - r.right > 12 || f.right > s.left) throw new Error('przycisk nie stoi tuż za kodem pokoju: kod do ' + r.right.toFixed(1) + ', przycisk ' + f.left.toFixed(1) + '–' + f.right.toFixed(1) + ', status od ' + s.left.toFixed(1)); if (Math.abs(f.top + f.bottom - bar.top - bar.bottom) > 2) throw new Error('przycisk poza środkiem paska'); if (room.scrollWidth > room.clientWidth) throw new Error('kod pokoju ucięty'); /* Najdłuższy status gościa (status-ui.js) musi się zmieścić obok przycisku. */ const shown = text.textContent; text.textContent = 'Preparing connection'; const cut = text.scrollWidth > text.clientWidth; text.textContent = shown; if (cut) throw new Error('najdłuższy status ucięty'); return 'przycisk ' + Math.round(f.width) + '×' + Math.round(f.height) + ' px tuż za kodem, pasek ' + Math.round(bar.width) + '×' + Math.round(bar.height) + ' px'; };",
   "steps": [
     {
       "label": "rysowanie myszą @ desktop",
       "viewport": "desktop",
-      "goto": "./?room=K7QM",
+      "goto": "./?room=K7QM&mode=play",
       "pointer": [
         { "type": "mouse", "target": ".guest__sheet", "path": [[0.2, 0.3], [0.5, 0.6], [0.8, 0.3]] },
         { "type": "mouse", "target": ".guest__sheet", "path": [[0.5, 0.4], [0.5, -0.05]] },
@@ -18,7 +18,7 @@
     {
       "label": "szybka kreska: łuki zamiast łamanej @ desktop",
       "viewport": "desktop",
-      "goto": "./?room=K7QM",
+      "goto": "./?room=K7QM&mode=play",
       "pointer": { "type": "mouse", "target": ".guest__sheet", "steps": 1, "path": [[0.65, 0.5], [0.6061, 0.7121], [0.5, 0.8], [0.3939, 0.7121], [0.35, 0.5], [0.3939, 0.2879], [0.5, 0.2], [0.6061, 0.2879], [0.65, 0.5]] },
       "eval": "(() => { expectInk({ 'środek boku ośmiokąta (67,5°)': [0.553, 0.7561, true], 'środek boku ośmiokąta (247,5°)': [0.447, 0.2439, true], 'wierzchołek 90°': [0.5, 0.8, false], 'wierzchołek 270°': [0.5, 0.2, false] }); return 'osiem rzadkich punktów daje koło, nie ośmiokąt'; })()",
       "shot": "drawing-fast-circle"
@@ -26,7 +26,7 @@
     {
       "label": "rysowanie myszą @ phone",
       "viewport": "phone",
-      "goto": "./?room=K7QM",
+      "goto": "./?room=K7QM&mode=play",
       "pointer": { "type": "mouse", "target": ".guest__sheet", "path": [[0.2, 0.2], [0.8, 0.8]] },
       "eval": "(() => { window.portraitAspect = sheetAspect(); const s = document.querySelector('.guest__sheet').getBoundingClientRect(); return 'kartka ' + Math.round(s.width) + '×' + Math.round(s.height); })()",
       "separate": [".guest__bar", ".guest__notice", ".guest__sheet", ".guest__tools"],
@@ -42,7 +42,7 @@
     {
       "label": "dotyk: pełne kreski, także poza kartkę @ phone",
       "viewport": "phone",
-      "goto": "./?room=K7QM",
+      "goto": "./?room=K7QM&mode=play",
       "pointer": [
         { "type": "touch", "target": ".guest__sheet", "path": [[0.2, 0.2], [0.8, 0.8]] },
         { "type": "touch", "target": ".guest__sheet", "path": [[0.7, 0.5], [0.7, -0.05]] }
@@ -53,7 +53,7 @@
     {
       "label": "dotyk: długie przytrzymanie przed ruchem @ phone",
       "viewport": "phone",
-      "goto": "./?room=K7QM",
+      "goto": "./?room=K7QM&mode=play",
       "pointer": { "type": "touch", "target": ".guest__sheet", "path": [[0.3, 0.2], [0.3, 0.8]], "holdMs": 1000 },
       "eval": "(() => { const rows = inkRows(); if (!rows || rows[1] < 0.78) throw new Error('kreska urwana na ' + (rows ? rows[1].toFixed(2) : '0') + ' wysokości'); if (getSelection().toString()) throw new Error('zaznaczony tekst: ' + getSelection()); return 'kreska po przytrzymaniu cała'; })()",
       "shot": "drawing-long-press"
@@ -61,7 +61,7 @@
     {
       "label": "komunikat w trakcie kreski czeka na jej koniec @ phone",
       "viewport": "phone",
-      "goto": "./?room=K7QM",
+      "goto": "./?room=K7QM&mode=play",
       "pointer": { "type": "touch", "target": ".guest__sheet", "path": [[0.5, 0.15], [0.5, 0.85]], "holdMs": 1500 },
       "eval": "(() => { if (document.querySelector('.guest__notice').hidden) throw new Error('komunikat o błędzie połączenia nie pojawił się'); expectInk({ 'początek kreski': [0.5, 0.15, true], 'środek kreski': [0.5, 0.5, true], 'koniec kreski pod palcem': [0.5, 0.85, true] }); return 'kartka nie przesunęła się pod palcem, komunikat po puszczeniu'; })()",
       "checkOverflow": true,
@@ -71,7 +71,7 @@
     {
       "label": "mysz: przeciągnięcie z kartki na tekst paska @ desktop",
       "viewport": "desktop",
-      "goto": "./?room=K7QM",
+      "goto": "./?room=K7QM&mode=play",
       "pointer": { "type": "mouse", "target": ".guest__sheet", "path": [[0.5, 0.5], [-0.05, -0.05]] },
       "eval": "(() => { if (getSelection().toString()) throw new Error('zaznaczony tekst: ' + getSelection()); const e = new MouseEvent('contextmenu', { bubbles: true, cancelable: true }); document.querySelector('.guest__sheet canvas').dispatchEvent(e); if (!e.defaultPrevented) throw new Error('menu kontekstowe na kartce nie jest zablokowane'); return 'bez zaznaczenia i bez menu kontekstowego'; })()",
       "shot": "drawing-select"
@@ -79,7 +79,7 @@
     {
       "label": "cofnij: pierwsza kreska @ phone",
       "viewport": "phone",
-      "goto": "./?room=K7QM",
+      "goto": "./?room=K7QM&mode=play",
       "pointer": { "type": "touch", "target": ".guest__sheet", "path": [[0.2, 0.3], [0.4, 0.3]] }
     },
     {
@@ -145,7 +145,7 @@
     {
       "label": "kreska w pionie przed obrotem",
       "viewport": "phone",
-      "goto": "./?room=K7QM",
+      "goto": "./?room=K7QM&mode=play",
       "pointer": { "type": "touch", "target": ".guest__sheet", "path": [[0.3, 0.3], [0.6, 0.6]] }
     },
     {
@@ -162,13 +162,13 @@
     {
       "label": "pusta kartka w poziomie",
       "viewport": "phone-landscape",
-      "goto": "./?room=K7QM",
+      "goto": "./?room=K7QM&mode=play",
       "eval": "(() => { const a = sheetAspect(); if (Math.abs(a - 2) > 0.01) throw new Error('proporcje pustej kartki: ' + a.toFixed(3)); expectEmptyState(true); return 'proporcje ' + a.toFixed(3); })()"
     },
     {
       "label": "pióro: trzy grubości, domyślnie średnie, w jednym rzędzie z Cofnij i Wyczyść @ phone",
       "viewport": "phone",
-      "goto": "./?room=K7QM",
+      "goto": "./?room=K7QM&mode=play",
       "eval": "(async () => { /* Najpierw komunikat o braku sygnalizacji: pojawia się z opóźnieniem i zmniejsza kartkę, a z nią narysowane kreski — pomiar grubości byłby zaniżony. */ for (let i = 0; i < 100 && !document.querySelector('.guest__notice:not([hidden])'); i += 1) await new Promise((done) => setTimeout(done, 50)); if (!document.querySelector('.guest__notice:not([hidden])')) throw new Error('brak komunikatu o połączeniu'); if (penState() !== 'thin:false medium:true thick:false eraser:false') throw new Error('pióro: ' + penState()); const right = document.querySelector('.guest__clear').getBoundingClientRect().right; if (right > innerWidth) throw new Error('Wyczyść poza ekranem: ' + right); return penState(); })()",
       "checkOverflow": true,
       "separate": [".guest__bar", ".guest__notice", ".guest__sheet", ".pens", ".guest__undo", ".guest__clear"],
@@ -202,7 +202,7 @@
     {
       "label": "gumka: czwarty przycisk przełącznika, pasek mieści się w marginesach @ phone",
       "viewport": "phone",
-      "goto": "./?room=K7QM",
+      "goto": "./?room=K7QM&mode=play",
       "eval": "(async () => { /* Najpierw komunikat o braku sygnalizacji — przesuwa kartkę (jak w krokach pióra). */ for (let i = 0; i < 100 && !document.querySelector('.guest__notice:not([hidden])'); i += 1) await new Promise((done) => setTimeout(done, 50)); if (penState() !== 'thin:false medium:true thick:false eraser:false') throw new Error('przełącznik: ' + penState()); const tools = document.querySelector('.guest__tools'), cs = getComputedStyle(tools), t = tools.getBoundingClientRect(), first = document.querySelector('.pens').getBoundingClientRect(), last = document.querySelector('.guest__clear').getBoundingClientRect(); if (first.left < t.left + parseFloat(cs.paddingLeft) - 0.5 || last.right > t.right - parseFloat(cs.paddingRight) + 0.5) throw new Error('przyciski wychodzą poza margines paska: ' + first.left.toFixed(1) + '–' + last.right.toFixed(1) + ' z ' + t.width); return penState(); })()",
       "checkOverflow": true,
       "separate": [".pens", ".guest__undo", ".guest__clear"]
@@ -254,7 +254,7 @@
     {
       "label": "pełny ekran: przycisk tuż za kodem pokoju, kod i status widać w całości @ phone",
       "viewport": "phone",
-      "goto": "./?room=K7QM",
+      "goto": "./?room=K7QM&mode=play",
       "eval": "(async () => { await noticeShown(); window.fullscreenFake = fakeFullscreen(); expectFullscreen(false, ''); return expectFullscreenPlace(); })()",
       "checkOverflow": true,
       "separate": [".guest__room", ".guest__fullscreen", ".guest__status", ".guest__notice", ".guest__sheet", ".guest__tools"],
@@ -287,7 +287,7 @@
     {
       "label": "pełny ekran w poziomie: przycisk za kodem, pasek obok narzędzi @ phone-landscape",
       "viewport": "phone-landscape",
-      "goto": "./?room=K7QM",
+      "goto": "./?room=K7QM&mode=play",
       "eval": "(async () => { await noticeShown(); return expectFullscreenPlace(); })()",
       "checkOverflow": true,
       "separate": [".guest__room", ".guest__fullscreen", ".guest__status", ".guest__notice", ".guest__sheet", ".pens", ".guest__undo", ".guest__clear"],
@@ -296,7 +296,7 @@
     {
       "label": "bez powiększania palcami: gest na pasku narzędzi",
       "viewport": "phone",
-      "goto": "./?room=K7QM",
+      "goto": "./?room=K7QM&mode=play",
       "pinch": { "target": ".guest__tools", "scale": 2 },
       "eval": "(() => { expectPinchBlocked(1); return 'skala 1'; })()"
     },

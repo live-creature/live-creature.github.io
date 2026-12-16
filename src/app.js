@@ -1,8 +1,11 @@
-// Punkt wejścia aplikacji: inicjalizacja, łączenie modułów i cykl życia widoków.
+// Punkt wejścia aplikacji: inicjalizacja, łączenie modułów i cykl życia ekranów.
 // Nie zawiera fizyki ani szczegółów protokołu (§3.3). Nic nie robi przy imporcie —
 // startuje dopiero po wywołaniu startApp() z index.html. Jako punkt wejścia dotyka przeglądarki
 // wprost: adresu strony, historii, pamięci karty (sessionStorage), gestów na oknie (odblokowanie dźwięku)
 // i globalnych błędów (§4.1).
+// Ekrany hosta i gościa to powłoka pokoju wspólna dla trybów (D-22): sesja sieci, stan połączenia i jego napis
+// (connectionStatusLabel), kod i link, pamięć karty i dźwięk ekranu. Widok, rysunek i to, co dzieje się w pokoju,
+// daje tryb z modes/ — jego ekran wypełnia powłokę (opis ekranu: modes/play-mode.js).
 
 import { APP_CONFIG } from './config/app-config.js';
 import { logger } from './utils/logger.js';
@@ -16,20 +19,45 @@ import {
   isValidRoomCode,
   roomCodeFromInput,
   roomCodeFromSearch,
+  roomModeFromSearch,
 } from './network/network.js';
-import { createGuestCreatureSession, createHostCreatureSession } from './network/creature-session.js';
 import { UNLOCK_EVENTS, audioSupported, createAudioManager } from './audio/audio-manager.js';
-import { playAnimate } from './audio/sounds.js';
-import { keepDrawing } from './drawing/drawing-storage.js';
-import { createDrawing } from './drawing/strokes.js';
-import { BEHAVIOR_NAMES, createCreature, createCreatureMirror } from './creature/creature.js';
+import * as playMode from './modes/play-mode.js';
+import { createJoinView } from './ui/join-ui.js';
+import { createLoadFailedView, createLoadingView } from './ui/loading-ui.js';
 import { createStartView } from './ui/start-ui.js';
-import { createHostView } from './ui/host-ui.js';
-import { createGuestView } from './ui/guest-ui.js';
 import { connectionNotice, connectionStatusLabel } from './ui/status-ui.js';
 
+// Tryby pokoju (D-22, E10-03): identyfikator — w linku gościa (`&mode=`), we wpisie historii hosta i w powitaniu
+// (K-2) — i wczytanie modułu z ekranami hosta i gościa (modes/). Tryb jest cechą pokoju: wybiera go host, a gość
+// dostaje go w powitaniu. Zabawa jest w paczce startowej (import statyczny), a Pojedynek wczytuje się przez import()
+// dopiero przy wejściu w tryb (E10-05, §3.6) — strona Zabawy nie pobiera ukrytej gry.
+const ROOM_MODES = Object.freeze({
+  play: async () => playMode,
+  duel: () => import('./modes/fight-mode.js'),
+});
+// Moduły trybów już w pamięci: ekran takiego trybu powstaje od razu, bez widoku wczytywania — Zabawa zawsze, więc
+// działa jak przed etapem 10.
+const loadedModes = new Map([['play', playMode]]);
+/** @returns {Promise<typeof playMode>} moduł trybu (po wczytaniu także w loadedModes) */
+const loadMode = async (mode) => {
+  const module = await ROOM_MODES[mode]();
+  loadedModes.set(mode, module);
+  return module;
+};
+// Tryb pokoju sprzed E10-03 — wpis historii hosta i powitanie bez trybu znaczą Zabawę, jedyny tryb tamtej wersji.
+const DEFAULT_MODE = 'play';
+const isRoomMode = (mode) => typeof mode === 'string' && Object.hasOwn(ROOM_MODES, mode);
+
+// Kafle ekranu startowego (E10-04), w tej kolejności. Pojedynek w budowie jest ukryty na publicznej stronie
+// do E19-06 (D-22): kafel pokazuje przełącznik w ustawieniach albo `duel` w adresie strony startowej (np. `/?duel`).
+// Sam adres, bez pamięci karty: usunięty z adresu przełącznik od razu chowa kafel.
+const startTiles = () =>
+  APP_CONFIG.modes.showDuel || new URLSearchParams(window.location.search).has('duel') ? ['play', 'duel'] : ['play'];
+
 // Widok hosta ma własny wpis w historii (ten sam adres, inny stan): „Wstecz” wraca z niego
-// do ekranu startowego, zamiast wyrzucać ze strony.
+// do ekranu startowego, zamiast wyrzucać ze strony. Wpis niesie tryb pokoju, więc odświeżona strona
+// i „Dalej” otwierają pokój w tym samym trybie.
 const HOST_HISTORY_STATE = 'host';
 
 // Identyfikator gościa w pamięci karty: ta sama karta po odświeżeniu to ten sam gość, więc host podmienia
@@ -53,19 +81,6 @@ const HOST_ROOM_KEY = 'live-creature.hostRoom';
 // nowa karta zaczyna z dźwiękiem.
 const MUTED_KEY = 'live-creature.muted';
 
-// Zegar strony dla sesji stworka (E7-00): takt póz hosta (setInterval) i klatki pompy punktu gościa
-// (requestAnimationFrame). Sesja stworka nie zna przeglądarki — dostaje go stąd, a w testach atrapę.
-const PAGE_CLOCK = Object.freeze({
-  every(ms, callback) {
-    const id = setInterval(callback, ms);
-    return () => clearInterval(id);
-  },
-  nextFrame(callback) {
-    const id = requestAnimationFrame(callback);
-    return () => cancelAnimationFrame(id);
-  },
-});
-
 /**
  * Uruchamia aplikację w podanym kontenerze.
  * @param {HTMLElement} root
@@ -76,36 +91,79 @@ export function startApp(root) {
   root.replaceChildren();
 
   let current = null;
+  // Numer przejścia między ekranami: moduł trybu, który przyszedł po kolejnym przejściu („Wstecz”, inny kafel),
+  // nie buduje już swojego ekranu.
+  let navigation = 0;
   // Jeden ekran naraz: poprzedni sprząta swoje elementy, nasłuchiwacze i połączenia, zanim powstanie następny.
   const show = (createScreen) => {
+    navigation += 1;
     current?.destroy();
     current = createScreen();
   };
+  // Ekran trybu (E10-05): z modułem w pamięci powstaje od razu, a inaczej najpierw widok wczytywania i import().
+  // Nowy ekran dostaje fokus, jeśli go przyjmuje (widok hosta): przycisk z fokusem zniknął razem z poprzednim
+  // ekranem, a fokus na <body> czytnik ekranu by przeoczył.
+  const showMode = (mode, createScreen) => {
+    const open = (module) => {
+      show(() => createScreen(module));
+      current.focus?.();
+    };
+    if (loadedModes.has(mode)) {
+      open(loadedModes.get(mode));
+      return;
+    }
+    show(() => createLoadingView(root));
+    const ticket = navigation;
+    loadMode(mode).then(
+      (module) => {
+        if (ticket === navigation) open(module);
+      },
+      (error) => {
+        logger.error('app', `Nie wczytałem trybu „${mode}”: ${error instanceof Error ? error.message : error}`);
+        if (ticket !== navigation) return;
+        const notice = connectionNotice('host', 'mode-load', { reload: () => window.location.reload() });
+        show(() => createLoadFailedView(root, notice));
+      },
+    );
+  };
   const startPath = () => window.location.pathname;
 
-  const showGuest = (roomCode) =>
-    show(() =>
+  // mode — tryb z podpowiedzi w linku, gdy aplikacja go zna; null — gość czeka na tryb z powitania.
+  const showGuest = (roomCode, mode = null) => {
+    const open = (module = null) =>
       openGuestScreen(root, roomCode, {
+        mode,
+        module,
         debug,
         // Nowy wpis w historii: „Wstecz” wraca do pokoju, z którego gość wyszedł poprawić kod.
         onChangeCode: () => {
           window.history.pushState(null, '', startPath());
           showStart({ code: roomCode });
         },
-      }),
-    );
-  const showHost = () => {
-    show(() => openHostScreen(root, { debug }));
-    // Przycisk z fokusem zniknął razem z ekranem startowym — fokus przechodzi na nowy widok,
-    // inaczej spadłby na <body>, a czytnik ekranu nie zauważyłby zmiany.
-    current.focus();
+        // Powitanie podało inny znany tryb niż podpowiedź z linku: adres dostaje tryb hosta, a ekran powstaje
+        // od nowa razem z połączeniem — rysunek i to, co płynie przez połączenie, należą do trybu.
+        onModeChange: (next) => {
+          window.history.replaceState(null, '', guestSearch(roomCode, next));
+          showGuest(roomCode, next);
+        },
+      });
+    if (mode) showMode(mode, open);
+    else show(() => open());
   };
-  const showStart = (options = {}) =>
+  const showHost = (mode) => showMode(mode, (module) => openHostScreen(root, module, { mode, debug }));
+  // Ekran startowy to karta bez pokoju hosta: kod pokoju, który przeżył w pamięci karty bez ekranu hosta (odświeżony
+  // pokój Pojedynku, z którego host wyszedł „Wstecz” w trakcie wczytywania albo po błędzie, wpis z nieznanym trybem),
+  // nie może trafić do następnego pokoju — gość tamtego pokoju wszedłby do nowego (audyt E10, §1.2).
+  const showStart = (options = {}) => {
+    removeTabItem(tabStorage(), HOST_ROOM_KEY);
     show(() =>
       createStartView(root, {
-        onCreateRoom: () => {
-          window.history.pushState({ view: HOST_HISTORY_STATE }, '');
-          showHost();
+        modes: startTiles(),
+        // Wpis historii hosta z trybem kafla, a widok wybiera route() — ta sama decyzja co przy odświeżeniu:
+        // tryb, którego ta wersja nie ma, wraca do ekranu startowego.
+        onCreateRoom: (mode) => {
+          window.history.pushState({ view: HOST_HISTORY_STATE, mode }, '');
+          route();
         },
         // Pole przyjmuje kod albo cały wklejony link; poprawny kod prowadzi pod ten sam adres co link —
         // jedna ścieżka wejścia, a odświeżenie strony zostawia gościa w pokoju.
@@ -117,20 +175,34 @@ export function startApp(root) {
         ...options,
       }),
     );
+  };
 
-  // `?room=KOD` to gość; wpis historii z „Utwórz pokój” — host (własnego adresu nie ma);
-  // poza tym ekran startowy. Ta sama decyzja zapada przy starcie, odświeżeniu i „Wstecz”/„Dalej”.
+  // `?room=KOD` to gość; wpis historii z kafla trybu — host (własnego adresu nie ma);
+  // poza tym ekran startowy. Ta sama decyzja zapada przy starcie, odświeżeniu, „Wstecz”/„Dalej” i utworzeniu pokoju.
   const route = () => {
-    const roomCode = roomCodeFromSearch(window.location.search);
+    const search = window.location.search;
+    const roomCode = roomCodeFromSearch(search);
     if (roomCode && isValidRoomCode(roomCode)) {
-      showGuest(roomCode);
+      // Podpowiedź trybu z linku (E10-03): znany tryb — od razu jego ekran; brak albo tryb nieznany — widok
+      // dołączania, a tryb przyjdzie w powitaniu (prawdą jest zawsze tryb hosta, K-2).
+      const hint = roomModeFromSearch(search);
+      showGuest(roomCode, isRoomMode(hint) ? hint : null);
     } else if (roomCode) {
       // Zły kod z linku: ekran startowy z tym kodem do poprawienia, a adres już bez niego —
       // odświeżenie nie powtórzy błędu.
       window.history.replaceState(null, '', startPath());
       showStart({ code: roomCode, codeInvalid: true });
     } else if (window.history.state?.view === HOST_HISTORY_STATE) {
-      showHost();
+      // Wpis sprzed E10-03 nie ma trybu — to Zabawa. Pokoju w trybie, którego ta wersja nie zna (wpis z innej
+      // wersji aplikacji), nie da się otworzyć: wpis wraca do ekranu startowego.
+      const mode = window.history.state.mode ?? DEFAULT_MODE;
+      if (isRoomMode(mode)) {
+        showHost(mode);
+      } else {
+        logger.info('app', `Nieznany tryb pokoju „${mode}” we wpisie historii — pokazuję ekran startowy.`);
+        window.history.replaceState(null, '');
+        showStart();
+      }
     } else {
       showStart();
     }
@@ -140,62 +212,27 @@ export function startApp(root) {
 }
 
 /**
- * Ekran hosta: widok i sesja sieci, która tworzy pokój. Pokój żyje tyle, co ekran — wyjście z widoku
+ * Ekran hosta: ekran trybu i sesja sieci, która tworzy pokój. Pokój żyje tyle, co ekran — wyjście z widoku
  * („Wstecz”) zamyka sesję i zapomina kod — a odświeżenie strony go nie kończy: kod czeka w pamięci karty
  * i nowa sesja zaczyna od niego. Ponowna próba po błędzie też zaczyna od zapamiętanego kodu; bez niego
- * tworzy pokój z nowym. Rysunek gościa wypełnia sesja, a widok go pokazuje; nowa sesja dostaje ten sam model,
- * bo gość i tak zaczyna od migawki. Stworka widzi też gość (E6-06, D-02): dostaje jego stan i pozy, a gdy host
- * odda mu stery (E6-07, D-21), steruje nim zamiast panelu i kursora hosta. Reguły stworka przy gościu zna sesja
- * stworka (creature-session.js); ekran łączy ją z widokiem, zegarem strony i bieżącą sesją sieci.
+ * tworzy pokój z nowym. Stan pokoju (napis stanu, kod, link, komunikat) ekran pokazuje w widoku trybu,
+ * a każdą nową sesję podpina do trybu. Tryb pokoju gość dostaje w powitaniu, a link niesie go jako podpowiedź.
  * @param {HTMLElement} root
- * @param {{ debug?: boolean }} [options] debug — tryb diagnostyczny: zamiast opisu stanu stoi droga połączenia z gościem
+ * @param {typeof playMode} modeModule wczytany moduł trybu pokoju (modes/)
+ * @param {{ mode: string, debug?: boolean }} options mode — tryb pokoju (klucz ROOM_MODES); debug — tryb
+ *   diagnostyczny: zamiast opisu stanu stoi droga połączenia z gościem
  */
-function openHostScreen(root, { debug = false } = {}) {
+function openHostScreen(root, modeModule, { mode, debug = false }) {
   const storage = tabStorage();
   const sound = openScreenSound(storage);
-  const drawing = createDrawing();
-  // Widok powstaje pierwszy: jego przyciski i pole stworka sięgają po sesję stworka dopiero przy zdarzeniu.
-  const view = createHostView(root, {
-    drawing,
-    behaviors: BEHAVIOR_NAMES,
-    // OŻYW (K-3): stworek z migawki aktualnego rysunku; pole stworka odsłania się dopiero, gdy stworek
-    // powstał — rysunek, którego silnik nie przyjął, zostawia scenę bez zmian. Nowy stworek wita się dźwiękiem
-    // ożywienia (E8-02): kliknięcie OŻYW jest gestem, więc zagra nawet jako pierwszy dźwięk na ekranie.
-    onAnimate: () => {
-      if (drawing.isEmpty || !creatures.animate(drawing.snapshot())) return;
-      view.setCreatureVisible(true);
-      playAnimate(sound.audio);
-    },
-    // Panel, pole stworka i przełącznik sterów: co z nich dochodzi do stworka (przy sterach u gościa — nic),
-    // rozstrzyga sesja stworka.
-    onBehavior: (name) => creatures.requestBehavior(name),
-    onPoke: (clientX, clientY, mode) => creatures.poke(clientX, clientY, mode),
-    onPoint: (clientX, clientY) => creatures.point(clientX, clientY),
-    onPointGone: () => creatures.pointGone(),
-    onControl: (granted) => creatures.grantControl(granted),
-    onScale: (value) => creatures.setScale(value),
-    // Wyciszenie (E8-03): przycisk pokazuje stan menedżera dźwięku, a nie samo kliknięcie.
-    canMute: sound.canMute,
-    onMute: (muted) => {
-      sound.setMuted(muted);
-      view.setMuted(sound.audio.muted());
-    },
-  });
-  view.setMuted(sound.audio.muted());
-  const creatures = createHostCreatureSession({
-    createCreature: (snapshot) => createCreature(snapshot, { container: view.creatureMount }),
-    clock: PAGE_CLOCK,
-    showBehavior: (name) => view.setBehavior(name),
-    showControl: (control) => view.setControl(control),
-    showScale: (scale) => view.setScale(scale),
-  });
+  const screen = modeModule.openHost(root, { sound });
   let session = null;
   let unsubscribe = () => {};
   // Droga połączenia z przyjętym gościem (E9-03): w trybie diagnostycznym stoi w miejscu „Gość połączony”, żeby
   // test w prawdziwej sieci (§6.3) widział, czy połączenie idzie przez przekaźnik. Nowy gość przynosi nową drogę.
   let route = null;
   let shownState = 'idle';
-  const showStatus = () => view.setStatus(shownState, connectionStatusLabel({ state: shownState, route, debug }));
+  const showStatus = () => screen.setStatus(shownState, connectionStatusLabel({ state: shownState, route, debug }));
 
   const handlers = {
     retry: () => open(),
@@ -210,19 +247,19 @@ function openHostScreen(root, { debug = false } = {}) {
     // Po błędzie pokoju nie ma (błąd zdarza się tylko przy otwieraniu), więc znika cała część z kodem,
     // QR i linkiem — zostaje stan i komunikat z wyjściem.
     const failed = state === 'error';
-    view.setRoom(failed || !roomCode ? null : { code: roomCode, link: guestUrl(roomCode, window.location.href) });
-    view.setRoomVisible(!failed);
-    if (failed) view.showNotice(connectionNotice('host', error, handlers));
-    else view.hideNotice();
+    screen.setRoom(failed || !roomCode ? null : { code: roomCode, link: guestUrl(roomCode, window.location.href, mode) });
+    screen.setRoomVisible(!failed);
+    if (failed) screen.showNotice(connectionNotice('host', error, handlers));
+    else screen.hideNotice();
   };
 
   function open() {
     unsubscribe();
     session?.close();
-    session = createHostSession({ drawing, roomCode: readTabItem(storage, HOST_ROOM_KEY) });
+    session = createHostSession({ drawing: screen.drawing, roomCode: readTabItem(storage, HOST_ROOM_KEY), mode });
     route = null;
-    // Sesja stworka słucha przed widokiem stanu: stery wracają do hosta, zanim widok pokaże rozłączenie.
-    const detachCreatures = creatures.attach(session);
+    // Tryb słucha przed widokiem stanu: stery wracają do hosta, zanim widok pokaże rozłączenie.
+    const detachMode = screen.attach(session);
     const stopStates = session.subscribe((event) => {
       if (event.type === 'route') {
         route = event.route;
@@ -234,7 +271,7 @@ function openHostScreen(root, { debug = false } = {}) {
     });
     unsubscribe = () => {
       stopStates();
-      detachCreatures();
+      detachMode();
     };
     session.open();
   }
@@ -249,74 +286,57 @@ function openHostScreen(root, { debug = false } = {}) {
   document.addEventListener('visibilitychange', onVisibility);
 
   return {
-    focus: view.focus,
+    focus: screen.focus,
     destroy() {
       window.removeEventListener('online', nudge);
       document.removeEventListener('visibilitychange', onVisibility);
-      // Sesja stworka przed odpięciem sieci: takt póz i stworek (jego pętla animacji, §4.4) kończą się, zanim
-      // zniknie widok, a sesja zamknięta przez własny koniec nie rusza już przełącznika sterów.
-      creatures.destroy();
+      // Tryb kończy swoją sesję przed odpięciem sieci, a widok — po zamknięciu pokoju (modes/play-mode.js).
+      screen.stop();
       unsubscribe();
       session.close();
       removeTabItem(storage, HOST_ROOM_KEY);
+      screen.destroy();
       sound.destroy();
-      view.destroy();
     },
   };
 }
 
 /**
- * Ekran gościa: widok z kartką i połączenie z pokojem. Rysunek żyje dłużej niż pojedyncza sesja — po zerwaniu
- * połączenie samo tworzy nowe (network.js), a kreski zostają (§1.2) i każda nowa sesja wysyła je hostowi.
- * Stworek hosta pokazuje się w miejscu kartki jako lustro (E6-06, D-02), a ze sterami od hosta (E6-07, D-21)
- * gość nim steruje: tryb, szturchnięcie i palec idą do hosta. Lustro, stery i palec prowadzi sesja stworka
- * (creature-session.js); ekran łączy ją z widokiem, zegarem strony i połączeniem.
+ * Ekran gościa: ekran trybu i połączenie z pokojem. Rysunek trybu żyje dłużej niż pojedyncza sesja — po zerwaniu
+ * połączenie samo tworzy nowe (network.js), a kreski zostają (§1.2) i każda nowa sesja wysyła je hostowi. Stan
+ * połączenia (napis i komunikat) ekran pokazuje w widoku trybu, a połączenie podpina do trybu.
+ * Tryb pokoju (E10-03) przychodzi w powitaniu hosta (K-2). Z podpowiedzią w linku ekran trybu powstaje od razu;
+ * bez niej (wpisany kod) do powitania stoi widok dołączania (ui/join-ui.js), a potem ekran trybu hosta, który
+ * dostaje połączenie, zanim ono ogłosi `connected` — chyba że moduł trybu trzeba dopiero wczytać (Pojedynek, E10-05):
+ * wtedy ekran powstaje po wczytaniu i podpina się do połączenia, które jest już zwykle połączone (jego stan czyta
+ * z `connection.state`). Inny znany tryb niż ekran — onModeChange; tryb nieznany albo moduł, który się nie wczytał —
+ * koniec połączenia i komunikat.
  * @param {HTMLElement} root
  * @param {string} roomCode poprawny kod pokoju
- * @param {{ onChangeCode: () => void, debug?: boolean }} actions debug — tryb diagnostyczny: zamiast opisu stanu stoi droga
- *   połączenia z hostem
+ * @param {{
+ *   mode?: string | null,
+ *   module?: typeof playMode | null,
+ *   onChangeCode: () => void,
+ *   onModeChange: (mode: string) => void,
+ *   debug?: boolean,
+ * }} actions
+ *   mode — tryb z podpowiedzi w linku (klucz ROOM_MODES) albo null, module — jego wczytany moduł; debug — tryb
+ *   diagnostyczny: zamiast opisu stanu stoi droga połączenia z hostem
  */
-function openGuestScreen(root, roomCode, { onChangeCode, debug = false }) {
+function openGuestScreen(root, roomCode, { mode: hintedMode = null, module = null, onChangeCode, onModeChange, debug = false }) {
   const storage = tabStorage();
   const sound = openScreenSound(storage);
-  const drawing = createDrawing();
-  // Rysunek tej karty sprzed odświeżenia (D-05) — zanim powstanie widok i połączenie, które wyśle go hostowi.
-  const kept = keepDrawing(drawing, { roomCode, storage });
-
-  // Widok powstaje pierwszy: lustro i stery sięgają po sesję stworka dopiero przy zdarzeniu.
-  const view = createGuestView(root, {
-    roomCode,
-    drawing,
-    behaviors: BEHAVIOR_NAMES,
-    // Lustro pokazane albo schowane („Rysuj dalej”) i polecenia ze sterami: co z nich idzie do hosta (bez sterów
-    // — nic), rozstrzyga sesja stworka.
-    onCreatureShown: (shown) => creatures.setMirrorShown(shown),
-    onBehavior: (name) => creatures.requestBehavior(name),
-    onPoke: (clientX, clientY, mode) => creatures.poke(clientX, clientY, mode),
-    onPoint: (clientX, clientY) => creatures.point(clientX, clientY),
-    onPointGone: () => creatures.pointGone(),
-    canMute: sound.canMute,
-    onMute: (muted) => {
-      sound.setMuted(muted);
-      view.setMuted(sound.audio.muted());
-    },
-  });
-  view.setMuted(sound.audio.muted());
-  const creatures = createGuestCreatureSession({
-    createMirror: (snapshot, skeleton) => createCreatureMirror(snapshot, { container: view.creatureMount, skeleton }),
-    clock: PAGE_CLOCK,
-    showCreature: () => view.showCreature(),
-    showSheet: () => view.showSheet(),
-    showBehavior: (name) => view.setCreatureBehavior(name),
-    showControl: (granted) => view.setControl(granted),
-    // Dźwięk ożywienia u gościa (E8-02, D-17) wyzwala wiadomość z sieci, nie gest: zagra, jeśli gość dotknął już
-    // strony (rysował) — bez tego przeglądarka nie pozwala uruchomić dźwięku, a menedżer po cichu go pomija.
-    announceCreature: () => playAnimate(sound.audio),
-  });
+  let mode = hintedMode;
+  let screen = module ? module.openGuest(root, { roomCode, storage, sound }) : null;
+  let joining = screen ? null : createJoinView(root, { roomCode });
+  let closed = false; // ekran zamknięty — moduł trybu wczytany później nie buduje już widoku
+  // Stan połączenia i komunikaty pokazuje ekran trybu albo — przed powitaniem gościa bez trybu — widok dołączania.
+  let view = screen ?? joining;
 
   /** @type {ReturnType<typeof createGuestConnection> | null} powstaje, gdy identyfikator jest sprawdzony */
   let connection = null;
   let unsubscribe = () => {};
+  let detachMode = () => {};
 
   const handlers = {
     retry: () => connection?.retry(),
@@ -330,25 +350,87 @@ function openGuestScreen(root, roomCode, { onChangeCode, debug = false }) {
   let step = null;
   let route = null;
   let shownState = 'idle';
+  let noticeCode = null; // kod komunikatu na ekranie — przechodzi na ekran trybu, który zastępuje widok dołączania
   const showStatus = () => view.setStatus(shownState, connectionStatusLabel({ state: shownState, step, route, debug }));
+  const showNotice = () => {
+    if (noticeCode) view.showNotice(connectionNotice('guest', noticeCode, handlers));
+    else view.hideNotice();
+  };
   const showState = ({ state, error }) => {
     if (state === 'closed') return; // własne zamknięcie — ekran właśnie znika albo zaraz powstaje nowa sesja
     shownState = state;
     step = null;
     route = null;
+    noticeCode = state === 'error' || state === 'disconnected' ? (error ?? state) : null;
     showStatus();
-    if (state === 'error' || state === 'disconnected') {
-      view.showNotice(connectionNotice('guest', error ?? state, handlers));
-    } else {
-      view.hideNotice();
+    showNotice();
+  };
+  // Koniec połączenia z powodu po stronie tej aplikacji (tryb, którego nie zna, albo jego moduł się nie wczytał):
+  // host zwalnia pokój, a gość dostaje wyjaśnienie z odświeżeniem strony.
+  const endWithNotice = (code) => {
+    connection.close();
+    shownState = 'error';
+    step = null;
+    route = null;
+    noticeCode = code;
+    showStatus();
+    showNotice();
+  };
+
+  // Ekran trybu zastępuje widok dołączania: podaje połączeniu swój rysunek (migawka idzie zaraz po powitaniu, a po
+  // wczytaniu modułu — od razu) i podpina się do niego. Adres dostaje tryb, więc odświeżenie otworzy od razu ekran
+  // trybu; stan i komunikat przechodzą z widoku dołączania.
+  const useModeScreen = (modeModule) => {
+    joining.destroy();
+    joining = null;
+    screen = modeModule.openGuest(root, { roomCode, storage, sound });
+    view = screen;
+    connection.useDrawing(screen.drawing);
+    detachMode = screen.attach(connection);
+    window.history.replaceState(null, '', guestSearch(roomCode, mode));
+    showStatus();
+    showNotice();
+  };
+
+  // Tryb z powitania hosta — prawda o pokoju; powitanie bez trybu to host sprzed E10-03, czyli Zabawa.
+  const enterMode = (welcomed) => {
+    const next = welcomed ?? DEFAULT_MODE;
+    if (next === mode) return; // także kolejne powitanie (po zerwaniu), gdy moduł trybu jeszcze się wczytuje
+    if (!isRoomMode(next)) {
+      // Tryb, którego ta wersja nie zna (zwykle starsza strona gościa) — nowa wersja może go znać.
+      logger.info('app', `Nieznany tryb pokoju „${next}” — kończę połączenie.`);
+      endWithNotice('unknown-mode');
+      return;
     }
+    if (screen) {
+      onModeChange(next);
+      return;
+    }
+    // Pierwsze powitanie gościa bez podpowiedzi. Moduł w pamięci (Zabawa): ekran powstaje, zanim połączenie ogłosi
+    // `connected` — jak ekran zbudowany przed łączeniem. Inaczej połączenie idzie dalej, a ekran powstaje po
+    // wczytaniu modułu.
+    mode = next;
+    if (loadedModes.has(mode)) {
+      useModeScreen(loadedModes.get(mode));
+      return;
+    }
+    loadMode(mode).then(
+      (modeModule) => {
+        // Moduł spóźniony: ekran zamknięty, ekran trybu już stoi albo kolejne powitanie zmieniło tryb (audyt E10).
+        if (!closed && joining && mode === next) useModeScreen(modeModule);
+      },
+      (error) => {
+        logger.error('app', `Nie wczytałem trybu „${next}”: ${error instanceof Error ? error.message : error}`);
+        if (!closed) endWithNotice('mode-load');
+      },
+    );
   };
 
   // Połączenie powstaje po sprawdzeniu identyfikatora z innymi kartami — zwykle kilka milisekund,
   // a do tego czasu wskaźnik mówi „Przygotowuję połączenie”.
   const releaseGuestId = claimGuestId(storage, (guestId) => {
-    connection = createGuestConnection({ guestId, drawing });
-    // Widok stanu słucha przed sesją stworka: gość widzi rozłączenie, zanim zgasną stery i stanie lustro.
+    connection = createGuestConnection({ guestId, drawing: screen?.drawing });
+    // Widok stanu słucha przed trybem: gość widzi rozłączenie, zanim zgasną stery i stanie lustro.
     const stopStates = connection.subscribe((event) => {
       if (event.type === 'state') showState(event);
       else if (event.type === 'step') {
@@ -357,40 +439,41 @@ function openGuestScreen(root, roomCode, { onChangeCode, debug = false }) {
       } else if (event.type === 'route') {
         route = event.route;
         showStatus();
+      } else if (event.type === 'welcome') {
+        enterMode(event.mode);
       }
     });
-    const detachCreatures = creatures.attach(connection);
+    if (screen) detachMode = screen.attach(connection);
     unsubscribe = () => {
       stopStates();
-      detachCreatures();
+      detachMode();
     };
     connection.join(roomCode);
   });
 
   // Powrót sieci albo powrót na kartę (telefon odblokowany, gość wrócił z innej aplikacji): próba od razu,
-  // bez czekania na kolejny odstęp — w tle przeglądarka i tak spowalnia zegary. Ukrycie karty i odświeżenie
-  // zapisują rysunek od razu: ukrytą kartę Android może wyrzucić z pamięci bez kolejnego zdarzenia.
+  // bez czekania na kolejny odstęp — w tle przeglądarka i tak spowalnia zegary. Zapis rysunku przy ukryciu
+  // karty należy do trybu.
   const nudge = () => connection?.nudge();
-  const saveNow = () => kept.save();
-  const onVisibility = () => (document.visibilityState === 'visible' ? nudge() : saveNow());
+  const onVisibility = () => {
+    if (document.visibilityState === 'visible') nudge();
+  };
   window.addEventListener('online', nudge);
-  window.addEventListener('pagehide', saveNow);
   document.addEventListener('visibilitychange', onVisibility);
 
   return {
     destroy() {
+      closed = true;
       window.removeEventListener('online', nudge);
-      window.removeEventListener('pagehide', saveNow);
       document.removeEventListener('visibilitychange', onVisibility);
       releaseGuestId();
-      // Sesja stworka przed odpięciem połączenia: czekająca klatka pompy i lustro (jego pętla, §4.4) kończą się,
-      // zanim zniknie widok, a sesja zamknięta przez własny koniec nie rusza już widoku.
-      creatures.destroy();
+      // Tryb kończy swoją sesję przed odpięciem połączenia, a widok — po jego zamknięciu (modes/play-mode.js).
+      screen?.stop();
       unsubscribe();
       connection?.close();
-      kept.destroy();
+      screen?.destroy();
+      joining?.destroy();
       sound.destroy();
-      view.destroy();
     },
   };
 }

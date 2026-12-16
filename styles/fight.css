@@ -1,0 +1,57 @@
+/* Pojedynek. Poczekalnia (E10-05, ui/fight-lobby-ui.js): miejsca na kartkę zawodnika i arenę — u hosta w polu obok
+   panelu pokoju (siatka .host z host.css), u gościa pod paskiem (.guest__stage z guest.css). Reszta widoku to klasy
+   Zabawy, więc pasek, panel, stan i komunikat wyglądają w obu trybach tak samo. */
+
+/* Miejsca obok siebie, gdy każde ma co najmniej 160 px, inaczej jedno pod drugim; za niskie pole przewija się,
+   zamiast ucinać treść (widoki hosta i gościa mają overflow: hidden). */
+.lobby {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+  align-content: center;
+  gap: var(--space-4);
+  width: 100%;
+  max-width: 760px;
+  max-height: 100%;
+  overflow: auto;
+}
+
+/* U hosta pole stoi na scenie-tle (pozycjonowanej), więc potrzebuje własnej warstwy — jak kartka Zabawy. */
+.host--lobby .lobby {
+  grid-area: stage;
+  align-self: center;
+  justify-self: center;
+  position: relative;
+  z-index: 1;
+}
+
+.lobby__place {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 120px;
+  padding: var(--space-4);
+  border: 2px dashed var(--border-strong);
+  border-radius: var(--radius);
+  text-align: center;
+}
+
+/* Kartka zawodnika jaśnieje jak papier (kartka gościa w Zabawie), arena zostaje ciemna jak scena. */
+.lobby__fighter {
+  background: color-mix(in srgb, var(--paper) 6%, transparent);
+}
+
+.lobby__arena {
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+}
+
+.lobby__title {
+  font: 700 1.25rem/1.2 var(--font-display);
+}
+
+.lobby__hint {
+  max-width: 26ch;
+  color: var(--text-dim);
+  font-size: 0.875rem;
+}
