@@ -229,28 +229,28 @@ function motionDigest(snapshot, seconds, { mode = 'idle', pokes = [] } = {}) {
   return `${hash.digest('hex').slice(0, 16)} ${[...nodes.slice(0, 2), ...nodes.slice(-2)].map((value) => value.toFixed(2)).join(' ')}`;
 }
 
-// Wzorzec ruchu Zabawy sprzed wspólnego silnika (E11-03): etapy 11–12 rozszerzają creature/ dla Pojedynku, a bez
-// nowych sił Zabawa ma się ruszać dokładnie tak samo (§3.6, R-13). Skróty zmienia tylko świadoma zmiana ruchu Zabawy
-// (np. grawitacja z D-32) — razem z powodem w commicie, nigdy „żeby test przeszedł”.
+// Wzorzec ruchu Zabawy (E11-03): Zabawa i Pojedynek mają wspólne ciało, więc zmiana dla jednego trybu mogłaby po cichu
+// ruszyć drugi (§3.6, R-13). Skróty zmienia tylko świadoma zmiana ruchu Zabawy — razem z powodem w commicie, nigdy
+// „żeby test przeszedł”. Obecne: grawitacja i podłoga w Zabawie (D-32, E12-05).
 const MOTION = Object.freeze({
   'robak z oczami ze źrenicami': {
-    spoczynek: '8cdcaafabaadfc97 499.78 210.42 491.39 898.98',
-    odkrywca: '28cb21e756ab600c 231.38 112.24 239.03 816.09',
-    szturchnięcia: '671f0aa8dc48b120 -38.24 198.70 -58.02 886.43',
+    spoczynek: '0b8223c45418920f 498.28 704.54 494.24 1394.00',
+    odkrywca: '5bac2f4234d5c5a9 62.14 710.50 60.99 1394.00',
+    szturchnięcia: '4522dfada8155792 -29.48 711.58 -32.40 1394.00',
   },
   'kleks bez oczu': {
-    spoczynek: '71534db8951f5e49 498.02 299.98 510.02 739.67',
-    odkrywca: '655ebfd279655dde 80.09 -125.05 70.29 314.71',
-    szturchnięcia: '2f7ef9b446a28310 146.98 303.55 159.37 743.12',
+    spoczynek: '328f74673f597f99 499.73 950.03 500.15 1390.00',
+    odkrywca: 'e30097ac9f6b2f39 412.71 949.98 420.45 1390.00',
+    szturchnięcia: '9da30cd821b107a9 489.65 953.20 489.79 1390.00',
   },
   'ptak z jednym okiem': {
-    spoczynek: '005c4969ba60c847 847.21 484.40 189.22 572.84',
-    odkrywca: '9107cbbbf1cdfbaf 688.02 483.30 30.15 575.34',
-    szturchnięcia: '61a2536a7c1dd483 698.48 935.12 40.41 1023.03',
+    spoczynek: 'f8bc0d00c28dbc5d 823.82 1181.55 164.21 1266.30',
+    odkrywca: '3178af5126ad7614 927.48 1175.68 279.96 1264.49',
+    szturchnięcia: '6d220f5e408fc4aa 986.30 1181.54 326.73 1266.48',
   },
 });
 
-test('wzorzec ruchu Zabawy: spoczynek, odkrywca i szturchnięcia dają te same pozy co przed wspólnym silnikiem', () => {
+test('wzorzec ruchu Zabawy: spoczynek, odkrywca i szturchnięcia dają te same pozy co we wzorcu', () => {
   const pokes = [
     { at: 30, node: 3, kind: 'spring' },
     { at: 120, node: 1, kind: 'push' },

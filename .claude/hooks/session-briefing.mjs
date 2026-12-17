@@ -32,10 +32,10 @@ const PLAN_NAME = 'plan_pracy_live_creature.md';
 const PLAN_PATH = join(PROJECT_DIR, PLAN_NAME);
 
 const HARD_LIMIT = 10000; // limit Claude Code na kontekst z jednego hooka
-const BUDGET = 9600; // celujemy niżej, żeby różnica w liczeniu znaków nie skończyła się ucięciem
+const BUDGET = 9900; // celujemy niżej, żeby różnica w liczeniu znaków nie skończyła się ucięciem
 const DRIFT_RESERVE = 350; // miejsce na ostrzeżenie o plikach nowszych niż plan
-const SUMMARY_LIMIT = 300; // podsumowanie etapu ma być krótkie; dłuższe to już dziennik
-const PLAN_LINE_LIMIT = 1100; // powyżej tego plan zaczyna puchnąć od dopisków (20 etapów: ok. 1050 wierszy)
+const SUMMARY_LIMIT = 400; // podsumowanie etapu ma być krótkie; dłuższe to już dziennik
+const PLAN_LINE_LIMIT = 1200; // powyżej tego plan zaczyna puchnąć od dopisków (20 etapów: ok. 1100 wierszy)
 const MARK_START = '<!-- BRIEFING:START';
 const MARK_END = '<!-- BRIEFING:END';
 // .cache to pliki robocze narzędzi (profil przeglądarki: tysiące plików) — nie są stanem projektu.

@@ -97,8 +97,8 @@ const check = (t, planText) => run(project(t, planText), ['--sprawdz']);
 const errors = (out) => out.split('\n').filter((line) => line.startsWith('BŁĄD:'));
 const warnings = (out) => out.split('\n').filter((line) => line.startsWith('OSTRZEŻENIE:'));
 
-test('przypięte limity mechanizmu: kontekst hooka 10 000 znaków, podsumowanie etapu 300, plan 1100 wierszy', () => {
-  assert.deepEqual({ HARD_LIMIT, SUMMARY_LIMIT, PLAN_LINE_LIMIT }, { HARD_LIMIT: 10000, SUMMARY_LIMIT: 300, PLAN_LINE_LIMIT: 1100 });
+test('przypięte limity mechanizmu: kontekst hooka 10 000 znaków, podsumowanie etapu 400, plan 1200 wierszy', () => {
+  assert.deepEqual({ HARD_LIMIT, SUMMARY_LIMIT, PLAN_LINE_LIMIT }, { HARD_LIMIT: 10000, SUMMARY_LIMIT: 400, PLAN_LINE_LIMIT: 1200 });
 });
 
 test('poprawny plan przechodzi kontrolę bez błędów i ostrzeżeń', (t) => {
@@ -137,7 +137,7 @@ test('spójność planu: znaczniki briefingu, aktywny etap, powtórzone zadania,
     [makePlan({ stages: withStage(2, { tasks: ['[ ] E1-02 Zdublowane'] }) }), /Powtórzone identyfikatory zadań: E1-02/],
     [makePlan({ stages: withStage(1, { status: 'W TOKU' }) }), /Etap 1: nieznany status „W TOKU”/],
     [makePlan({ stages: withStage(1, { status: 'DONE', summary: 'Gotowe.' }) }), /Etap 1 ma status DONE, a nadal jest aktywny/],
-    [makePlan({ stages: withStage(0, { summary: 'x'.repeat(SUMMARY_LIMIT + 1) }) }), /Etap 0: podsumowanie ma 301 znaków, limit to 300/],
+    [makePlan({ stages: withStage(0, { summary: 'x'.repeat(SUMMARY_LIMIT + 1) }) }), /Etap 0: podsumowanie ma 401 znaków, limit to 400/],
     [makePlan().replace('| 2. Trzeci | TODO |  |\n', ''), /Etap 2: brak wiersza w tabeli „Status etapów”/],
     [makePlan({ rules: '1. Audyt robi agent `nie-ma-takiego`.' }), /agenta „nie-ma-takiego”, a nie ma pliku/],
   ];
@@ -165,7 +165,7 @@ test('rozmiar briefingu pilnowany dla etapu aktywnego i następnych; zakończony
   assert.equal(done.status, 0, done.out);
   assert.match(done.out, /etap 0: .* zakończony, rozmiaru nie pilnuję/);
   // Mało zapasu to ostrzeżenie, zanim zrobi się błąd.
-  const tight = check(t, makePlan({ stages: withStage(1, { body: 'x'.repeat(8300) }) }));
+  const tight = check(t, makePlan({ stages: withStage(1, { body: 'x'.repeat(8600) }) }));
   assert.equal(tight.status, 0, tight.out);
   assert.ok(warnings(tight.out).some((line) => /Etap 1: briefing ma \d+ znaków i mało zapasu/.test(line)), tight.out);
 });

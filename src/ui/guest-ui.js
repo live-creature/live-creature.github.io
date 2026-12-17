@@ -103,7 +103,7 @@ export function createGuestView(
       <div class="guest__sheet">
         <p class="guest__hint">${t('guest.sheetHint')}</p>
       </div>
-      <div class="guest__creature" role="img" aria-label="${t('guest.creatureLabel')}" hidden></div>
+      <div class="guest__creature creature-scene" role="img" aria-label="${t('guest.creatureLabel')}" hidden></div>
     </div>
     <div class="guest__steer" id="guest-steer" role="group" aria-label="${t('controls.label')}" hidden>
       <div class="guest__steer-group" role="group" aria-labelledby="guest-behavior-label">

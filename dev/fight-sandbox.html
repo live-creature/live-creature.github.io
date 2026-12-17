@@ -4,7 +4,9 @@
      ją w zawodnika, a scena walki pokazuje go w pozie z rysunku. Gdy zawodnik nie powstaje, strona mówi dlaczego
      i podświetla na kartce kreski, które nie łączą się z resztą. Oczy są tylko tam, gdzie je zaznaczysz (D-34): własne
      rysujesz, a gotowe stawiasz stuknięciem albo kółkiem o wybranej wielkości. „Rentgen” pokazuje szkielet: kości
-     i stawy w kolorach części oraz koła, którymi części będą się zderzać. Lista „Wczytaj rysunek” ma rysunki testowe
+     i stawy w kolorach części oraz koła, którymi części będą się zderzać. „Na arenie” stawia zawodnika na platformie
+     i włącza fizykę (E12-02): stuknięcie myszą albo palcem go popycha, „Zrzuć” upuszcza z wysokości w losowym
+     obrocie, a „Ogłusz” na chwilę odbiera mu siły (E12-04). Kto wypadnie, wraca po „Zrzuć”. Lista „Wczytaj rysunek” ma rysunki testowe
      zawodników (tests/unit/fighter-drawings.js) — można je też poprawiać i dorysowywać.
      Strona rozwojowa: nie jest częścią aplikacji, więc ma własne style i polskie napisy, bez słownika z i18n/. -->
 <html lang="pl">
@@ -20,7 +22,7 @@
            background: #dcd8cf; color: var(--ink); }
     header { display: flex; gap: 8px; align-items: center; padding: 10px 12px; flex-wrap: wrap; }
     button, select { font: inherit; padding: 8px 12px; }
-    button[aria-pressed='true'].sandbox__xray { background: var(--ink); color: var(--paper); }
+    button[aria-pressed='true']:is(.sandbox__xray, .sandbox__arena) { background: var(--ink); color: var(--paper); }
     .palette { display: flex; flex-wrap: wrap; gap: 4px; }
     .palette__part { display: inline-flex; align-items: center; gap: 6px; border: 2px solid transparent; border-radius: 8px;
                      background: var(--paper); cursor: pointer; }
@@ -36,6 +38,7 @@
     .pane { flex: 1; position: relative; border: 1px solid #b9b3a6; border-radius: 8px; overflow: hidden; background: var(--paper); }
     /* Stół jest ciemniejszy od kartki, bo kartka wczytanego rysunku ma własne proporcje i nie wypełnia go całego. */
     .pane--sheet { background: #cbc6ba; }
+    .pane--scene { touch-action: none; } /* stuknięcie w arenę popycha zawodnika, a nie przewija strony */
     .sheet { position: absolute; inset: 0; margin: auto; background: var(--paper); }
     @media (max-width: 640px) { main { grid-template-columns: 1fr; grid-template-rows: 1.3fr 1fr; } }
   </style>
@@ -47,6 +50,9 @@
     <button class="sandbox__clear" type="button" disabled>Wyczyść</button>
     <button class="sandbox__create" type="button" disabled>Stwórz zawodnika</button>
     <button class="sandbox__xray" type="button" aria-pressed="false">Rentgen</button>
+    <button class="sandbox__arena" type="button" aria-pressed="false">Na arenie</button>
+    <button class="sandbox__drop" type="button" disabled>Zrzuć</button>
+    <button class="sandbox__stun" type="button" disabled>Ogłusz</button>
     <select class="sandbox__examples" aria-label="Wczytaj rysunek">
       <option value="">Wczytaj rysunek…</option>
     </select>
@@ -58,7 +64,7 @@
       <div class="pane pane--sheet"><div class="sheet"></div></div>
     </section>
     <section>
-      <h2>Arena — zawodnik w pozie z rysunku</h2>
+      <h2 class="scene__title">Zawodnik w pozie z rysunku</h2>
       <div class="pane pane--scene" role="img" aria-label="Zawodnik"></div>
     </section>
   </main>
@@ -69,6 +75,7 @@
     import { attachPointerInput } from '../src/drawing/input.js';
     import { createDrawing, sheetFrame } from '../src/drawing/strokes.js';
     import { createFightScene } from '../src/fight/fight-scene.js';
+    import { createFightWorld } from '../src/fight/fight-world.js';
     import { parseFighter } from '../src/fight/fighter-parser.js';
     import { FIGHTER_DRAWINGS } from '../tests/unit/fighter-drawings.js';
 
@@ -187,12 +194,43 @@
     const START_HINT = 'Narysuj kręgosłup, głowę i choć jedną rękę albo nogę. Części muszą się stykać.';
     say(START_HINT);
 
+    // Ten sam zawodnik w dwóch widokach: poza z rysunku albo arena z fizyką.
+    const arenaButton = find('.sandbox__arena');
+    const dropButton = find('.sandbox__drop');
+    const stunButton = find('.sandbox__stun');
+    const onArena = () => arenaButton.getAttribute('aria-pressed') === 'true';
+    const showFighter = () => {
+      const { fighter } = result;
+      if (onArena() && fighter !== null) scene.watch(createFightWorld([fighter]));
+      else scene.show(fighter);
+      find('.scene__title').textContent = onArena() ? 'Arena — stuknij zawodnika, żeby go popchnąć' : 'Zawodnik w pozie z rysunku';
+      for (const button of [dropButton, stunButton]) button.disabled = scene.world() === null;
+    };
+    arenaButton.addEventListener('click', () => {
+      arenaButton.setAttribute('aria-pressed', String(!onArena()));
+      showFighter();
+    });
+
+    // Próby fizyki na arenie (E12-04). Zrzut z półtorej wysokości postaci mieści się w kadrze.
+    const STUN_S = 1.2;
+    dropButton.addEventListener('click', () => {
+      const world = scene.world();
+      const { body } = world.fighters[0];
+      world.reset();
+      body.place(0, -1.5 * body.size, 2 * Math.PI * Math.random());
+    });
+    stunButton.addEventListener('click', () => scene.world().fighters[0].body.stun(STUN_S));
+    find('.pane--scene').addEventListener('pointerdown', (event) => {
+      const target = scene.pokeTarget(event.clientX, event.clientY);
+      if (target !== null) scene.world().fighters[0].body.poke(target.x, target.y, { reach: target.reach });
+    });
+
     const createFighter = () => {
       result = parseFighter(drawing.snapshot());
       const { fighter, problems } = result;
       highlighted = problems.flatMap((problem) => problem.strokes ?? []);
       sheet.requestRedraw();
-      scene.show(fighter);
+      showFighter();
       if (fighter === null) {
         say(problems.map(describe).join(' '), true);
         return;
@@ -259,6 +297,7 @@
       fighter: () => result.fighter,
       problems: () => result.problems,
       onScene: () => scene.fighter(),
+      world: () => scene.world(),
       highlighted: () => [...highlighted],
     };
   </script>

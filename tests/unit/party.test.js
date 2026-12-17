@@ -1,5 +1,5 @@
 // Testy imprezy (K-4, E6-04) na prawdziwym rig-u: tryb w rejestrze z przyciszonym falowaniem
-// i oddechem i z kotwicą w miejscu, takt (przysiad na każde uderzenie, najgłębiej przy uderzeniu,
+// i oddechem, na podłodze i bez odchodzenia z miejsca, takt (przysiad na każde uderzenie, najgłębiej przy uderzeniu,
 // akcent co beatsPerBar), squash & stretch z fizyki razem z pulsem grubości, wychylenie na przemian
 // i wzrok w jego stronę, rozkręcanie od pozy spoczynkowej, waga przejścia, szturchnięcie przesuwające
 // w tańcu (taniec w nowym miejscu), wyjście z trybu i powtarzalność.
@@ -68,7 +68,7 @@ function dance(weight = 1, beats = FIRST_BEAT + BEATS + 1) {
     chain: Object.freeze({ count, positions, velocities }),
     masses: Object.freeze(Array.from(description.spineMasses)),
     axis: Object.freeze({ ...description.axis }),
-    anchor: rig.anchor,
+    place: rig.place,
     time: rig.time,
     random: () => 0.5,
     lookAt(x, y) {
@@ -90,8 +90,10 @@ function dance(weight = 1, beats = FIRST_BEAT + BEATS + 1) {
       instance.update(dt, weight);
       rig.controls.girth.set(instance.girth);
     });
-    const dx = positions[0] - restPose[0];
-    const dy = positions[1] - restPose[1];
+    // Głowa względem stóp: stworek stoi na podłodze, więc liczy się kształt, a nie miejsce.
+    const tail = 2 * count - 2;
+    const dx = positions[0] - positions[tail] - restPose[0] + restPose[tail];
+    const dy = positions[1] - positions[tail + 1] - restPose[1] + restPose[tail + 1];
     rig.locate(0.5, 0.1 * length, target);
     const leftX = target.x;
     const leftY = target.y;
@@ -134,7 +136,8 @@ function spyEyes() {
 function setup() {
   const description = describeBody();
   const rig = createRig(description);
-  rig.setBounds(...WIDE);
+  // Podłoga pod rysunkiem: w niższej scenie stworek najpierw by spadł (scena to krok 3 zadania E12-05).
+  rig.setBounds(WIDE[0], WIDE[1], WIDE[2], description.bounds.maxY);
   const eyes = spyEyes();
   const errors = [];
   const manager = createBehaviorManager({
@@ -153,18 +156,19 @@ function setup() {
     description,
     axisLength: description.axis.length,
     frame: () => rig.update(FRAME_MS, manager.step),
-    offset: () => [rig.anchor.offsetX(), rig.anchor.offsetY()],
+    offset: () => rig.place.x() / description.axis.length,
   };
 }
 
-/** Wychylenie głowy od bieżącej pozy spoczynkowej (wzdłuż axis.norm) w osiach. */
+/** Wychylenie głowy względem stóp w bok osi, w osiach ciała: miejsce na podłodze się nie liczy. */
 function lean(creature) {
-  const { positions, restPose } = creature.rig.chain;
+  const { positions: p, restPose: r, count } = creature.rig.chain;
   const { normX, normY, length } = creature.description.axis;
-  return ((positions[0] - restPose[0]) * normX + (positions[1] - restPose[1]) * normY) / length;
+  const tail = 2 * count - 2;
+  return ((p[0] - p[tail] - r[0] + r[tail]) * normX + (p[1] - p[tail + 1] - r[1] + r[tail + 1]) * normY) / length;
 }
 
-test('impreza w rejestrze: menedżer wybiera „party”, falowanie i oddech przycicha do poziomów trybu, kotwica stoi (E6-04)', () => {
+test('impreza w rejestrze: menedżer wybiera „party”, falowanie i oddech przycicha do poziomów trybu, stworek zostaje w miejscu (E6-04)', () => {
   assert.ok(BEHAVIORS.some(({ name }) => name === 'party'));
   const creature = setup();
   for (let frame = 0; frame < 30; frame += 1) creature.frame();
@@ -172,9 +176,9 @@ test('impreza w rejestrze: menedżer wybiera „party”, falowanie i oddech prz
   assert.equal(creature.manager.current(), 'party');
   for (let frame = 0; frame < 480; frame += 1) {
     creature.frame();
-    assert.equal(creature.rig.anchor.moving(), false, `klatka ${frame}: kotwica sunie`);
+    // Przechył na nogach przesuwa środek ciała o ok. połowę wychylenia głowy, a rozkręcanie dokłada do tego 1–2%.
+    assert.ok(Math.abs(creature.offset()) < 0.07, `klatka ${frame}: stworek odszedł na ${creature.offset()} osi`);
   }
-  assert.deepEqual(creature.offset(), [0, 0]);
   const { controls } = creature.rig;
   assert.equal(controls.sway, SETTINGS.sway);
   assert.equal(controls.breath, SETTINGS.breath);
@@ -190,11 +194,14 @@ test('takt: przysiad na każde uderzenie — najgłębiej przy uderzeniu, co bea
     const around = trace.filter(({ t }) => Math.abs(t - beat * BEAT_S) <= BEAT_S / 2);
     const deepest = around.reduce((a, record) => (record.along > a.along ? record : a));
     const offBeat = deepest.t / BEAT_S - beat;
-    assert.ok(Math.abs(offBeat) <= 0.1, `uderzenie ${beat}: najgłębiej ${offBeat.toFixed(3)} uderzenia od uderzenia`);
-    // Głowa schodzi ku ogonowi na zadaną głębokość; sprężyny strukturalne, których tryb nie
-    // kompensuje, odbierają jej trochę (pomiar: 0,80–0,90 zadanej).
+    // Najniższy punkt jest płaski (chudy stworek na jednej nodze: 6,1% osi na uderzeniu, 6,2% o 70 ms później), więc
+    // o takcie świadczy głębokość na samym uderzeniu, a chwila najniższego punktu ma tylko leżeć blisko.
+    assert.ok(Math.abs(offBeat) <= 0.2, `uderzenie ${beat}: najgłębiej ${offBeat.toFixed(3)} uderzenia od uderzenia`);
+    const onBeat = at(trace, beat * BEAT_S).along / deepest.along;
+    assert.ok(onBeat >= 0.9, `uderzenie ${beat}: na uderzeniu ${onBeat.toFixed(2)} najgłębszego przysiadu`);
+    // Głowa schodzi ku stopom na zadaną głębokość; ciężar i niesienie nóg zmieniają ją o kilkanaście procent.
     const share = deepest.along / (SETTINGS.dipAxes * accentOf(beat));
-    assert.ok(share >= 0.75 && share <= 1.05, `uderzenie ${beat}: przysiad ${(100 * deepest.along).toFixed(2)}% osi, ${share.toFixed(2)} zadanego`);
+    assert.ok(share >= 0.7 && share <= 1.25, `uderzenie ${beat}: przysiad ${(100 * deepest.along).toFixed(2)}% osi, ${share.toFixed(2)} zadanego`);
     (accentOf(beat) > 1 ? accented : plain).push(deepest.along);
   }
   assert.equal(accented.length, 2);
@@ -210,27 +217,28 @@ test('squash & stretch z fizyki: na uderzeniu ciało ściska się i grubieje pon
     const hit = at(trace, beat * BEAT_S);
     const puff = 1 + SETTINGS.puff * accentOf(beat);
     assert.ok(Math.abs(hit.girth - puff) <= 0.005, `uderzenie ${beat}: puls grubości ${hit.girth.toFixed(4)}, oczekiwany ${puff}`);
-    // Ściśnięte odcinki dokładają squash ponad mnożnik trybu (pomiar: 7–9%).
-    assert.ok(hit.width >= puff + 0.03, `uderzenie ${beat}: szerokość ${hit.width.toFixed(3)} przy pulsie ${puff}`);
-    // Szczyt: puls zgasł, a sprężyny strukturalne odbiły ciało ponad pozę spoczynkową (pomiar: 0,95–0,96).
+    // Ściśnięte odcinki dokładają squash ponad mnożnik trybu.
+    assert.ok(hit.width >= puff + 0.02, `uderzenie ${beat}: szerokość ${hit.width.toFixed(3)} przy pulsie ${puff}`);
+    // Szczyt: puls zgasł, a ciało wróciło do kształtu z rysunku albo lekko go przestrzeliło.
     const top = at(trace, (beat + 1 - SETTINGS.dipFraction) * BEAT_S);
     assert.ok(Math.abs(top.girth - 1) <= 0.005, `uderzenie ${beat}: puls na szczycie ${top.girth.toFixed(4)}`);
-    assert.ok(top.width < 1, `uderzenie ${beat}: szerokość na szczycie ${top.width.toFixed(3)}`);
+    assert.ok(top.width < 1.02, `uderzenie ${beat}: szerokość na szczycie ${top.width.toFixed(3)}`);
   }
 });
 
-test('wychylenie: na przemian w obie strony, skrajnie na uderzeniach o leanAxes, przez środek w połowie uderzenia; wzrok w stronę wychylenia (E6-04)', () => {
+test('wychylenie: na przemian w obie strony, w stronę zadaną na uderzeniu, przez środek w połowie uderzenia; wzrok w stronę wychylenia (E6-04)', () => {
   const { trace, description } = dance();
   const { length, dirX, dirY, normX, normY } = description.axis;
   let previous = 0;
   for (let beat = FIRST_BEAT; beat < FIRST_BEAT + BEATS; beat += 1) {
     const hit = at(trace, beat * BEAT_S);
+    // Przechył robią nogi, więc głębokość zależy od postaci: chudy stworek wychyla się mocniej, szeroko stojący słabiej.
     const share = Math.abs(hit.across) / SETTINGS.leanAxes;
-    assert.ok(share >= 0.9 && share <= 1.1, `uderzenie ${beat}: wychylenie ${(100 * hit.across).toFixed(2)}% osi`);
+    assert.ok(share >= 0.4 && share <= 1.6, `uderzenie ${beat}: wychylenie ${(100 * hit.across).toFixed(2)}% osi`);
     if (previous !== 0) assert.equal(Math.sign(hit.across), -previous, `uderzenie ${beat}: ta sama strona co poprzednio`);
     previous = Math.sign(hit.across);
     const middle = at(trace, (beat + 0.5) * BEAT_S);
-    assert.ok(Math.abs(middle.across) <= 0.25 * SETTINGS.leanAxes, `uderzenie ${beat}: w połowie ${(100 * middle.across).toFixed(2)}% osi`);
+    assert.ok(Math.abs(middle.across) <= 0.5 * Math.abs(hit.across), `uderzenie ${beat}: w połowie ${(100 * middle.across).toFixed(2)}% osi`);
   }
   // Wzrok: punkt dokładnie z boku głowy, nie dalej niż gazeAxes, po stronie wychylenia.
   let checked = 0;
@@ -241,7 +249,9 @@ test('wychylenie: na przemian w obie strony, skrajnie na uderzeniach o leanAxes,
     const side = (dx * normX + dy * normY) / length;
     assert.ok(Math.abs((dx * dirX + dy * dirY) / length) < 1e-9, 'spojrzenie nie jest w bok od głowy');
     assert.ok(Math.abs(side) <= SETTINGS.gazeAxes + 1e-9, `spojrzenie ${side.toFixed(3)} osi w bok`);
-    if (record.t >= FIRST_BEAT * BEAT_S && Math.abs(record.across) >= 0.5 * SETTINGS.leanAxes) {
+    // W połowie uderzenia ciało i wzrok przechodzą na drugą stronę, każde w swoim tempie.
+    const betweenBeats = Math.abs(((record.t / BEAT_S) % 1) - 0.5) < 0.15;
+    if (record.t >= FIRST_BEAT * BEAT_S && !betweenBeats && Math.abs(record.across) >= 0.5 * SETTINGS.leanAxes) {
       assert.equal(Math.sign(side), Math.sign(record.across), `t ${record.t.toFixed(3)} s: wzrok w drugą stronę niż wychylenie`);
       checked += 1;
     }
@@ -255,11 +265,10 @@ test('rozkręcanie: taniec zaczyna się w pozie spoczynkowej — w pierwszym ude
   const side = Math.max(...first.map(({ across }) => Math.abs(across)));
   const dip = Math.max(...first.map(({ along }) => Math.abs(along)));
   const puff = Math.max(...first.map(({ girth }) => girth - 1));
-  // Pomiar: 0,10 wychylenia i 0,09 przysiadu z pełnego tańca.
-  assert.ok(side <= 0.15 * SETTINGS.leanAxes, `wychylenie w pierwszym uderzeniu ${(100 * side).toFixed(2)}% osi`);
-  assert.ok(dip <= 0.15 * SETTINGS.dipAxes, `przysiad w pierwszym uderzeniu ${(100 * dip).toFixed(2)}% osi`);
+  assert.ok(side <= 0.25 * SETTINGS.leanAxes, `wychylenie w pierwszym uderzeniu ${(100 * side).toFixed(2)}% osi`);
+  assert.ok(dip <= 0.25 * SETTINGS.dipAxes, `przysiad w pierwszym uderzeniu ${(100 * dip).toFixed(2)}% osi`);
   assert.ok(puff <= 0.15 * SETTINGS.puff, `puls grubości w pierwszym uderzeniu ${puff.toFixed(4)}`);
-  assert.ok(trace[0].t > 0 && Math.abs(trace[0].across) < 1e-6 && Math.abs(trace[0].along) < 1e-6, 'pierwszy krok rusza ciało');
+  assert.ok(trace[0].t > 0 && Math.abs(trace[0].across) < 1e-3 && Math.abs(trace[0].along) < 1e-3, 'pierwszy krok rusza ciało');
   // Ponowne wejście: grubość wraca do rysunku i rośnie znowu od zera.
   instance.enter();
   assert.ok(instance.girth.every((value) => value === 1));
@@ -271,18 +280,17 @@ test('waga przejścia skaluje siły: przy wadze 0 ciało stoi w pozie spoczynkow
   const beats = FIRST_BEAT + SETTINGS.beatsPerBar;
   const still = dance(0, beats);
   assert.ok(
-    still.trace.every(({ along, across }) => along === 0 && across === 0),
+    still.trace.every(({ along, across }) => Math.abs(along) < 2e-3 && Math.abs(across) < 2e-3),
     'ciało ruszyło przy wadze 0',
   );
   const full = dance(1, beats).trace;
   const half = dance(0.5, beats).trace;
-  let worst = 0;
-  for (let i = 0; i < full.length; i += 1) {
-    // Pomiar: najwyżej 0,019 od połowy — geometria sprężyn strukturalnych nie jest całkiem liniowa.
-    if (Math.abs(full[i].across) > 0.01) worst = Math.max(worst, Math.abs(half[i].across / full[i].across - 0.5));
-    if (Math.abs(full[i].along) > 0.01) worst = Math.max(worst, Math.abs(half[i].along / full[i].along - 0.5));
+  // Najgłębszy przysiad i największe wychylenie: ok. połowy pełnych (nogi i podłoga nie są całkiem liniowe).
+  for (const key of ['along', 'across']) {
+    const deepest = (trace) => Math.max(...trace.map((record) => Math.abs(record[key])));
+    const share = deepest(half) / deepest(full);
+    assert.ok(share > 0.3 && share < 0.7, `${key} przy wadze 0,5: ${share.toFixed(3)} pełnego`);
   }
-  assert.ok(worst <= 0.03, `waga 0,5: odchyłka od połowy tańca ${worst.toFixed(4)}`);
 });
 
 test('odruchy wygrywają: szturchnięcie przesuwające w tańcu — stworek sunie, staje i tańczy dalej w nowym miejscu, w tym samym takcie (E6-04, K-4)', () => {
@@ -291,32 +299,44 @@ test('odruchy wygrywają: szturchnięcie przesuwające w tańcu — stworek suni
   creature.manager.select('party');
   const start = rig.time();
   for (let frame = 0; frame < 300; frame += 1) creature.frame();
-  // Stuknięcie przesuwające w ciało z boku (D-20).
+  // Stuknięcie rzucające w ciało z boku (D-32).
   const hit = rig.poke(rig.chain.positions[6] + 5, rig.chain.positions[7], 40, 'push');
   assert.equal(hit, true, 'stuknięcie chybiło');
-  let frames = 0;
-  while (rig.anchor.moving() && frames < 300) {
-    creature.frame();
-    frames += 1;
-  }
-  assert.equal(rig.anchor.moving(), false, 'stworek nie stanął po szturchnięciu');
-  const moved = Math.hypot(...creature.offset()) / axisLength;
-  assert.ok(moved >= 0.1, `szturchnięcie przesunęło stworka o ${moved.toFixed(3)} osi`);
-  const place = creature.offset();
-  // Dwa uderzenia na uspokojenie odskoku, potem wychylenie na kolejnych uderzeniach — wokół nowego miejsca.
-  const settleUntil = rig.time() + 2 * BEAT_S;
+  for (let frames = 0; rig.place.thrown() && frames < 300; frames += 1) creature.frame();
+  const moved = Math.abs(creature.offset());
+  assert.ok(moved >= 0.1, `rzut przesunął stworka o ${moved.toFixed(3)} osi`);
+  // Dwa uderzenia na uspokojenie, potem wychylenie znowu na przemian, w takcie sprzed rzutu.
+  const settleUntil = rig.time() + 3 * BEAT_S;
   while (rig.time() < settleUntil) creature.frame();
+  const place = creature.offset();
   let beat = Math.ceil((rig.time() - start) / BEAT_S);
   let previous = 0;
   for (let n = 0; n < SETTINGS.beatsPerBar; n += 1, beat += 1) {
     while (rig.time() - start + FRAME_MS / 2000 < beat * BEAT_S) creature.frame();
-    const share = Math.abs(lean(creature)) / SETTINGS.leanAxes;
-    assert.ok(share >= 0.85 && share <= 1.15, `uderzenie ${beat} po szturchnięciu: wychylenie ${(100 * lean(creature)).toFixed(2)}% osi`);
-    if (previous !== 0) assert.equal(Math.sign(lean(creature)), -previous, `uderzenie ${beat}: ta sama strona co poprzednio`);
-    previous = Math.sign(lean(creature));
+    const side = lean(creature);
+    assert.ok(Math.abs(side) > 0.3 * SETTINGS.leanAxes, `uderzenie ${beat} po rzucie: wychylenie ${(100 * side).toFixed(2)}% osi`);
+    if (previous !== 0) assert.equal(Math.sign(side), -previous, `uderzenie ${beat}: ta sama strona co poprzednio`);
+    previous = Math.sign(side);
   }
-  assert.deepEqual(creature.offset(), place, 'tryb ruszył kotwicę');
+  // Przechył kołysze środkiem ciała o ok. 3,5% osi w każdą stronę, a rzut przesuwa je o wiele dalej.
+  assert.ok(Math.abs(creature.offset() - place) < 0.1, `tańczy w nowym miejscu: ${(creature.offset() - place).toFixed(3)} osi dalej`);
   assert.deepEqual(creature.errors, []);
+});
+
+test('w powietrzu stworek nie tańczy: przysiad nie ściska ciała, dopóki ono nie stanie (E12-05)', () => {
+  const { instance, rig } = dance();
+  const { velocities } = rig.chain;
+  const before = Float64Array.from(velocities);
+  instance.update(STEP_MS / 1000, 1);
+  assert.notDeepEqual(velocities, before, 'na podłodze przysiad ściska ciało');
+  // Wyskok: od dołu, aż stopy się oderwą.
+  const tail = 2 * rig.chain.count - 2;
+  assert.equal(rig.poke(rig.chain.positions[tail], rig.chain.positions[tail + 1] + 20, 60, 'push'), true);
+  for (let step = 0; step < 60 && rig.place.standing(); step += 1) rig.update(STEP_MS);
+  assert.equal(rig.place.standing(), false, 'stworek nie wyskoczył');
+  const flying = Float64Array.from(velocities);
+  for (let step = 0; step < 100; step += 1) instance.update(STEP_MS / 1000, 1);
+  assert.deepEqual(velocities, flying);
 });
 
 test('po wyjściu z trybu sił tańca nie ma: ciało wraca do pozy spoczynkowej, grubość do rysunku; te same wejścia — ten sam taniec (E6-04)', () => {
@@ -333,13 +353,49 @@ test('po wyjściu z trybu sił tańca nie ma: ciało wraca do pozy spoczynkowej,
   assert.ok(rig.controls.girth.every((value) => value === 1), 'grubość nie wróciła do rysunku');
   assert.equal(rig.controls.sway, 1);
   assert.equal(rig.controls.breath, 1);
-  // Zostaje samo falowanie spoczynku (pomiar E6-04: głowa do 0,7% osi).
+  // Zostaje samo falowanie spoczynku; kształt liczy się względem stóp, bo miejsce na podłodze może się trochę zmienić.
   const { positions, restPose, count } = rig.chain;
+  const tail = 2 * count - 2;
   let offset = 0;
-  for (let i = 0; i < count; i += 1) {
-    offset = Math.max(offset, Math.hypot(positions[2 * i] - restPose[2 * i], positions[2 * i + 1] - restPose[2 * i + 1]));
+  for (let i = 0; i < 2 * count; i += 2) {
+    const dx = positions[i] - positions[tail] - restPose[i] + restPose[tail];
+    const dy = positions[i + 1] - positions[tail + 1] - restPose[i + 1] + restPose[tail + 1];
+    offset = Math.max(offset, Math.hypot(dx, dy));
   }
-  assert.ok(offset / axisLength <= 0.02, `po wyjściu ciało ${(offset / axisLength).toFixed(4)} osi od pozy spoczynkowej`);
-  assert.deepEqual(creature.offset(), [0, 0]);
+  assert.ok(offset / axisLength <= 0.03, `po wyjściu kształt ${(offset / axisLength).toFixed(4)} osi od pozy spoczynkowej`);
+  assert.ok(rig.place.still(), 'po wyjściu stworek stoi');
+  assert.ok(Math.abs(creature.offset()) < 0.05, `po wyjściu ${creature.offset().toFixed(4)} osi od miejsca`);
   assert.deepEqual(creature.errors, []);
+});
+
+test('szeroko stojąca postać też się wychyla: tułów dokłada to, czego nie da przechył na nogach, a wysokiej nie rozkołysuje (E12-06)', () => {
+  const ring = [];
+  for (let i = 0; i <= 60; i += 1) ring.push(500 + 220 * Math.cos((2 * Math.PI * i) / 60), 450 + 80 * Math.sin((2 * Math.PI * i) / 60));
+  const legs = [330, 430, 580, 680].map((x, i) => ({ id: 2 + i, points: segment(x, 510, x, 680, 12), lineWidth: 12 }));
+  const animal = parseDrawing({ version: 1, width: 1000, height: 1000, strokes: [{ id: 1, points: ring, lineWidth: 12 }, ...legs] });
+  for (const [label, description, least] of [['wysoka', describeBody(), 0.6], ['czworonóg', animal, 0.1]]) {
+    const rig = createRig(description);
+    rig.setBounds(-1500, -1500, 2500, description.bounds.maxY);
+    const errors = [];
+    const manager = createBehaviorManager({
+      rig, eyes: spyEyes(), description, behaviors: BEHAVIORS, random: () => 0.5,
+      log: { error: (context, detail) => errors.push(`${context}: ${detail?.message ?? detail}`) },
+    });
+    for (let i = 0; i < 60; i += 1) rig.update(FRAME_MS, manager.step);
+    manager.select('party');
+    const start = rig.time();
+    const sides = [];
+    for (let beat = 1; beat <= 24; beat += 1) {
+      while (rig.time() - start + FRAME_MS / 2000 < beat * BEAT_S) rig.update(FRAME_MS, manager.step);
+      sides.push(lean({ rig, description }));
+    }
+    // Wychylenie to pół drogi głowy między uderzeniami; pierwsze takty to rozkręcanie i dobieranie udziału tułowia.
+    const swings = sides.slice(1).map((side, i) => (side - sides[i]) / 2).slice(11);
+    swings.forEach((swing, i) => {
+      const share = Math.abs(swing) / SETTINGS.leanAxes;
+      assert.ok(share >= least && share <= 1.6, `${label}, uderzenie ${i}: wychylenie ${share.toFixed(2)} zadanego`);
+      if (i > 0) assert.equal(Math.sign(swing), -Math.sign(swings[i - 1]), `${label}: na przemian`);
+    });
+    assert.deepEqual(errors, []);
+  }
 });

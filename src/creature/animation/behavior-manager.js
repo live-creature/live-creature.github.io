@@ -1,7 +1,7 @@
 // Menedżer zachowań stworka (kontrakt K-4, E6-01). Naraz wybrany jest jeden tryb — host przełącza go
 // przyciskami (E6-05) — a nowy tryb dodaje się bez zmian w silniku: plik w behaviors/ i wpis
-// w rejestrze. Tryb dostaje kontekst ciała (body): łańcuch kręgosłupa, ruchomą kotwicę (ślizg po
-// scenie, D-20), wzrok i wejścia z zewnątrz. Ruch spoczynkowy wycisza swoimi poziomami
+// w rejestrze. Tryb dostaje kontekst ciała (body): łańcuch kręgosłupa, miejsce na podłodze
+// (marsz, przechył i skok, physics/stride.js), wzrok i wejścia z zewnątrz. Ruch spoczynkowy wycisza swoimi poziomami
 // falowania i oddechu, a kształt zmienia własnym mnożnikiem grubości ciała. Pokrętła rig-a pisze
 // tylko menedżer.
 // Wejścia (K-4 wersja 2, E6-03) to kanały z nazwą: punkt wskazany kursorem lub palcem ('point'),
@@ -9,7 +9,7 @@
 // kanału (zamrożoną kopię kilku liczb), a czyta ją tryb, który kanał rozumie. Nowe wejście to więc
 // nowa nazwa kanału, bez zmiany tego kontraktu.
 // Priorytety to warstwy, nie liczby. Najwyżej stoją odruchy ciała: impuls szturchnięcia dochodzi
-// do prędkości ponad siły trybu, limity geometrii rig nakłada po każdym kroku fizyki, a mrugnięcie
+// do prędkości ponad siły trybu, długości i zgięć pilnuje ciało (links.js) w każdym kroku, a mrugnięcie
 // odruchowe mają oczy. Pod nimi jest tryb, a na dole tło życia (falowanie, oddech, zerknięcia) —
 // tryb może je wyciszyć, a jego lookAt wygrywa z zerknięciami.
 // Przejście trwa config.behaviors.blendS: pokrętła płyną od migawki z chwili przełączenia do poziomów
@@ -17,14 +17,14 @@
 // poprzedniego trybu: przełączenie w połowie przejścia zaczyna od tego, co ciało ma teraz, więc
 // przy dowolnie szybkim klikaniu pokrętła są ciągłe; poziomy zmieniane w każdym kroku zamierają
 // w migawce — puls grubości staje, ale poza nie skacze. Siły liczy tylko wybrany tryb, skalując je tą
-// samą wagą; poprzedni po exit() już nie działa, a ciało oddają mu łagodnie sprężyny — położenia
+// samą wagą; poprzedni po exit() już nie działa, a ciało wraca do kształtu i równowagi samo — położenia
 // są ciągłe, więc poza nie skacze.
 // Błąd w trybie nie zatrzymuje animacji. Wyjątek albo wartość nieskończona wpisana do łańcucha
 // w enter, update czy exit to błąd trybu: łańcuch wraca do stanu sprzed tego wywołania, błąd trafia
 // do dziennika, a stworek — do spoczynku (idle). Tryb, który nie wszedł, nie dostaje exit. Wyjątek
 // w create trybu innego niż idle (rysunek nietypowy dla trybu) też nie blokuje ożywienia: nazwa
 // zostaje znana, a wybór tego trybu kończy się w spoczynku, jak nieudane wejście. Kontekst ciała
-// jest zamrożony w głąb: tryb pisze tylko położenia i prędkości węzłów, ślizg kotwicy i wzrok.
+// jest zamrożony w głąb: tryb pisze tylko położenia i prędkości węzłów, prośby o marsz i przechył i wzrok.
 // Zmianę wybranego trybu — także powrót do spoczynku po błędzie — oddaje takeChange (K-3 wersja 4,
 // E6-05): panel hosta i stan u gościa pokazują tryb z silnika, a nie ten, który kliknięto. Ogłasza ją
 // wołający, po kroku, więc słuchacz nie działa w środku kroku fizyki ani nie przełącza trybu w trakcie.
@@ -43,12 +43,12 @@ const FIELD = /^[a-z][a-zA-Z0-9]*$/;
 
 /**
  * Kontekst ciała, wspólny dla wszystkich trybów stworka (K-4). Łańcuch to widok bez pozy
- * spoczynkowej (pisze ją tylko kotwica) i bez kroku fizyki; masy i oś to zamrożone kopie.
+ * z rysunku i bez kroku fizyki; place — miejsce na podłodze: marsz, przechył i odczyt, czy stworek stoi (stride.js); masy i oś to zamrożone kopie.
  * @typedef {{
  *   chain: { readonly count: number, readonly positions: Float64Array, readonly velocities: Float64Array },
  *   masses: ReadonlyArray<number>,
  *   axis: import('../creature-parser.js').CreatureDescription['axis'],
- *   anchor: ReturnType<typeof import('../rig.js').createRig>['anchor'],
+ *   place: ReturnType<typeof import('../rig.js').createRig>['place'],
  *   time: () => number,
  *   random: () => number,
  *   lookAt: (x: number, y: number) => void,
@@ -128,7 +128,7 @@ export function createBehaviorManager({
     // Kopie, bo te same tablice czyta fizyka rig-a.
     masses: Object.freeze(Array.from(description.spineMasses)),
     axis: Object.freeze({ ...description.axis }),
-    anchor: rig.anchor,
+    place: rig.place,
     time: rig.time,
     random,
     lookAt: eyes.lookAt,

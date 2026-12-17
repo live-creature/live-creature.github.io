@@ -12,6 +12,7 @@
 
 import { createCanvas, sceneToSheet, sheetScale, sheetToScene } from '../drawing/canvas.js';
 import { logger } from '../utils/logger.js';
+import { inkHeight, sceneGround } from './camera.js';
 import { CREATURE_CONFIG } from './creature-config.js';
 import { describeWithSkeleton } from './creature-parser.js';
 import { createSkin } from './skin.js';
@@ -19,6 +20,7 @@ import { isPose } from './pose.js';
 import { createEyeLayout } from './animation/blinking.js';
 import { createPoseBuffer } from './render/pose-buffer.js';
 import { createCreatureRenderer } from './render/creature-renderer.js';
+import { createSceneGround } from './render/scene-ground.js';
 
 /**
  * Ciało lustra bez sceny: opis postaci z migawki i szkieletu hosta, skóra i oczy ustawiane pozą.
@@ -126,11 +128,25 @@ export function createMirror(snapshot, { container, skeleton, config = CREATURE_
   // Rozmiar sceny z ostatniego rysowania (piksele CSS) — według niego przeliczamy punkty ekranu, jak
   // w creature.js: sceny bez rozmiaru createCanvas nie rysuje, a ukrytą scenę rozpoznaje sceneRect.
   let sceneSize = null;
+  // Podłoże w tym samym miejscu pola co u hosta: wynika z proporcji kadru, więc nie idzie przez sieć.
+  const ink = inkHeight(snapshot.strokes);
+  const groundView = createSceneGround(container);
+  let groundFor = null; // rozmiar sceny, dla którego pas stoi na miejscu…
+  let groundAspect = NaN; // …i proporcje kadru: zmienia je tylko okno hosta, a nie wielkość stworka
+  function placeGround(size) {
+    const aspect = frame.width / frame.height;
+    if (size === groundFor && Math.abs(aspect - groundAspect) < 1e-3) return;
+    groundFor = size;
+    groundAspect = aspect;
+    groundView.show(frameToScene(frame, size, frame.x, sceneGround(snapshot, ink, frame, config.camera).y).y);
+  }
   // Płótno bez etykiety dostępności: napisy zna tylko słownik (D-33), więc nazwę sceny daje kontener widoku.
   const scene = createCanvas(container, {
     draw: (ctx, size) => {
       sceneSize = size;
-      if (shownAt !== null) renderer.draw(ctx, size);
+      if (shownAt === null) return;
+      placeGround(size);
+      renderer.draw(ctx, size);
     },
   });
 
@@ -216,6 +232,7 @@ export function createMirror(snapshot, { container, skeleton, config = CREATURE_
       running = false;
       cancelAnimationFrame(frameRequest);
       frameRequest = 0;
+      groundView.clear();
       scene.destroy();
     },
   };

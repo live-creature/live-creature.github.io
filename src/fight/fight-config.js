@@ -52,7 +52,8 @@ export const FIGHT_CONFIG = Object.freeze({
     detailSize: Object.freeze({ head: 0.45, arm: 0.25, leg: 0.25 }),
     rootedDetailSize: 0.12,
     // Najwięcej części poza kręgosłupem. To granica kosztu, a nie wyobraźni (D-24): nadmiarowe, najmniejsze części
-    // zostają na rysunku i poruszają się z tą, z której wyrastają. Wartość wstępna — potwierdza ją pomiar w E12-04.
+    // zostają na rysunku i poruszają się z tą, z której wyrastają. Dwie postacie z tyloma częściami mieszczą się
+    // w budżecie klatki telefonu (pomiar E12-04).
     maxParts: 24,
   }),
   // Szkielet z części (fighter-parser.js, ink-axis.js, E11-02). Długości są ułamkami wielkości postaci.
@@ -66,7 +67,7 @@ export const FIGHT_CONFIG = Object.freeze({
     // rozstawione to np. bark i dłoń oparta na biodrze.
     outlineRootWidth: 1,
     // Odcinek łańcucha ma mniej więcej tę długość, w granicach liczby węzłów: dłuższa część dostaje więcej zgięć.
-    // Ręka i noga mają co najmniej łokieć i kolano. Wartości wstępne — koszt i ruch sprawdza E12.
+    // Ręka i noga mają co najmniej łokieć i kolano. Koszt i ruch sprawdzone w E12-04.
     segment: 0.1,
     // Głowa ma węzeł w środku, bo to jego promień daje kształt koła (końce mają promień kreski).
     minNodes: Object.freeze({ spine: 3, head: 3, arm: 3, leg: 3 }),
@@ -80,7 +81,7 @@ export const FIGHT_CONFIG = Object.freeze({
     // Najkrótszy łańcuch: część narysowana kropką też ma kierunek (węzły w jednym miejscu dałyby NaN w skórze).
     minLength: 0.03,
   }),
-  // Masa i promień węzłów z tuszu (fighter-parser.js, E11-02). Wartości wstępne — dynamikę stroi E12.
+  // Masa i promień węzłów z tuszu (fighter-parser.js, E11-02); ruch z tymi wartościami sprawdzony w E12-04.
   body: Object.freeze({
     // Jednostka masy: tyle kreski (ułamek wielkości postaci), ile ma jeden odcinek łańcucha. Węzeł ręki narysowanej
     // jedną kreską waży więc około 1, a węzeł tułowia z obrysu kilka razy więcej.
@@ -92,13 +93,30 @@ export const FIGHT_CONFIG = Object.freeze({
     // Promień węzła obejmuje tyle tuszu wokół niego: pojedyncza odstająca kreska (palec, włos) go nie powiększa.
     radiusPercentile: 0.9,
   }),
+  // Ciało zawodnika na wspólnym silniku (fighter-body.js, E12-01). Wartości wyjściowe — grawitacja, podłoże, tłumienie,
+  // szturchnięcie — są wspólne z Zabawą (creature-config.js, grupa body); tu stoi tylko to, co zależy od części ciała.
+  motion: Object.freeze({
+    // Jak szybko część wraca do pozy z rysunku (Hz): kręgosłup sztywniej, reszta luźniej, więc dobija za ciałem.
+    // Kończyny przy 2,5 bujały się po szturchnięciu za długo (pomiar E12-03).
+    stiffnessHz: Object.freeze({ spine: 4, head: 3.5, arm: 3.5, leg: 3.5 }),
+    // Po ogłuszeniu siła wraca do mięśni przez tyle sekund: skok od razu do pełnej podrywał postać z ziemi.
+    wakeS: 0.3,
+    // Parametry ciała inne niż wspólne (creature-config.js, grupa body) — na razie żadne. Tu stroi się zawodnika (E13),
+    // żeby nie zmienić po cichu Zabawy.
+    body: Object.freeze({}),
+  }),
   scene: Object.freeze({
     // Atrament postaci, gdy kontener sceny nie ma zmiennej CSS --ink — jak w scenie stworka.
     fallbackInk: '#1b1d22',
-    // Wolne miejsce wokół postaci w kadrze, w wielkościach postaci (do czasu areny z E12-02).
+    // Wolne miejsce wokół postaci w podglądzie pozy z rysunku, w wielkościach postaci.
     margin: 0.12,
     // Krycie tuszu pod rentgenem: rysunek zostaje widoczny, a szkielet jest na wierzchu.
     inkUnderXray: 0.3,
+    // Zapas trafienia wokół postaci w pikselach ekranu (CSS), jak w Zabawie: palec jest grubszy od kreski.
+    hitSlopPx: 16,
+    // Platforma w kolorze atramentu: wypełnienie i linia góry (grubość w jednostkach areny).
+    platformAlpha: 0.14,
+    platformLine: 8,
   }),
   // Rentgen (fighter-xray.js, E11-04): wymiary w wielkościach postaci, żeby szkielet był czytelny w każdej skali.
   xray: Object.freeze({
@@ -108,8 +126,23 @@ export const FIGHT_CONFIG = Object.freeze({
     radiusAlpha: 0.14,
   }),
   arena: Object.freeze({
-    // Wielkość każdej postaci w jednostkach areny: przekątna ramki całego tuszu. Samą arenę ustala E12-02.
+    // Wielkość każdej postaci w jednostkach areny: przekątna ramki całego tuszu.
     fighterSize: 400,
+    // Platforma (E12-02): trzy wielkości postaci — dość miejsca na odskok, a krawędź zawsze jest blisko. Zawodnicy
+    // stają po obu stronach środka, w równej odległości od siebie i od krawędzi. Wartości wstępne: wyważa je E18.
+    platformHalfWidth: 600,
+    startOffset: 300,
+    // Kadr kamery: jedna wielkość postaci za każdą krawędzią, u góry postać z podskokiem, na dole tyle, żeby było widać
+    // spadanie. Proporcje są bliskie ekranowi w poziomie.
+    viewSide: 1000,
+    viewAbove: 800,
+    viewBelow: 350,
+    // Granica wypadnięcia leży o tyle za kadrem (pół postaci): wypada dopiero ten, kogo nie widać już w kadrze.
+    outMargin: 200,
+  }),
+  world: Object.freeze({
+    // Największy uwzględniany skok czasu między klatkami (§4.4), jak w Zabawie.
+    maxFrameMs: 100,
   }),
   eyes: Object.freeze({
     // Najmniejszy promień gotowego oka (D-34) w wielkościach postaci: tyle ma oko postawione stuknięciem.

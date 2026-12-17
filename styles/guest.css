@@ -330,16 +330,17 @@ html:has(.guest) body {
     min-height: 32px;
   }
 
-  /* Stery (E6-07) w poziomie obok lustra, pod „Rysuj dalej”: lustro i tak ogranicza wysokość, więc na
-     typowym telefonie (od ok. 780 px szerokości) kolumna sterów nie zmniejsza stworka. */
+  /* Stery (E6-07) w poziomie obok lustra, z lewej — jak panel hosta i panel wysuwany na telefonie (uwaga użytkownika
+     2026-12-17). Lustro i tak ogranicza wysokość, więc kolumna sterów rzadko zmniejsza stworka. */
   .guest--steer {
-    grid-template-areas: "bar tools" "notice notice" "stage steer";
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: "bar bar tools" "notice notice notice" "steer stage stage";
   }
 
   .guest__steer {
     align-self: center;
     width: 20rem;
-    padding: 0 var(--space-4) var(--space-3) 0;
+    padding: 0 0 var(--space-3) var(--space-4);
   }
 }
 
@@ -373,6 +374,7 @@ html:has(.guest) body {
    (.guest--steer wyżej) zabrałaby mu szerokość paska narzędzi. */
 @media (orientation: landscape) and (max-width: 600px), (orientation: landscape) and (max-height: 500px) {
   .guest--steer {
+    grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas: "bar tools" "notice notice" "stage stage";
   }
 }

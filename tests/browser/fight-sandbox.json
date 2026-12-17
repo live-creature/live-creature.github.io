@@ -1,5 +1,5 @@
 {
-  "prelude": "/* Piaskownica zawodnika (dev/fight-sandbox.html, E11-04): rysowanie częściami ciała prawdziwą myszą i dotykiem, opis zawodnika (K-5) i scena walki. Bez sieci. Stawy porównujemy z końcami narysowanych kresek w jednostkach kartki; „tusz zostaje na rysunku” — obrazem: tusz kartki i tusz sceny, każdy przeliczony na siatkę własnej ramki, pokrywają się z dokładnością do jednej komórki. */\nwindow.must = (ok, what) => { if (!ok) throw new Error(what); return what; };\nwindow.frames2 = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));\nwindow.pick = (part) => { document.querySelector('[data-part=\"' + part + '\"]').click(); return fightSandbox.part(); };\nwindow.say = () => document.querySelector('.message').textContent;\nwindow.make = () => { document.querySelector('.sandbox__create').click(); return say(); };\nwindow.load = (name) => { const list = document.querySelector('.sandbox__examples'); list.value = name; list.dispatchEvent(new Event('change')); return say(); };\nwindow.roles = () => (fightSandbox.fighter()?.chains ?? []).map((c) => c.role).join(' ');\n/* Węzły łańcucha w jednostkach kartki (układ postaci: K-5). */\nwindow.nodesOf = (index) => { const f = fightSandbox.fighter(); const n = f.chains[index].nodes; return Array.from({ length: n.length / 2 }, (_, i) => [f.origin.x + n[2 * i] / f.scale, f.origin.y + n[2 * i + 1] / f.scale]); };\nwindow.near = (a, b, by, what) => must(Math.hypot(a[0] - b[0], a[1] - b[1]) <= by, what + ': ' + a.map(Math.round) + ' a nie ' + b.map(Math.round));\nwindow.endsOf = (stroke) => { const p = fightSandbox.drawing.strokes[stroke].points; return [p.slice(0, 2), p.slice(-2)]; };\n/* Piksele płótna przez kopię z willReadFrequently: odczyt nie dotyka płótna aplikacji i nie budzi ostrzeżenia. */\nwindow.pixels = (selector) => { const c = document.querySelector(selector + ' canvas'); const copy = document.createElement('canvas'); copy.width = c.width; copy.height = c.height; const ctx = copy.getContext('2d', { willReadFrequently: true }); ctx.drawImage(c, 0, 0); return ctx.getImageData(0, 0, c.width, c.height); };\nwindow.inkGrid = (selector, cells = 60) => { const { data, width, height } = pixels(selector); let l = width, t = height, r = -1, b = -1; for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (data[4 * (y * width + x) + 3] > 127) { l = Math.min(l, x); r = Math.max(r, x); t = Math.min(t, y); b = Math.max(b, y); } if (r < 0) return null; const grid = new Set(); const side = Math.max(r - l, b - t) / cells; for (let y = t; y <= b; y++) for (let x = l; x <= r; x++) if (data[4 * (y * width + x) + 3] > 127) grid.add(Math.floor((x - l) / side) + ',' + Math.floor((y - t) / side)); return grid; };\nwindow.sameInk = () => { const [a, b] = [inkGrid('.pane--sheet'), inkGrid('.pane--scene')]; must(a && b, 'oba płótna mają tusz'); const covered = (from, to) => { let hit = 0; for (const key of from) { const [x, y] = key.split(',').map(Number); let found = false; for (let dx = -1; dx <= 1 && !found; dx++) for (let dy = -1; dy <= 1 && !found; dy++) found = to.has((x + dx) + ',' + (y + dy)); if (found) hit++; } return hit / from.size; }; const share = Math.min(covered(a, b), covered(b, a)); must(share > 0.99, 'tusz sceny to tusz kartki: ' + share.toFixed(3)); return 'pokrycie tuszu ' + share.toFixed(3); };\n/* Ile pikseli sceny ma kolor części (kości i stawy rentgena są kryjące). */\nwindow.colored = (selector) => { const { data } = pixels(selector); const wanted = { head: [213, 94, 0], arm: [31, 119, 208], leg: [0, 135, 95] }; const counts = { head: 0, arm: 0, leg: 0 }; for (let i = 0; i < data.length; i += 4) { if (data[i + 3] < 250) continue; for (const role in wanted) { const w = wanted[role]; if (Math.abs(data[i] - w[0]) + Math.abs(data[i + 1] - w[1]) + Math.abs(data[i + 2] - w[2]) < 24) counts[role]++; } } return counts; };\nwindow.reddish = () => { const { data } = pixels('.pane--sheet'); let n = 0; for (let i = 0; i < data.length; i += 4) if (data[i + 3] > 60 && data[i + 3] < 120 && data[i] > 190 && data[i + 1] < 70) n++; return n; };",
+  "prelude": "/* Piaskownica zawodnika (dev/fight-sandbox.html, E11-04): rysowanie częściami ciała prawdziwą myszą i dotykiem, opis zawodnika (K-5) i scena walki. Bez sieci. Stawy porównujemy z końcami narysowanych kresek w jednostkach kartki; „tusz zostaje na rysunku” — obrazem: tusz kartki i tusz sceny, każdy przeliczony na siatkę własnej ramki, pokrywają się z dokładnością do jednej komórki. */\nwindow.must = (ok, what) => { if (!ok) throw new Error(what); return what; };\nwindow.frames2 = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));\nwindow.pick = (part) => { document.querySelector('[data-part=\"' + part + '\"]').click(); return fightSandbox.part(); };\nwindow.say = () => document.querySelector('.message').textContent;\nwindow.make = () => { document.querySelector('.sandbox__create').click(); return say(); };\nwindow.load = (name) => { const list = document.querySelector('.sandbox__examples'); list.value = name; list.dispatchEvent(new Event('change')); return say(); };\nwindow.roles = () => (fightSandbox.fighter()?.chains ?? []).map((c) => c.role).join(' ');\n/* Węzły łańcucha w jednostkach kartki (układ postaci: K-5). */\nwindow.nodesOf = (index) => { const f = fightSandbox.fighter(); const n = f.chains[index].nodes; return Array.from({ length: n.length / 2 }, (_, i) => [f.origin.x + n[2 * i] / f.scale, f.origin.y + n[2 * i + 1] / f.scale]); };\nwindow.near = (a, b, by, what) => must(Math.hypot(a[0] - b[0], a[1] - b[1]) <= by, what + ': ' + a.map(Math.round) + ' a nie ' + b.map(Math.round));\nwindow.endsOf = (stroke) => { const p = fightSandbox.drawing.strokes[stroke].points; return [p.slice(0, 2), p.slice(-2)]; };\n/* Piksele płótna przez kopię z willReadFrequently: odczyt nie dotyka płótna aplikacji i nie budzi ostrzeżenia. */\nwindow.pixels = (selector) => { const c = document.querySelector(selector + ' canvas'); const copy = document.createElement('canvas'); copy.width = c.width; copy.height = c.height; const ctx = copy.getContext('2d', { willReadFrequently: true }); ctx.drawImage(c, 0, 0); return ctx.getImageData(0, 0, c.width, c.height); };\nwindow.inkGrid = (selector, cells = 60) => { const { data, width, height } = pixels(selector); let l = width, t = height, r = -1, b = -1; for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (data[4 * (y * width + x) + 3] > 127) { l = Math.min(l, x); r = Math.max(r, x); t = Math.min(t, y); b = Math.max(b, y); } if (r < 0) return null; const grid = new Set(); const side = Math.max(r - l, b - t) / cells; for (let y = t; y <= b; y++) for (let x = l; x <= r; x++) if (data[4 * (y * width + x) + 3] > 127) grid.add(Math.floor((x - l) / side) + ',' + Math.floor((y - t) / side)); return grid; };\nwindow.sameInk = () => { const [a, b] = [inkGrid('.pane--sheet'), inkGrid('.pane--scene')]; must(a && b, 'oba płótna mają tusz'); const covered = (from, to) => { let hit = 0; for (const key of from) { const [x, y] = key.split(',').map(Number); let found = false; for (let dx = -1; dx <= 1 && !found; dx++) for (let dy = -1; dy <= 1 && !found; dy++) found = to.has((x + dx) + ',' + (y + dy)); if (found) hit++; } return hit / from.size; }; const share = Math.min(covered(a, b), covered(b, a)); must(share > 0.99, 'tusz sceny to tusz kartki: ' + share.toFixed(3)); return 'pokrycie tuszu ' + share.toFixed(3); };\n/* Ile pikseli sceny ma kolor części (kości i stawy rentgena są kryjące). */\nwindow.colored = (selector) => { const { data } = pixels(selector); const wanted = { head: [213, 94, 0], arm: [31, 119, 208], leg: [0, 135, 95] }; const counts = { head: 0, arm: 0, leg: 0 }; for (let i = 0; i < data.length; i += 4) { if (data[i + 3] < 250) continue; for (const role in wanted) { const w = wanted[role]; if (Math.abs(data[i] - w[0]) + Math.abs(data[i + 1] - w[1]) + Math.abs(data[i + 2] - w[2]) < 24) counts[role]++; } } return counts; };\nwindow.reddish = () => { const { data } = pixels('.pane--sheet'); let n = 0; for (let i = 0; i < data.length; i += 4) if (data[i + 3] > 60 && data[i + 3] < 120 && data[i] > 190 && data[i + 1] < 70) n++; return n; };\nwindow.after = (ms) => new Promise((done) => setTimeout(done, ms));\n/* Arena: tusz (kryjące piksele) powyżej linii platformy i najniższy węzeł zawodnika w jednostkach areny. */\nwindow.arenaButton = () => document.querySelector('.sandbox__arena');\nwindow.inkAbovePlatform = () => { const { data, width, height } = pixels('.pane--scene'); const { view, platform } = fightSandbox.world().arena; const scale = Math.min(width / view.width, height / view.height); const line = (height - view.height * scale) / 2 + (platform.y - view.y) * scale; let n = 0; for (let y = 0; y < Math.floor(line) - 1; y++) for (let x = 0; x < width; x++) if (data[4 * (y * width + x) + 3] > 127) n++; return n; };\nwindow.lowest = () => Math.max(...fightSandbox.world().fighters[0].body.positions.filter((_, i) => i % 2 === 1));\n/* Miejsce węzła zawodnika jako ułamek panelu areny — do stuknięć prawdziwą myszą i palcem. */\nwindow.bodyNow = () => fightSandbox.world().fighters[0].body;\nwindow.remember = () => { window.before = [bodyNow().centerX(), bodyNow().centerY(), bodyNow().angle()]; return before.map((v) => v.toFixed(2)).join(' '); };",
   "steps": [
     {
       "label": "pusta piaskownica",
@@ -284,6 +284,58 @@
       "eval": "(async () => { document.querySelector('.sandbox__xray').click(); await frames2(); const off = colored('.pane--scene'); must(off.head + off.arm + off.leg === 0, 'bez kolorów'); return sameInk(); })()"
     },
     {
+      "label": "arena: patyczak staje na platformie i świat płynie",
+      "eval": "(async () => { load('stickman'); arenaButton().click(); await after(400); const world = fightSandbox.world(); must(world !== null && arenaButton().getAttribute('aria-pressed') === 'true', 'scena pokazuje świat'); must(world.time() > 0.2 && world.time() < 1.5, 'czas świata: ' + world.time().toFixed(2)); must(world.fighters[0].body.grounded() && lowest() <= 1, 'stoi na platformie, najniższy węzeł ' + lowest().toFixed(1)); must(inkAbovePlatform() > 200, 'postać nad platformą: ' + inkAbovePlatform()); return 'czas ' + world.time().toFixed(2) + ' s, najniżej ' + lowest().toFixed(1); })()",
+      "shot": "fight-sandbox-arena"
+    },
+    {
+      "label": "arena: szturchnięty leci, ląduje i wstaje, w rentgenie",
+      "eval": "(async () => { document.querySelector('.sandbox__xray').click(); const world = fightSandbox.world(); const { body } = world.fighters[0]; const from = body.centerX(); must(body.poke(body.chains[0].positions[0] - 10, body.chains[0].positions[1], { reach: 60, strength: 0.8 }) !== null, 'trafiony w biodro'); await after(250); must(Math.abs(body.centerX() - from) > 20, 'ruszył: ' + (body.centerX() - from).toFixed(0)); const on = colored('.pane--scene'); must(on.arm > 20 && on.leg > 20, 'rentgen na arenie: ' + JSON.stringify(on)); await after(2500); must(lowest() <= 1 && !world.fighters[0].isOut(), 'na platformie'); must(Math.abs(body.angle()) < 0.18, 'stoi prosto: ' + body.angle().toFixed(2)); return JSON.stringify(on); })()",
+      "shot": "fight-sandbox-arena-xray"
+    },
+    {
+      "label": "arena: zawodnik na środku platformy, zapamiętane miejsce",
+      "eval": "(async () => { document.querySelector('.sandbox__xray').click(); bodyNow().place(0, 0); await after(300); must(!document.querySelector('.sandbox__drop').disabled && !document.querySelector('.sandbox__stun').disabled, 'zrzut i ogłuszenie czynne'); const { view } = fightSandbox.world().arena; const pane = document.querySelector('.pane--scene'); const scale = Math.min(pane.clientWidth / view.width, pane.clientHeight / view.height); const p = bodyNow().chains[0].positions; const rect = pane.getBoundingClientRect(); const target = [(pane.clientWidth / 2 + p[2] * scale) / pane.clientWidth, (pane.clientHeight / 2 + (p[3] - view.y - view.height / 2) * scale) / pane.clientHeight]; must(Math.abs(target[0] - 0.5) < 0.01, 'kręgosłup na środku panelu: ' + target.map((v) => v.toFixed(3))); window.hitY = target[1]; return remember() + ' cel ' + target.map((v) => v.toFixed(3)).join(' '); })()"
+    },
+    {
+      "label": "arena: stuknięcie myszą w tułów, trochę z lewej",
+      "pointer": {
+        "type": "mouse",
+        "target": ".pane--scene",
+        "path": [
+          [
+            0.493,
+            0.521
+          ]
+        ]
+      }
+    },
+    {
+      "label": "arena: popchnięty myszą odsunął się od kursora i stoi",
+      "eval": "(async () => { await after(2500); const moved = bodyNow().centerX() - before[0]; must(moved > 20, 'odsunął się w prawo: ' + moved.toFixed(0) + ' (cel był na wysokości ' + hitY.toFixed(3) + ')'); must(Math.abs(bodyNow().angle()) < 0.18, 'stoi'); return 'droga ' + moved.toFixed(0); })()"
+    },
+    {
+      "label": "arena: zrzut w losowym obrocie — spada i wstaje",
+      "eval": "(async () => { document.querySelector('.sandbox__drop').click(); await frames2(); must(bodyNow().centerY() < -600, 'wysoko: ' + bodyNow().centerY().toFixed(0)); await after(4000); must(bodyNow().grounded() && Math.abs(bodyNow().angle()) < 0.18 && lowest() <= 1, 'stoi po upadku, przechył ' + bodyNow().angle().toFixed(2)); return remember(); })()"
+    },
+    {
+      "label": "arena: ogłuszony osuwa się, a potem wstaje",
+      "eval": "(async () => { const height = -bodyNow().centerY(); document.querySelector('.sandbox__stun').click(); await after(1100); const low = -bodyNow().centerY(); must(bodyNow().isStunned() && low < 0.8 * height, 'osunął się: ' + low.toFixed(0) + ' z ' + height.toFixed(0)); await after(3500); must(-bodyNow().centerY() > 0.9 * height, 'wstał: ' + (-bodyNow().centerY()).toFixed(0)); document.querySelector('.sandbox__xray').click(); return height.toFixed(0) + ' → ' + low.toFixed(0) + ' → ' + (-bodyNow().centerY()).toFixed(0); })()",
+      "shot": "fight-sandbox-arena-stood"
+    },
+    {
+      "label": "arena: za krawędzią spada i wypada",
+      "eval": "(async () => { document.querySelector('.sandbox__xray').click(); const world = fightSandbox.world(); world.fighters[0].body.place(world.arena.platform.maxX + 240, 0); await after(1500); must(world.fighters[0].isOut(), 'wypadł'); must(inkAbovePlatform() === 0, 'nie ma go na ekranie'); return 'wypadł'; })()"
+    },
+    {
+      "label": "powrót do pozy z rysunku: świat stoi, a tusz jest na rysunku",
+      "eval": "(async () => { const world = fightSandbox.world(); arenaButton().click(); await frames2(); must(fightSandbox.world() === null && document.querySelector('.sandbox__drop').disabled, 'bez świata i bez zrzutu'); const stopped = world.time(); await after(200); must(world.time() === stopped, 'stary świat już nie płynie'); return sameInk(); })()"
+    },
+    {
+      "label": "smok wraca na kartkę",
+      "eval": "load('dragon')"
+    },
+    {
       "label": "część: noga na wczytanym rysunku",
       "eval": "pick('leg')"
     },
@@ -463,6 +515,35 @@
       "eval": "(async () => { make(); must(roles() === 'spine head leg leg', roles()); await frames2(); return say() + ' ' + sameInk(); })()",
       "checkOverflow": true,
       "shot": "fight-sandbox-phone"
+    },
+    {
+      "label": "telefon: arena",
+      "eval": "(async () => { arenaButton().click(); await after(300); bodyNow().place(0, 0); await after(200); document.querySelector('.pane--scene').scrollIntoView(); const { view } = fightSandbox.world().arena; const pane = document.querySelector('.pane--scene'); const scale = Math.min(pane.clientWidth / view.width, pane.clientHeight / view.height); const p = bodyNow().chains[0].positions; return remember() + ' tułów na wysokości ' + ((pane.clientHeight / 2 + (p[3] - view.y - view.height / 2) * scale) / pane.clientHeight).toFixed(3); })()",
+      "checkOverflow": true,
+      "separate": [
+        ".palette",
+        ".message",
+        ".pane--sheet",
+        ".pane--scene"
+      ],
+      "shot": "fight-sandbox-phone-arena"
+    },
+    {
+      "label": "telefon: stuknięcie palcem w tułów",
+      "pointer": {
+        "type": "touch",
+        "target": ".pane--scene",
+        "path": [
+          [
+            0.485,
+            0.552
+          ]
+        ]
+      }
+    },
+    {
+      "label": "telefon: popchnięty palcem",
+      "eval": "(async () => { await after(700); const moved = Math.hypot(bodyNow().centerX() - before[0], bodyNow().centerY() - before[1]); return must(moved > 20, 'ruszył: ' + moved.toFixed(0)); })()"
     }
   ]
 }

@@ -129,8 +129,8 @@ export function createHostCreatureSession({ createCreature, clock, showBehavior,
     trySend(() => network.current?.send(message));
   };
 
-  // Poza dla lustra gościa (K-2 `pose`) co poseIntervalMs: tylko przy gościu i tylko nowa — stworek, który
-  // nie rysuje klatek (karta hosta w tle), oddaje wciąż tę samą. Przy zatkanym łączu poza przepada
+  // Poza dla lustra gościa (K-2 `pose`) co poseIntervalMs: tylko przy gościu i tylko nowa — zatrzymany
+  // stworek oddaje wciąż tę samą. Przy zatkanym łączu poza przepada
   // (sendLatest), a następny takt wysyła świeższą.
   const sendPose = () => {
     if (!creature || !guestPresent()) return;

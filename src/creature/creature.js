@@ -25,14 +25,19 @@
 // w skali ekranu gościa i chwilą pozy, którą gość widział (pokeTarget); poke przyjmuje oba, a punkt
 // przesuwa o drogę ciała od tamtej chwili (body-trail.js) — lustro pokazuje stworka z opóźnieniem.
 // Wersja 7 (E8-05): wielkość stworka — setScale, scale() i zdarzenie 'scale'. Zmienia ją kamera sceny
-// (camera.js): prostokąt rysunku wpisywany w scenę zamiast kartki, a z niego granice ślizgu, kadr dla
+// (camera.js): prostokąt rysunku wpisywany w scenę zamiast kartki, a z niego podłoga i ściany, kadr dla
 // lustra i przeliczanie punktów. Fizyka i pozy zostają w jednostkach rysunku, a lustro gościa wpisuje
 // kadr hosta, więc pokazuje tę samą wielkość bez zmian w protokole. Przy 100% wszystko jak w wersji 6.
+// Wersja 8 (E12-01, D-23): createBody — wspólne ciało z grawitacją i podłożem, bez DOM i bez własnej pętli. Krokuje
+// je właściciel: scena walki liczy obu zawodników w jednej pętli, a od E12-05 porusza nim także stworek Zabawy.
+// Wersja 9 (E12-05, D-32): scena z podłogą. Stworek zaczyna w miejscu z rysunku i spada na pas podłoża na dole sceny;
+// podłoga ma to samo miejsce ekranu przy każdej wielkości i jest ta sama w lustrze gościa, które wylicza ją z kadru.
+// Górę pasa silnik pisze kontenerowi w zmiennej CSS --ground-top (render/scene-ground.js), a rysuje go styl strony.
 
 import { createCanvas, sheetScale } from '../drawing/canvas.js';
 import { logger } from '../utils/logger.js';
 import { createBodyTrail } from './body-trail.js';
-import { cameraHold, maxCameraScale, placeCamera, visibleScene } from './camera.js';
+import { cameraHold, inkHeight, maxCameraScale, placeCamera, sceneGround, visibleScene } from './camera.js';
 import { CREATURE_CONFIG } from './creature-config.js';
 import { parseDrawing, skeletonOf } from './creature-parser.js';
 import { capturePose } from './pose.js';
@@ -41,10 +46,20 @@ import { createBehaviorManager } from './animation/behavior-manager.js';
 import { BEHAVIORS } from './animation/behaviors/registry.js';
 import { createEyes } from './animation/blinking.js';
 import { createCreatureRenderer } from './render/creature-renderer.js';
+import { createSceneGround } from './render/scene-ground.js';
 import { frameToScene, sceneToFrame } from './mirror.js';
 
-// Tryby szturchnięcia (D-20): sprężysty — odskok i powrót w miejsce, w którym stworek stoi;
-// przesuwający — dodatkowo ślizg całego stworka po scenie.
+// Domyślny rytm: klatki ekranu. Strona hosta daje własny zegar (modes/page-clock.js), który nie staje, gdy jej okna nie
+// widać — inaczej gość patrzyłby na zamarłe lustro (E12-06).
+const SCREEN_CLOCK = Object.freeze({
+  nextFrame(callback) {
+    const id = requestAnimationFrame(callback);
+    return () => cancelAnimationFrame(id);
+  },
+});
+
+// Tryby szturchnięcia (D-20, D-32): sprężysty — stworek ugina się i kołysze w miejscu, w którym stoi;
+// przesuwający — leci od palca, a stuknięty od dołu podskakuje.
 const POKE_MODES = Object.freeze(new Set(['spring', 'push']));
 
 /**
@@ -62,12 +77,23 @@ export const BEHAVIOR_NAMES = Object.freeze(BEHAVIORS.map(({ name }) => name));
 export { createMirror as createCreatureMirror } from './mirror.js';
 
 /**
+ * Ciało wspólnego silnika (K-3 wersja 8, D-23): createBody({ size, chains }, changes) ze step / poke / setGround —
+ * opis w body.js. Bez sceny i bez pętli: rysuje i krokuje je właściciel.
+ */
+export { createBody } from './body.js';
+
+/** Energia pchnięć wspólna obu trybom (K-3 wersja 8, E12-05): opis w physics/energy.js. */
+export { createEnergy } from './physics/energy.js';
+
+/**
  * Tworzy stworka z migawki rysunku i osadza jego scenę (płótno) w kontenerze.
  * Wszystkie metody uchwytu są idempotentne; po `destroy()` każda jest pustą operacją (K-3).
  * @param {{ width: number, height: number, strokes: Array<{ points: number[], lineWidth: number }> }} snapshot
  *   migawka K-1 z co najmniej jedną kreską — mniej to błąd programisty (OŻYW sprawdza przed wywołaniem)
- * @param {{ container: HTMLElement, config?: typeof CREATURE_CONFIG }} options
- *   container — element sceny (rozmiar z CSS strony); config — parametry, wstrzykiwane w testach
+ * @param {{ container: HTMLElement, config?: typeof CREATURE_CONFIG,
+ *   clock?: { nextFrame: (callback: (time: number) => void) => () => void } }} options
+ *   container — element sceny (rozmiar z CSS strony); config — parametry, wstrzykiwane w testach; clock — rytm pętli,
+ *   domyślnie klatki ekranu (modes/page-clock.js nie staje w zasłoniętym oknie)
  * @returns {{ start: () => void, stop: () => void, setBehavior: (name: string) => void,
  *   behavior: () => string,
  *   setScale: (value: number) => boolean,
@@ -82,7 +108,7 @@ export { createMirror as createCreatureMirror } from './mirror.js';
  *   skeleton: () => (ReturnType<typeof skeletonOf> | null),
  *   pose: () => (import('./pose.js').Pose | null) }}
  */
-export function createCreature(snapshot, { container, config = CREATURE_CONFIG } = {}) {
+export function createCreature(snapshot, { container, config = CREATURE_CONFIG, clock = SCREEN_CLOCK } = {}) {
   if (!Array.isArray(snapshot?.strokes) || snapshot.strokes.length === 0) {
     throw new TypeError('Stworek potrzebuje rysunku z co najmniej jedną kreską (K-3).');
   }
@@ -152,9 +178,11 @@ export function createCreature(snapshot, { container, config = CREATURE_CONFIG }
   // przeliczamy punkty ekranu. Przed pierwszym rysowaniem — brak. Sceny bez rozmiaru createCanvas
   // nie rysuje, więc po ukryciu zostaje ostatni niezerowy rozmiar; ukrytą scenę rozpoznaje sceneRect.
   let sceneSize = null;
-  // Granice ślizgu stworka (D-20): do pierwszego rysowania kartka, potem cała widoczna scena —
-  // pas obok wpisanego rysunku też jest sceną.
+  // Pokój stworka (D-32): do pierwszego rysowania kartka, potem cała widoczna scena nad podłożem — pas obok wpisanego
+  // rysunku też jest sceną. Stworek zaczyna w miejscu z rysunku i stąd spada na podłogę.
   rig.setBounds(0, 0, sheet.width, sheet.height);
+  const ink = inkHeight(snapshot.strokes);
+  const groundView = createSceneGround(container);
   // Płótno bez etykiety dostępności: napisy zna tylko słownik (D-33), więc nazwę sceny daje kontener widoku.
   const scene = createCanvas(container, {
     draw: (ctx, size) => {
@@ -166,8 +194,8 @@ export function createCreature(snapshot, { container, config = CREATURE_CONFIG }
     },
   });
 
-  // Kadr dla lustra u gościa (pose): widoczna scena w jednostkach rysunku — ten sam prostokąt co granice
-  // ślizgu; do pierwszego rysowania kartka.
+  // Kadr dla lustra u gościa (pose): widoczna scena w jednostkach rysunku — ten sam prostokąt co pokój
+  // stworka; do pierwszego rysowania kartka.
   const frame = { x: 0, y: 0, width: sheet.width, height: sheet.height };
   // Środek ciała w ostatnich klatkach — dla szturchnięć z lustra gościa (seenAt w poke).
   const trail = createBodyTrail(config.poke.trailFrames);
@@ -178,7 +206,7 @@ export function createCreature(snapshot, { container, config = CREATURE_CONFIG }
   const camera = config.camera;
   const { frame: cameraFrame, margin: cameraMargin } = cameraHold(rig, description.axis.length, config);
   // Ustawienie kamery i widoczna scena — po jednym obiekcie: przejście wielkości przelicza kamerę w każdej klatce (§4.4).
-  const cameraSetup = { sheet, frame: cameraFrame, margin: cameraMargin, size: null, scale: 1, maxScale: 1 };
+  const cameraSetup = { sheet, frame: cameraFrame, margin: cameraMargin, ground: null, size: null, scale: 1, maxScale: 1 };
   const visible = { minX: 0, minY: 0, maxX: 0, maxY: 0 };
   let requestedScale = 1;
   // Do pierwszego rysowania granica jest nieznana (scena bez rozmiaru) — wtedy górna z ustawień, a pierwsze
@@ -195,14 +223,16 @@ export function createCreature(snapshot, { container, config = CREATURE_CONFIG }
     targetScale = Math.min(scaleMax, Math.max(camera.minScale, requestedScale));
   }
 
-  /** Kamera dla pokazanej wielkości, a z niej widoczna scena → granice ślizgu i kadr; stworek wraca w kadr. */
+  /** Kamera dla pokazanej wielkości, a z niej widoczna scena → podłoga, ściany i kadr; stworek wraca w kadr. */
   function updateCamera() {
     cameraSetup.size = sceneSize;
     cameraSetup.scale = shownScale;
     cameraSetup.maxScale = scaleMax;
     placeCamera(view, cameraSetup);
     visibleScene(view, sceneSize, visible);
-    rig.setBounds(visible.minX, visible.minY, visible.maxX, visible.maxY);
+    const floor = cameraSetup.ground.y;
+    // Sufit to góra sceny, ale nigdy niżej, niż sięga stojący stworek: inaczej by go zgniatał.
+    rig.setBounds(visible.minX, Math.min(visible.minY, floor - (1 + camera.headroom) * ink), visible.maxX, floor);
     frame.x = visible.minX;
     frame.y = visible.minY;
     frame.width = visible.maxX - visible.minX;
@@ -212,6 +242,10 @@ export function createCreature(snapshot, { container, config = CREATURE_CONFIG }
   /** Nowy rozmiar sceny: nowa granica wielkości i od razu docelowa wielkość — zmienia się cały obraz, bez przejścia. */
   function resizeCamera() {
     scaleMax = maxCameraScale(sheet, cameraFrame, cameraMargin, sceneSize, camera.maxScale);
+    const ground = sceneGround(sheet, ink, sceneSize, camera);
+    cameraSetup.ground = ground;
+    // Na ekranie pas ma tę samą wysokość przy każdej wielkości, więc wystarczy ustawić go raz.
+    groundView.show(sceneSize.height - ground.strip * sheetScale(sheet, sceneSize));
     retarget();
     shownScale = targetScale;
     updateCamera();
@@ -261,16 +295,16 @@ export function createCreature(snapshot, { container, config = CREATURE_CONFIG }
   // Jedna pętla requestAnimationFrame na stworka (§4.4): fizyka stałym krokiem w rig.update
   // (akumulator i limit skoku czasu tam) z krokiem zachowań przed każdym krokiem fizyki, potem poza
   // i jedno pełne przerysowanie sceny.
-  let frameRequest = 0;
+  let cancelFrame = () => {};
   let lastFrameTime = 0;
   // Chwila ostatniej narysowanej klatki (zegar strony, jak czas klatki requestAnimationFrame) — czas pozy
   // dla lustra. Do pierwszej klatki: chwila utworzenia, poza spoczynkowa.
   let shownAt = performance.now();
   const onFrame = (time) => {
-    frameRequest = requestAnimationFrame(onFrame);
+    cancelFrame = clock.nextFrame(onFrame);
     // Pierwsza klatka po starcie i po wznowieniu nie ma poprzedniej — bez skoku czasu.
     const elapsed = lastFrameTime === 0 ? 0 : time - lastFrameTime;
-    // Kamera przed fizyką: nowe granice ślizgu obowiązują już w tym kroku.
+    // Kamera przed fizyką: nowa podłoga i ściany obowiązują już w tym kroku.
     if (shownScale !== targetScale) easeScale(elapsed);
     const repaired = rig.update(elapsed, behaviors.step);
     // Zdrowy stan nie potrzebuje napraw: wartość nieskończona w łańcuchu to błąd kodu, który go
@@ -295,13 +329,12 @@ export function createCreature(snapshot, { container, config = CREATURE_CONFIG }
       if (destroyed || running) return;
       running = true;
       lastFrameTime = 0;
-      frameRequest = requestAnimationFrame(onFrame);
+      cancelFrame = clock.nextFrame(onFrame);
     },
     /** Zatrzymuje animację; ostatnia klatka zostaje na płótnie. */
     stop() {
       running = false;
-      cancelAnimationFrame(frameRequest);
-      frameRequest = 0;
+      cancelFrame();
     },
     /**
      * Przełącza zachowanie (K-4) — płynnie, przez config.behaviors.blendS. Nieznana nazwa to wpis
@@ -405,9 +438,9 @@ export function createCreature(snapshot, { container, config = CREATURE_CONFIG }
     /**
      * Szturchnięcie w punkcie (jednostki rysunku): gdy trafia w sylwetkę stworka w bieżącej pozie
      * (z zapasem config.poke.hitSlopPx pikseli ekranu), ciało odskakuje od palca i ściska się wokół
-     * miejsca dotknięcia. Tryb 'spring' (domyślny): stworek wraca w miejsce, w którym stał;
-     * 'push': sunie w stronę odepchnięcia i w nowym miejscu wraca do kształtu z rysunku, w granicach
-     * widocznej sceny (D-20). Nieznany tryb to wpis do dziennika bez szturchnięcia. Zatrzymany
+     * miejsca dotknięcia. Tryb 'spring' (domyślny): stworek kołysze się i zostaje w miejscu, w którym stał;
+     * 'push': leci w stronę odepchnięcia (stuknięty od dołu podskakuje, dopóki starcza energii), ląduje i staje
+     * w nowym miejscu, w granicach widocznej sceny (D-20, D-32). Nieznany tryb to wpis do dziennika bez szturchnięcia. Zatrzymany
      * stworek nie reaguje — impuls nie czeka na wznowienie.
      * Opcje (K-3 wersja 6, E6-07) — stuknięcie z lustra gościa (mirror.pokeTarget): `reach` — zasięg
      * trafienia w jednostkach rysunku zamiast zapasu w skali tej sceny (gość ma inny ekran); `seenAt` —
@@ -433,9 +466,7 @@ export function createCreature(snapshot, { container, config = CREATURE_CONFIG }
       // rysowania (także sceny już ukrytej) i bieżącej kamery; przed pierwszym rysowaniem — bez zapasu.
       const pixelsPerUnit = sceneSize === null ? 0 : sheetScale(view, sceneSize);
       const slop = reach ?? (pixelsPerUnit > 0 ? config.poke.hitSlopPx / pixelsPerUnit : 0);
-      if (seenAt === undefined) return rig.poke(x, y, slop, mode);
-      const shift = trail.shiftSince(seenAt);
-      return rig.poke(x + shift.x, y + shift.y, slop, mode);
+      return rig.poke(x, y, slop, mode, seenAt === undefined ? null : trail.shiftSince(seenAt));
     },
     /**
      * Wejście trybów (K-3 wersja 3, K-4): nowa wartość kanału o nazwie jak tryb — zwykły obiekt
@@ -481,9 +512,9 @@ export function createCreature(snapshot, { container, config = CREATURE_CONFIG }
       if (destroyed) return;
       destroyed = true;
       running = false;
-      cancelAnimationFrame(frameRequest);
-      frameRequest = 0;
+      cancelFrame();
       listeners.clear();
+      groundView.clear();
       scene.destroy();
     },
   };

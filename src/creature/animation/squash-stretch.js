@@ -1,8 +1,8 @@
 // Squash & stretch (E5-05): grubość ciała odpowiada na rozciąganie i ściskanie kręgosłupa.
 // Zasada jak w animacji rysunkowej — ciało zachowuje „objętość”: odcinek, który gwałtowny ruch
 // wydłużył, chudnie, a ściśnięty grubieje (skala w poprzek osi ≈ 1/wydłużenie, z lekkim
-// przerysowaniem z konfiguracji). Sygnałem jest sama fizyka: pasmo długości segmentów z E5-04
-// (±15%) zostawia dokładnie tyle rozciągnięcia, żeby było co pokazać, a w spoczynku rozciągnięcie
+// przerysowaniem z konfiguracji). Sygnałem jest sama fizyka: pasmo długości odcinków (links.js,
+// ±12% w grupie play) zostawia dokładnie tyle rozciągnięcia, żeby było co pokazać, a w spoczynku rozciągnięcie
 // jest pomijalne, więc grubość nie „pompuje” przy zwykłym falowaniu. Skala nie skacze za celem,
 // tylko goni go jak sprężyna z tłumieniem: spóźnia się o ułamek sekundy i lekko go przestrzeliwuje —
 // po szarpnięciu ciało jeszcze chwilę faluje grubością jak galareta.
@@ -15,7 +15,7 @@ const DEGENERATE = 1e-9;
 
 /**
  * @param {{ count: number, positions: Float64Array, restPose: Float64Array }} chain
- *   łańcuch z createSpringChain — tylko do odczytu
+ *   kręgosłup z pozą z rysunku (restPose) — tylko do odczytu
  * @param {{ gain: number, stiffness: number, damping: number, minScale: number, maxScale: number }} options
  *   gain — wykładnik odpowiedzi (1 = dokładne zachowanie pola, więcej = przerysowanie);
  *   stiffness (1/s²) i damping (1/s) — sprężyna, którą skala goni cel; minScale/maxScale — widełki
@@ -54,7 +54,7 @@ export function createSquashStretch(chain, { gain, stiffness, damping, minScale,
       let target = Math.pow((before + after) / 2, -gain);
       if (target < minScale) target = minScale;
       else if (target > maxScale) target = maxScale;
-      // Półniejawny Euler z tłumieniem mnożnikowym — ta sama, bezwarunkowo stabilna postać co w springs.js.
+      // Półniejawny Euler z tłumieniem mnożnikowym — postać bezwarunkowo stabilna przy każdym kroku.
       let rate = (rates[i] + stiffness * (target - scales[i]) * dt) * damp;
       let scale = scales[i] + rate * dt;
       // Przestrzelenie nie wyprowadzi skali poza widełki; prędkość pchająca poza nie gaśnie.

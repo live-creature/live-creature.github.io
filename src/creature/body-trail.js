@@ -1,9 +1,8 @@
 // Ślad ciała stworka (E6-07, D-21): środek kręgosłupa w ostatnich narysowanych klatkach. Gość szturcha
 // stworka w lustrze, które pokazuje go z opóźnieniem bufora i sieci (render/pose-buffer.js), a stworek
-// w marszu czy w ślizgu przechodzi w tym czasie kawałek drogi. Punkt szturchnięcia przesunięty o drogę
+// w marszu czy w locie przechodzi w tym czasie kawałek drogi. Punkt szturchnięcia przesunięty o drogę
 // środka ciała od chwili pozy, którą gość widział, trafia w to miejsce ciała, które gość dotknął —
-// zamiast w puste miejsce, z którego stworek już odszedł. Środek ciała, a nie kotwica: gość widzi ciało,
-// które dogania kotwicę z opóźnieniem (ruszanie, ślizg po szturchnięciu).
+// zamiast w puste miejsce, z którego stworek już odszedł.
 
 /**
  * @param {number} capacity najwięcej zapamiętanych klatek — starsze wypadają

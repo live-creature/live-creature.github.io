@@ -13,19 +13,14 @@ import { BEHAVIOR_NAMES, createCreature, createCreatureMirror } from '../creatur
 import { createGuestCreatureSession, createHostCreatureSession } from '../network/creature-session.js';
 import { createGuestView } from '../ui/guest-ui.js';
 import { createHostView } from '../ui/host-ui.js';
+import { createPageClock } from './page-clock.js';
 
-// Zegar strony dla sesji stworka (E7-00): takt póz hosta (setInterval) i klatki pompy punktu gościa
-// (requestAnimationFrame). Sesja stworka nie zna przeglądarki — dostaje go stąd, a w testach atrapę.
-const PAGE_CLOCK = Object.freeze({
-  every(ms, callback) {
-    const id = setInterval(callback, ms);
-    return () => clearInterval(id);
-  },
-  nextFrame(callback) {
-    const id = requestAnimationFrame(callback);
-    return () => cancelAnimationFrame(id);
-  },
-});
+// Zegar strony dla stworka i jego sesji (E7-00): klatki silnika, takt póz hosta i klatki pompy punktu gościa. Nie staje,
+// gdy okna nie widać (page-clock.js, E12-06). Sesja stworka i silnik nie znają przeglądarki — dostają go stąd, a w testach
+// atrapę.
+// Powstaje przy otwarciu pierwszego ekranu, a nie przy wczytaniu modułu, i jest jeden na stronę.
+let sharedClock = null;
+const pageClock = () => (sharedClock ??= createPageClock());
 
 /**
  * Dźwięk ekranu z app.js (openScreenSound): menedżer, czy jest co wyciszać, i wyciszenie zapisywane w pamięci karty.
@@ -90,8 +85,8 @@ export function openHost(root, { sound }) {
   });
   view.setMuted(sound.audio.muted());
   const creatures = createHostCreatureSession({
-    createCreature: (snapshot) => createCreature(snapshot, { container: view.creatureMount }),
-    clock: PAGE_CLOCK,
+    createCreature: (snapshot) => createCreature(snapshot, { container: view.creatureMount, clock: pageClock() }),
+    clock: pageClock(),
     showBehavior: (name) => view.setBehavior(name),
     showControl: (control) => view.setControl(control),
     showScale: (scale) => view.setScale(scale),
@@ -161,7 +156,7 @@ export function openGuest(root, { roomCode, storage, sound }) {
   view.setMuted(sound.audio.muted());
   const creatures = createGuestCreatureSession({
     createMirror: (snapshot, skeleton) => createCreatureMirror(snapshot, { container: view.creatureMount, skeleton }),
-    clock: PAGE_CLOCK,
+    clock: pageClock(),
     showCreature: () => view.showCreature(),
     showSheet: () => view.showSheet(),
     showBehavior: (name) => view.setCreatureBehavior(name),

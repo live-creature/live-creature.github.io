@@ -1,5 +1,5 @@
 // Testy falowania spoczynkowego (animation/sway.js; E4-05, E5-03, wydzielone z rig.js w E6-01):
-// poziom z pokręteł zachowań skaluje siłę, zero niczego nie pisze, cięższy węzeł dostaje mniej,
+// poziom z pokręteł zachowań skaluje siłę, zero niczego nie pisze, sztywniejsze ciało dostaje jej więcej,
 // a siła działa w poprzek bieżącego ciała (E6-01) — po obrocie i zgięciu fala zostaje boczna.
 // Moduł nie ma stanu. Ruch całego stworka sprawdza rig.test.js.
 
@@ -19,13 +19,13 @@ const STRAIGHT = Object.freeze(EVEN.flatMap((_, i) => [0, 100 * i]));
 const ROTATED = Object.freeze(EVEN.flatMap((_, i) => [100 * i, 0]));
 
 /** Prędkości łańcucha po jednym doliczeniu siły falowania. */
-function pushed(level, { masses = EVEN, positions = STRAIGHT, time = 0.37, config = CREATURE_CONFIG, start = 0 } = {}) {
+function pushed(level, { stiffnessHz = 2, positions = STRAIGHT, time = 0.37, config = CREATURE_CONFIG, start = 0 } = {}) {
   const chain = {
-    count: masses.length,
+    count: EVEN.length,
     positions: Float64Array.from(positions),
-    velocities: new Float64Array(2 * masses.length).fill(start),
+    velocities: new Float64Array(2 * EVEN.length).fill(start),
   };
-  createSway(chain, { masses, axis: AXIS, tempo: 1 }, config).apply(DT, time, level);
+  createSway(chain, { stiffnessHz, axis: AXIS, tempo: 1 }, config).apply(DT, time, level);
   return chain.velocities;
 }
 
@@ -44,12 +44,12 @@ test('poziom skaluje siłę liniowo', () => {
   }
 });
 
-test('na prostym ciele siła działa w poprzek osi, a cięższy węzeł dostaje proporcjonalnie mniej (E5-03)', () => {
-  const light = pushed(1);
-  const heavy = pushed(1, { masses: EVEN.map(() => 2) });
+test('na prostym ciele siła działa w poprzek osi i rośnie z kwadratem sztywności, więc wychylenie od niej nie zależy (E12-05)', () => {
+  const soft = pushed(1);
+  const stiff = pushed(1, { stiffnessHz: 4 });
   for (let i = 0; i < EVEN.length; i += 1) {
-    assert.equal(light[2 * i + 1], 0, `węzeł ${i}: wzdłuż osi nic`);
-    assert.ok(Math.abs(heavy[2 * i] - light[2 * i] / 2) <= 1e-12 * Math.abs(light[2 * i]), `węzeł ${i}`);
+    assert.equal(soft[2 * i + 1], 0, `węzeł ${i}: wzdłuż osi nic`);
+    assert.ok(Math.abs(stiff[2 * i] - 4 * soft[2 * i]) <= 1e-9 * Math.abs(soft[2 * i]), `węzeł ${i}`);
   }
 });
 
@@ -92,7 +92,7 @@ test('węzły bez kierunku (w jednym punkcie albo z NaN) falują w poprzek osi r
 
 test('wynik zależy tylko od czasu i kształtu: moduł nie ma stanu, więc kolejność wywołań go nie zmienia', () => {
   const chain = { count: EVEN.length, positions: Float64Array.from(STRAIGHT), velocities: new Float64Array(2 * EVEN.length) };
-  const sway = createSway(chain, { masses: EVEN, axis: AXIS, tempo: 1 }, CREATURE_CONFIG);
+  const sway = createSway(chain, { stiffnessHz: 2, axis: AXIS, tempo: 1 }, CREATURE_CONFIG);
   for (const time of [5, 0.1, 12.3]) sway.apply(DT, time, 1);
   chain.velocities.fill(0);
   sway.apply(DT, 0.37, 1);

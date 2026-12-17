@@ -5,7 +5,7 @@
 //   - powieka opada szybciej, niż się podnosi, a czasem zaraz po mrugnięciu przychodzi drugie;
 //   - odstęp mrugnięć jest losowy (równy wyglądałby mechanicznie); źródło losowości jest
 //     wstrzykiwane, więc testy są deterministyczne;
-//   - gwałtowne szarpnięcie głową wywołuje mrugnięcie odruchowe;
+//   - gwałtowne szarpnięcie głową (rzut, lądowanie z wysoka) i każde szturchnięcie wywołują mrugnięcie odruchowe;
 //   - powieki zamykają się prostopadle do linii łączącej parę oczu (pojedyncze oko — w pionie
 //     rysunku) i obracają się razem z głową: kierunek jest zapamiętany względem kręgosłupa.
 // Wzrok (E5-07): dokąd oczy patrzą, liczy gaze.js (wskazany punkt, ruch głowy, zerknięcia); tutaj
@@ -185,6 +185,9 @@ export function createEyes(
   for (const eye of eyes) meanS += eye.s;
   const eyeNode = Math.round((meanS / eyes.length) * (rig.chain.count - 1));
   const startleAccel = startleAccelAxes * axis.length;
+  // Szturchnięcie rozpoznaje licznik trafień, a nie szarpnięcie: lekkie stuknięcie daleko od głowy rusza nią słabiej
+  // niż kroki w marszu (pomiar E12-06), a stworek ma mrugnąć po każdym.
+  let seenPokes = rig.pokes?.() ?? 0;
   let headVelX = rig.chain.velocities[2 * eyeNode];
   let headVelY = rig.chain.velocities[2 * eyeNode + 1];
 
@@ -208,7 +211,10 @@ export function createEyes(
       const jolt = Math.hypot(velocities[2 * eyeNode] - headVelX, velocities[2 * eyeNode + 1] - headVelY) / dt;
       headVelX = velocities[2 * eyeNode];
       headVelY = velocities[2 * eyeNode + 1];
-      if (blinkStart < 0 && time - lastBlinkEnd >= startleRefractoryS && jolt > startleAccel) blinkStart = time;
+      const pokes = rig.pokes?.() ?? 0;
+      const startled = jolt > startleAccel || pokes !== seenPokes;
+      seenPokes = pokes;
+      if (blinkStart < 0 && time - lastBlinkEnd >= startleRefractoryS && startled) blinkStart = time;
     }
     let openness = 1;
     if (blinkStart >= 0) {

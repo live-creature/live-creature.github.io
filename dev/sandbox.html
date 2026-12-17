@@ -35,8 +35,11 @@
     section { display: flex; flex-direction: column; min-height: 0; }
     h2 { margin: 0 0 4px; font-size: 13px; font-weight: 600; }
     .pane { flex: 1; position: relative; border: 1px solid #c8c3b8; border-radius: 8px; overflow: hidden;
-            background: #fff; touch-action: none; }
-    .pane--scene { background: #f6f1e4; }
+            background-color: #fff; touch-action: none; }
+    .pane--scene { background-color: #f6f1e4; }
+    /* Podłoże pod stworkiem — jak w styles/base.css (.creature-scene), którego piaskownica nie wczytuje. */
+    .creature-scene { background-image: linear-gradient(to bottom, var(--ink) 3px, color-mix(in srgb, var(--ink) 14%, transparent) 3px);
+                      background-position: 0 var(--ground-top, 200vh); background-repeat: no-repeat; }
     /* Lustro gościa: trzeci, węższy panel — kadr hosta wpisany w inne proporcje, jak na telefonie gościa. */
     .sandbox__mirror-section { display: none; }
     .sandbox--mirror main { grid-template-columns: 1fr 1fr 0.6fr; }
@@ -71,11 +74,11 @@
     </section>
     <section>
       <h2>Scena stworka — stuknij, żeby szturchnąć; w podążaniu idzie za kursorem lub palcem</h2>
-      <div class="pane pane--scene"></div>
+      <div class="pane pane--scene creature-scene"></div>
     </section>
     <section class="sandbox__mirror-section">
       <h2>Lustro gościa — pozy przez JSON i sieć; stuknij albo prowadź jak gość ze sterami</h2>
-      <div class="pane pane--mirror"></div>
+      <div class="pane pane--mirror creature-scene"></div>
     </section>
   </main>
   <script type="module">

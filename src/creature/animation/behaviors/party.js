@@ -5,58 +5,70 @@
 // wychyleniu, a oczy patrzą w stronę wychylenia. Co beatsPerBar uderzeń akcent: głębszy przysiad
 // i mocniejszy puls grubości (własny mnożnik trybu, K-4). Falowanie i oddech przyciszone, żeby takt
 // czytał się wyraźnie.
-// Tor, a nie pchnięcia: tryb dodaje węzłom przyspieszenie, które w liniowym zakresie sprężyn prowadzi
-// każdy z nich po zadanym torze — kompensuje jego sprężynę kotwiczącą, tłumienie i masę (sterowanie
-// wyprzedzające). Przysiad i wychylenie mają więc zadaną głębokość w osiach ciała przy każdym
-// rozkładzie tuszu, najniższy punkt przysiadu wypada na uderzeniu, a lekka głowa nie trzepocze
-// mocniej niż ciężki tułów. Sprężyny strukturalne zostają fizyce: ściśnięte odpychają końce ciała,
-// co daje naturalne odbicie i rozciągnięcie po przysiadzie.
-// Taniec rozkręca się od zera przez startBeats uderzeń: tor zaczyna się w pozie spoczynkowej, więc
-// węzły o różnych masach wchodzą w niego razem, bez zgięcia ciała.
-// Kotwicy nie rusza: szturchnięcie dodaje się do tańca (odruchy wygrywają, K-4), a po szturchnięciu
-// przesuwającym stworek tańczy w nowym miejscu.
-// Bez alokacji w kroku (§4.4), bez DOM (D-16); parametry w grupie party, stałe sprężyn z grupy spine (§4.5).
+// Na wspólnym ciele (E12-05) taniec to dwie prośby do fizyki. Wychylenie: zadany przechył, do którego całe ciało
+// prowadzi równowaga (place.lean), więc stworek przechyla się na nogach. Przysiad: ściśnięcie wzdłuż osi po zadanym
+// torze (animation/squeeze.js), więc najniższy punkt wypada na uderzeniu przy każdym rozkładzie tuszu. Postać stojąca
+// szeroko nie przechyli się cała bez oderwania nogi, więc do tego wychyla się sam tułów, od bioder w górę (E12-06).
+// Taniec rozkręca się od zera przez startBeats uderzeń. W powietrzu stworek nie tańczy: rzucony szturchnięciem
+// najpierw ląduje, a potem tańczy dalej w nowym miejscu, w tym samym takcie (odruchy wygrywają, K-4).
+// Bez alokacji w kroku (§4.4), bez DOM (D-16); parametry w grupie party, siły ciała z grup play i body (§4.5).
+
+import { createBow, createSqueeze } from '../squeeze.js';
 
 /** @type {import('../behavior-manager.js').Behavior} */
 export const PARTY = Object.freeze({
   name: 'party',
   create(body, config) {
-    const { chain, axis, masses } = body;
-    const { count, positions, velocities } = chain;
-    const { dirX, dirY, normX, normY } = axis;
+    const { chain, axis, place } = body;
+    const { count, positions } = chain;
+    const { normX, normY } = axis;
     const settings = config.party;
-    const { anchorStiffness, damping } = config.spine;
+    const squeeze = createSqueeze(body, config);
+    const bow = createBow(body, config);
     const unit = axis.length;
     const beatS = 60 / settings.tempoBpm;
     // Wychylenie: pół okresu na uderzenie, więc strona zmienia się co uderzenie.
     const omega = Math.PI / beatS;
     const dipDepth = settings.dipAxes * unit;
+    const leanAngle = settings.leanAxes; // wychylenie głowy w osiach ciała to kąt w radianach
     const leanDepth = settings.leanAxes * unit;
+    const tail = 2 * (count - 1);
     const gazeReach = settings.gazeAxes * unit;
     // Przysiad: zejście w ostatniej części uderzenia (fall), powrót w pozostałej (rise).
     const fall = settings.dipFraction;
     const rise = 1 - fall;
     const startS = settings.startBeats * beatS;
-    // Udział węzła w torze: pełny przy głowie, zero przy ogonie. Przysiad ściska wtedy każdy odcinek
-    // tak samo, a wychylenie obraca ciało wokół ogona bez zmiany długości odcinków.
-    const share = new Float64Array(count);
-    // Sterowanie wyprzedzające: tłumienie i sztywność kotwiczenia na jednostkę masy węzła.
-    const drag = new Float64Array(count);
-    const spring = new Float64Array(count);
-    for (let i = 0; i < count; i += 1) {
-      share[i] = 1 - i / (count - 1);
-      drag[i] = damping / masses[i];
-      spring[i] = anchorStiffness / masses[i];
-    }
+    // Mięśnie osiągają zadany obrót z opóźnieniem (body.balanceResponse): chudy stworek spóźnia się o całe, szeroko
+    // stojący prawie wcale. O przechył tryb prosi więc o połowę wcześniej — rozrzut między postaciami jest wtedy najmniejszy.
+    const lead = (0.5 * config.body.balanceResponse) / beatS;
     const girth = new Float64Array(count).fill(1);
 
     let beat = 0; // numer uderzenia od wejścia w tryb
     let phase = 0; // faza w uderzeniu 0…1: 0 — uderzenie, najniższy punkt przysiadu
     let side = 1; // strona, ku której ciało przechyla się w tym uderzeniu: ±1 wzdłuż axis.norm
     let elapsed = 0; // czas od wejścia w tryb (s) — rozkręcanie
+    // Ile zadanego wychylenia dokłada tułów: od ostatniego uderzenia do następnego przechodzi gładko między tymi wartościami.
+    let bowFrom = 0;
+    let bowTo = 0;
+    let lastAside = NaN; // gdzie była głowa na poprzednim uderzeniu
 
     function accentOf(n) {
       return n % settings.beatsPerBar === 0 ? settings.accent : 1;
+    }
+
+    /**
+     * Uderzenie: porównuje prawdziwe wychylenie (pół drogi głowy od poprzedniego uderzenia, względem stóp) z zadanym
+     * i poprawia udział tułowia. Chudy stworek przechyla się cały i tułów mu nie pomaga, a czworonóg wychyla się prawie
+     * samym tułowiem — żadna stała nie pasowała do obu (pomiar E12-06: od 0,3 do 2,5 zadanego).
+     */
+    function learnBow(e) {
+      const aside = (positions[0] - positions[tail]) * normX + (positions[1] - positions[tail + 1]) * normY;
+      const swing = (side * (lastAside - aside)) / (2 * leanDepth * e);
+      lastAside = aside;
+      bowFrom = bowTo;
+      if (e > 0.5 && Number.isFinite(swing)) {
+        bowTo = Math.min(settings.bowMost, Math.max(0, bowTo + settings.bowLearn * (1 - swing)));
+      }
     }
 
     const self = {
@@ -68,17 +80,22 @@ export const PARTY = Object.freeze({
         phase = 0;
         side = 1;
         elapsed = 0;
+        bowFrom = 0;
+        bowTo = 0;
+        lastAside = NaN;
         girth.fill(1);
       },
       update(dt, weight) {
         if (!(dt > 0)) return;
         elapsed += dt;
         phase += dt / beatS;
+        let struck = false;
         if (phase >= 1) {
           const passed = Math.floor(phase);
           phase -= passed;
           beat += passed;
           if (passed % 2 === 1) side = -side;
+          struck = true;
         }
         // Rozkręcanie e (smootherstep): na początku zero, z zerową prędkością i przyspieszeniem — tor
         // e·y zaczyna się w pozie spoczynkowej. Pochodne po czasie, bo wchodzą do toru.
@@ -117,20 +134,20 @@ export const PARTY = Object.freeze({
         const d0 = dip * g * e;
         const d1 = dip * (g1 * e + g * e1);
         const d2 = dip * (g2 * e + 2 * g1 * e1 + g * e2);
-        // Wychylenie t: −side·cos(πφ) — skrajne na uderzeniach, przez środek w połowie uderzenia.
+        // Wychylenie t: −side·cos(πφ) — skrajne na uderzeniach, przez środek w połowie uderzenia. Przechył w stronę
+        // normalnej osi to obrót od głowy do ogona, stąd znak.
         const tilt = -side * Math.cos(Math.PI * phase);
-        const l0 = leanDepth * tilt;
-        const l1 = side * leanDepth * omega * Math.sin(Math.PI * phase);
-        const l2 = -omega * omega * l0;
-        const y0 = l0 * e;
-        const y1 = l1 * e + l0 * e1;
-        const y2 = l2 * e + 2 * l1 * e1 + l0 * e2;
-        // Przyspieszenie węzła po torze: y'' + (c/m)·y' + (k/m)·y, ze skalą udziału węzła i wagą przejścia.
-        for (let i = 0; i < count; i += 1) {
-          const along = share[i] * (d2 + drag[i] * d1 + spring[i] * d0);
-          const across = share[i] * (y2 + drag[i] * y1 + spring[i] * y0);
-          velocities[2 * i] += weight * (along * dirX + across * normX) * dt;
-          velocities[2 * i + 1] += weight * (along * dirY + across * normY) * dt;
+        const l0 = -side * leanAngle * Math.cos(Math.PI * (phase + lead));
+        const l1 = side * leanAngle * omega * Math.sin(Math.PI * (phase + lead));
+        place.lean(-weight * l0 * e, -weight * (l1 * e + l0 * e1));
+        if (!place.standing()) lastAside = NaN; // po skoku i rzucie porównanie zaczyna się od nowa
+        else {
+          squeeze(weight * d0, weight * d1, weight * d2, dt);
+          if (struck) learnBow(e);
+          // Tułów wychyla się w tę samą stronę i w tym samym rytmie co całe ciało, po torze t·e.
+          const t1 = side * omega * Math.sin(Math.PI * phase);
+          const swing = weight * leanDepth * (bowFrom + (bowTo - bowFrom) * phase);
+          bow(swing * tilt * e, swing * (t1 * e + tilt * e1), swing * (-omega * omega * tilt * e + 2 * t1 * e1 + tilt * e2), dt);
         }
         girth.fill(1 + settings.puff * accent * g * e);
         // Wzrok w stronę wychylenia: punkt z boku głowy, tym dalej, im mocniej ciało jest przechylone.

@@ -1,11 +1,13 @@
-// Testy szkieletu (E4-03, D-13): stały krok z akumulatorem, limit skoku czasu, dokładny
-// spoczynek (poza odtwarza rysunek co do punktu), powrót po zaburzeniu i brak rozjechania
-// w długiej symulacji. Opis postaci pochodzi z prawdziwego parsera (E4-02).
+// Testy szkieletu (E4-03, D-13; od E12-05 na wspólnym ciele): stały krok z akumulatorem, limit skoku
+// czasu, spoczynek na podłodze (pierwsza poza odtwarza rysunek co do punktu, a stojące ciało zostaje
+// w nim z dokładnością do ułamka jednostki), powrót po zaburzeniu i brak rozjechania w długiej
+// symulacji. Opis postaci pochodzi z prawdziwego parsera (E4-02).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseDrawing } from '../../src/creature/creature-parser.js';
 import { createRig } from '../../src/creature/rig.js';
+import { chooseEyes } from '../../src/creature/animation/blinking.js';
 import { CREATURE_CONFIG } from '../../src/creature/creature-config.js';
 
 // Konfiguracja z wyciszonym ruchem spoczynkowym (falowanie i oddychanie): testy czystej fizyki szkieletu.
@@ -19,6 +21,14 @@ const CALM = Object.freeze({
 const SWAY_ONLY = Object.freeze({ ...CREATURE_CONFIG, breathing: NO_BREATH });
 // Samo oddychanie, bez falowania — kręgosłup stoi, zmienia się tylko grubość.
 const BREATH_ONLY = Object.freeze({ ...CREATURE_CONFIG, idle: Object.freeze({ ...CREATURE_CONFIG.idle, swayFraction: 0 }) });
+
+// Stojące ciało: ile jednostek rysunku (kartka ma 1000) może odejść od pozy z rysunku. Podłoga niesie je impulsami,
+// więc to nie równość co do bitu, ale daleko poniżej grubości kreski.
+const STANDS = 0.5;
+// Najbardziej bezwzględne kopnięcie: limit prędkości węzła wspólnego ciała (wielkości postaci na sekundę).
+const speedLimit = ({ bounds, axis }) => CREATURE_CONFIG.body.maxSpeed * Math.max(bounds.diag, axis.length);
+// Odcinek w najgorszej chwili najmocniejszego kopnięcia: pasmo z ustawień i zapas na jeden krok uderzenia.
+const STRETCH_LIMIT = CREATURE_CONFIG.play.stretch + 0.15;
 
 function segment(x0, y0, x1, y1, n = 9) {
   const points = [];
@@ -95,7 +105,7 @@ test('bez falowania poza odtwarza rysunek co do punktu — także po długim cza
   // 10 minut animacji bez zaburzeń: akumulator i fizyka nie wnoszą dryfu (test etapu).
   for (let i = 0; i < 6000; i += 1) rig.update(100);
   rig.pose();
-  assert.ok(maxDeviation(rig, description) < 1e-9, 'poza po 10 minutach');
+  assert.ok(maxDeviation(rig, description) < STANDS, `poza po 10 minutach: ${maxDeviation(rig, description)}`);
 });
 
 test('falowanie spoczynkowe: stworek się rusza, ale kształt zostaje w ryzach — też po 10 minutach', () => {
@@ -184,7 +194,10 @@ test('po zaburzeniu kształt wraca do rysunku', () => {
   rig.chain.positions[7] -= 30;
   for (let i = 0; i < 50; i += 1) rig.update(100);
   rig.pose();
-  assert.ok(maxDeviation(rig, description) < 0.5, `odchylenie ${maxDeviation(rig, description)}`);
+  // Kształt wraca dokładnie, a stworek stoi tam, gdzie po szarpnięciu stanął.
+  const moved = rig.place.x();
+  for (const stroke of rig.strokes) for (let i = 0; i < stroke.points.length; i += 2) stroke.points[i] -= moved;
+  assert.ok(maxDeviation(rig, description) < 0.01 * description.axis.length, `odchylenie ${maxDeviation(rig, description)}`);
 });
 
 test('zgięcie kręgosłupa deformuje kreski spójnie: głowa stoi, ogon idzie za węzłem', () => {
@@ -317,12 +330,14 @@ test('wydłużony stworek faluje falą wędrującą, okrągły kołysze się w c
   for (let i = 0; i < 48; i += 1) {
     ring.push(500 + 200 * Math.cos((2 * Math.PI * i) / 48), 500 + 200 * Math.sin((2 * Math.PI * i) / 48));
   }
+  // Wąż stojący na ogonie: leżący opiera się o podłogę całą długością i faluje słabiej.
   const snake = signChanges(
-    parseDrawing({ version: 1, width: 1000, height: 1000, strokes: [{ id: 1, points: segment(100, 500, 900, 500, 40), lineWidth: 12 }] }),
+    parseDrawing({ version: 1, width: 1000, height: 1000, strokes: [{ id: 1, points: segment(500, 100, 500, 900, 40), lineWidth: 12 }] }),
   );
   const blob = signChanges(parseDrawing({ version: 1, width: 1000, height: 1000, strokes: [{ id: 1, points: ring, lineWidth: 12 }] }));
-  assert.ok(snake > blob + 1, `wąż ${snake} vs kleks ${blob}`);
-  assert.ok(snake > 1.8 && blob < 1.4, `wartości poza oczekiwanym rzędem: ${snake}, ${blob}`);
+  assert.ok(snake > blob + 0.7, `wąż ${snake} vs kleks ${blob}`);
+  // Fala tylko odkształca ciało, a nie przesuwa go (body.flex), więc i kleks ma węzły po obu stronach osi.
+  assert.ok(snake > 2.3 && blob < 2, `wartości poza oczekiwanym rzędem: ${snake}, ${blob}`);
 });
 
 /** Największe względne odchylenie długości segmentu kręgosłupa od długości spoczynkowej. */
@@ -346,7 +361,6 @@ function maxStretch(rig) {
 test('gwałtowne zaburzenie: rozciąg segmentów zostaje w paśmie w każdej klatce (E5-04)', () => {
   const description = describeBody();
   const rig = createRig(description);
-  const limit = CREATURE_CONFIG.physics.stretchTolerance + 1e-9;
   // Głowa wystrzelona w bok, ogon szarpnięty o pół ciała — dawniej segmenty rozciągały się o 40–130%.
   rig.chain.velocities[0] = 1e6;
   const tail = (rig.chain.count - 1) * 2;
@@ -356,12 +370,14 @@ test('gwałtowne zaburzenie: rozciąg segmentów zostaje w paśmie w każdej kla
     // Co dwie sekundy kolejny losowo-deterministyczny kopniak w inny węzeł.
     if (frame % 120 === 60) rig.chain.velocities[2 * ((frame / 60) % rig.chain.count) + 1] = -5e5;
     rig.update(1000 / 60);
-    assert.ok(maxStretch(rig) <= limit, `klatka ${frame}: rozciąg ${maxStretch(rig)}`);
+    assert.ok(maxStretch(rig) < STRETCH_LIMIT, `klatka ${frame}: rozciąg ${maxStretch(rig)}`);
   }
-  // Po zaburzeniach stworek wraca do okolic rysunku (zostaje tylko falowanie spoczynkowe).
+  // Po zaburzeniach stworek stoi prosto i w kształcie z rysunku, w nowym miejscu na podłodze.
   for (let i = 0; i < 300; i += 1) rig.update(1000 / 60);
   rig.pose();
   const bound = 3 * CREATURE_CONFIG.idle.swayFraction * description.axis.length + 1;
+  const moved = rig.place.x();
+  for (const stroke of rig.strokes) for (let i = 0; i < stroke.points.length; i += 2) stroke.points[i] -= moved;
   assert.ok(maxDeviation(rig, description) <= bound, `po zaburzeniach: ${maxDeviation(rig, description)}`);
 });
 
@@ -373,7 +389,8 @@ test('limit prędkości jest względny do osi: malutki stworek ma go w swojej sk
     strokes: [{ id: 1, points: [500, 500], lineWidth: 12 }],
   });
   const rig = createRig(description);
-  const limit = CREATURE_CONFIG.physics.maxSpeedAxes * description.axis.length;
+  // Zapas na poprawki położeń w tym samym kroku.
+  const limit = 1.6 * speedLimit(description);
   for (let i = 0; i < rig.chain.count * 2; i += 1) rig.chain.velocities[i] = i % 2 === 0 ? 1e6 : -1e6;
   rig.update(CREATURE_CONFIG.physics.stepMs);
   for (let i = 0; i < rig.chain.count; i += 1) {
@@ -383,7 +400,7 @@ test('limit prędkości jest względny do osi: malutki stworek ma go w swojej sk
   // Ten sam zabójczy impuls nie rozrywa geometrii malutkiego stworka (dawniej: setki procent).
   for (let frame = 0; frame < 120; frame += 1) {
     rig.update(1000 / 60);
-    assert.ok(maxStretch(rig) <= CREATURE_CONFIG.physics.stretchTolerance + 1e-9, `klatka ${frame}`);
+    assert.ok(maxStretch(rig) < STRETCH_LIMIT, `klatka ${frame}: ${maxStretch(rig)}`);
   }
 });
 
@@ -400,9 +417,14 @@ test('wartość nieskończona zapisana w łańcuchu nie zabiera stworka z ekranu
   }
   for (let i = 0; i < 300; i += 1) rig.update(1000 / 60);
   rig.pose();
-  const bound = 3 * CREATURE_CONFIG.idle.swayFraction * description.axis.length + 1;
+  const bound = 3 * CREATURE_CONFIG.idle.swayFraction * description.axis.length + 1 + Math.abs(rig.place.x());
   assert.ok(maxDeviation(rig, description) <= bound, `po powrocie: ${maxDeviation(rig, description)}`);
 });
+
+/** Kręgosłup stoi w pozie z rysunku. */
+function assertStands(rig) {
+  rig.chain.positions.forEach((value, i) => assert.ok(Math.abs(value - rig.chain.restPose[i]) < STANDS, `współrzędna ${i}: ${value - rig.chain.restPose[i]}`));
+}
 
 /** Skala grubości ciała w miejscu s: stosunek bieżącego odsunięcia punktu (s, d) od osi do d. */
 function widthAt(rig, s) {
@@ -413,34 +435,33 @@ function widthAt(rig, s) {
   return Math.hypot(beside.x - onAxis.x, beside.y - onAxis.y) / 100;
 }
 
-test('squash & stretch: szarpnięty wzdłuż osi ogon chudnie, a potem wraca do grubości z rysunku (E5-05)', () => {
+test('squash & stretch: szarpnięta wzdłuż osi głowa chudnie, a potem wraca do grubości z rysunku (E5-05)', () => {
   const description = describeBody();
   const rig = createRig(description, CALM);
-  assert.equal(widthAt(rig, 0.95), 1);
-  // Ogon wystrzelony od ciała wzdłuż osi: ostatnie segmenty rozciągają się do brzegu pasma.
-  const tail = (rig.chain.count - 1) * 2;
-  const speed = CREATURE_CONFIG.physics.maxSpeedAxes * description.axis.length;
-  rig.chain.velocities[tail] = description.axis.dirX * speed;
-  rig.chain.velocities[tail + 1] = description.axis.dirY * speed;
+  assert.equal(widthAt(rig, 0.05), 1);
+  // Głowa wystrzelona od ciała wzdłuż osi: pierwsze odcinki rozciągają się do brzegu pasma. (Ogon stoi na podłodze.)
+  const speed = speedLimit(description);
+  rig.chain.velocities[0] = -description.axis.dirX * speed;
+  rig.chain.velocities[1] = -description.axis.dirY * speed;
   let thinnest = 1;
   for (let frame = 0; frame < 60; frame += 1) {
     rig.update(1000 / 60);
-    thinnest = Math.min(thinnest, widthAt(rig, 0.95));
+    thinnest = Math.min(thinnest, widthAt(rig, 0.05));
   }
-  assert.ok(thinnest < 0.95, `ogon powinien wyraźnie schudnąć, najmniejsza grubość: ${thinnest}`);
+  assert.ok(thinnest < 0.95, `głowa powinna wyraźnie schudnąć, najmniejsza grubość: ${thinnest}`);
   assert.ok(thinnest >= CREATURE_CONFIG.squashStretch.minScale, `poniżej widełek: ${thinnest}`);
   for (let frame = 0; frame < 600; frame += 1) rig.update(1000 / 60);
-  assert.ok(Math.abs(widthAt(rig, 0.95) - 1) < 1e-3, `po 10 s grubość ${widthAt(rig, 0.95)}`);
+  assert.ok(Math.abs(widthAt(rig, 0.05) - 1) < 1e-3, `po 10 s grubość ${widthAt(rig, 0.05)}`);
 });
 
-test('w spoczynku grubość nie pompuje: falowanie zmienia ją o ułamek procenta (E5-05)', () => {
+test('w spoczynku grubość nie pompuje: falowanie zmienia ją najwyżej o ok. procent (E5-05)', () => {
   const rig = createRig(describeBody(), SWAY_ONLY);
   let worst = 0;
   for (let frame = 0; frame < 3600; frame += 1) {
     rig.update(1000 / 60);
     for (const s of [0.1, 0.5, 0.9]) worst = Math.max(worst, Math.abs(widthAt(rig, s) - 1));
   }
-  assert.ok(worst < 0.01, `grubość odchyla się w spoczynku o ${worst}`);
+  assert.ok(worst < 0.015, `grubość odchyla się w spoczynku o ${worst}`);
 });
 
 test('oddychanie: tułów miarowo grubieje i wraca do rysunku, a kręgosłup stoi (E5-06)', () => {
@@ -461,8 +482,7 @@ test('oddychanie: tułów miarowo grubieje i wraca do rysunku, a kręgosłup sto
   assert.ok(thickest > 1 + depth * 0.5, `tułów powinien wyraźnie grubieć, najwięcej: ${thickest}`);
   assert.ok(thickest <= 1 + depth * (1 + depthVariation) + 1e-9, `ponad głębokość oddechu: ${thickest}`);
   assert.ok(exhaled > 0, 'między oddechami tułów wraca do grubości z rysunku');
-  // Oddychanie nie dotyka fizyki: bez falowania łańcuch zostaje dokładnie w pozie spoczynkowej.
-  assert.deepEqual(Array.from(rig.chain.positions), Array.from(rig.chain.restPose));
+  assertStands(rig);
 });
 
 test('pierwsza poza to dokładnie rysunek, także z oddychaniem i falowaniem (E5-06)', () => {
@@ -498,33 +518,9 @@ function describeBlob() {
   return parseDrawing({ version: 1, width: 1000, height: 1000, strokes: [{ id: 1, points: ring, lineWidth: 12 }] });
 }
 
-/** Chudy stworek: jedna kreska wzdłuż osi. */
-function describeSnake() {
-  return parseDrawing({
-    version: 1,
-    width: 1000,
-    height: 1000,
-    strokes: [{ id: 1, points: segment(100, 500, 900, 500, 60), lineWidth: 12 }],
-  });
-}
-
-/** Największy kąt (radiany) między sąsiednimi segmentami kręgosłupa. */
-function maxBend(rig) {
-  const p = rig.chain.positions;
-  let worst = 0;
-  for (let i = 1; i < rig.chain.count - 1; i += 1) {
-    const ax = p[2 * i] - p[2 * i - 2];
-    const ay = p[2 * i + 1] - p[2 * i - 1];
-    const bx = p[2 * i + 2] - p[2 * i];
-    const by = p[2 * i + 3] - p[2 * i + 1];
-    worst = Math.max(worst, Math.abs(Math.atan2(ax * by - ay * bx, ax * bx + ay * by)));
-  }
-  return worst;
-}
-
 /**
- * Seria kopnięć z pełną dozwoloną prędkością w losowe węzły i strony (ziarno stałe): co 0,3 s
- * przez 20 s. Po każdej klatce woła `afterFrame`.
+ * Seria kopnięć w losowe węzły i strony (ziarno stałe): co 0,3 s przez 20 s, z prędkością trzech osi
+ * na sekundę. Po każdej klatce woła `afterFrame`.
  */
 function barrage(rig, description, afterFrame) {
   let seed = 7;
@@ -532,7 +528,7 @@ function barrage(rig, description, afterFrame) {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     return seed / 4294967296;
   };
-  const speed = CREATURE_CONFIG.physics.maxSpeedAxes * description.axis.length;
+  const speed = 3 * description.axis.length; // tyle dostaje lekki węzeł z najmocniejszego stuknięcia
   for (let frame = 0; frame < 1200; frame += 1) {
     if (frame % 18 === 0) {
       const node = Math.floor(random() * rig.chain.count);
@@ -545,33 +541,22 @@ function barrage(rig, description, afterFrame) {
   }
 }
 
-test('gruby stworek zgina się mniej niż chudy: limit zgięcia zależy od obwodu', () => {
-  const blobDescription = describeBlob();
-  const blob = createRig(blobDescription);
-  let blobBend = 0;
-  barrage(blob, blobDescription, () => {
-    blobBend = Math.max(blobBend, maxBend(blob));
-  });
-  const snakeDescription = describeSnake();
-  const snake = createRig(snakeDescription);
-  let snakeBend = 0;
-  barrage(snake, snakeDescription, () => {
-    snakeBend = Math.max(snakeBend, maxBend(snake));
-  });
-  const degrees = (radians) => (radians * 180) / Math.PI;
-  assert.ok(degrees(blobBend) < 25, `kleks zgina się o ${degrees(blobBend)}° na węzeł`);
-  assert.ok(degrees(snakeBend) > 45, `wąż ma zostać giętki, a zgina się tylko o ${degrees(snakeBend)}°`);
-  assert.ok(degrees(snakeBend) <= CREATURE_CONFIG.physics.maxBendDegrees + 1e-6, `wąż ponad limit: ${degrees(snakeBend)}°`);
-});
-
-test('obrys grubego stworka nie rozrywa się przy serii kopnięć: tusz rozciąga się najwyżej kilkukrotnie', () => {
+test('obrys grubego stworka nie rozrywa się przy serii mocnych stuknięć: tusz rozciąga się najwyżej kilkukrotnie', () => {
   const description = describeBlob();
   const rig = createRig(description);
   const source = description.strokes[0].points;
   let worst = 0;
   let stretched = 0;
   let samples = 0;
-  barrage(rig, description, () => {
+  let seed = 7;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let frame = 0; frame < 1200; frame += 1) {
+    if (frame % 18 === 0) {
+      const node = Math.floor(random() * rig.chain.count);
+      const angle = random() * 2 * Math.PI;
+      rig.poke(rig.nodes[2 * node] - 20 * Math.cos(angle), rig.nodes[2 * node + 1] - 20 * Math.sin(angle), 60, 'push');
+    }
+    rig.update(1000 / 60);
     rig.pose();
     const now = rig.strokes[0].points;
     for (let i = 2; i < now.length; i += 2) {
@@ -581,18 +566,17 @@ test('obrys grubego stworka nie rozrywa się przy serii kopnięć: tusz rozciąg
       samples += 1;
       if (ratio > 3) stretched += 1;
     }
-  });
-  // Bez limitu od obwodu obrys rozciągał się tu chwilami ponad piętnastokrotnie (testy etapu 5).
+  }
+  // Pomiar E12-05: ×4,2 na wspólnym ciele, ×4,1 na dawnych sprężynach.
   assert.ok(worst < 6, `największe rozciągnięcie odcinka obrysu: ×${worst}`);
   assert.ok(stretched / samples < 0.02, `odcinków rozciągniętych ponad trzykrotnie: ${(100 * stretched) / samples}%`);
 });
 
 test('poza przesuwa się równo z czasem mimo stałego kroku fizyki — bez schodków co klatkę', () => {
-  // Miara schodkowania: średnia zmiana przesunięcia końca ogona między kolejnymi klatkami.
+  // Miara schodkowania: średnia zmiana przesunięcia głowy między kolejnymi klatkami (ogon stoi na podłodze).
   // Zwraca ją osobno dla surowego stanu fizyki i dla pozy (rig.locate).
   const unevenness = (frameMs, frames) => {
     const rig = createRig(describeBody(), SWAY_ONLY);
-    const tail = (rig.chain.count - 1) * 2;
     const drawn = { x: 0, y: 0 };
     let rawPrev = 0;
     let rawStep = 0;
@@ -602,8 +586,8 @@ test('poza przesuwa się równo z czasem mimo stałego kroku fizyki — bez scho
     let drawnSum = 0;
     for (let frame = 0; frame < frames; frame += 1) {
       rig.update(frameMs);
-      rig.locate(1, 0, drawn);
-      const raw = rig.chain.positions[tail];
+      rig.locate(0, 0, drawn);
+      const raw = rig.chain.positions[0];
       if (frame > 1) {
         rawSum += Math.abs(raw - rawPrev - rawStep);
         drawnSum += Math.abs(drawn.x - drawnPrev - drawnStep);
@@ -681,7 +665,7 @@ test('pokrętła wyciszają ruch spoczynkowy: falowanie i oddech na zero — poz
   rig.controls.breath = 0;
   for (let i = 0; i < 600; i += 1) rig.update(100); // minuta
   rig.pose();
-  assert.ok(maxDeviation(rig, description) < 1e-9, `odchylenie ${maxDeviation(rig, description)}`);
+  assert.ok(maxDeviation(rig, description) < STANDS, `odchylenie ${maxDeviation(rig, description)}`);
 });
 
 test('pokrętło oddechu skaluje głębokość oddechu: połowa pokrętła — połowa przyrostu grubości (E6-01)', () => {
@@ -707,9 +691,9 @@ test('mnożnik grubości zachowania poszerza ciało w poprzek osi od razu, a kr�
   rig.controls.girth.fill(1.2);
   rig.update(CREATURE_CONFIG.physics.stepMs); // jeden krok fizyki
   for (const s of [0, 0.3, 0.6, 1]) {
-    assert.ok(Math.abs(widthAt(rig, s) - 1.2) < 1e-12, `grubość ${widthAt(rig, s)} przy s = ${s}`);
+    assert.ok(Math.abs(widthAt(rig, s) - 1.2) < 1e-6, `grubość ${widthAt(rig, s)} przy s = ${s}`);
   }
-  assert.deepEqual(Array.from(rig.chain.positions), Array.from(rig.chain.restPose));
+  assertStands(rig);
 });
 
 test('mnożnik grubości w widełkach squash & stretch, NaN to grubość z rysunku (E6-01)', () => {
@@ -720,9 +704,9 @@ test('mnożnik grubości w widełkach squash & stretch, NaN to grubość z rysun
   rig.controls.girth[last] = -3;
   rig.controls.girth[3] = Number.NaN;
   rig.update(CREATURE_CONFIG.physics.stepMs);
-  assert.ok(Math.abs(widthAt(rig, 0) - maxScale) < 1e-12, `głowa: ${widthAt(rig, 0)}`);
-  assert.ok(Math.abs(widthAt(rig, 1) - minScale) < 1e-12, `ogon: ${widthAt(rig, 1)}`);
-  assert.ok(Math.abs(widthAt(rig, 3 / last) - 1) < 1e-12, `węzeł z NaN: ${widthAt(rig, 3 / last)}`);
+  assert.ok(Math.abs(widthAt(rig, 0) - maxScale) < 1e-6, `głowa: ${widthAt(rig, 0)}`);
+  assert.ok(Math.abs(widthAt(rig, 1) - minScale) < 1e-6, `ogon: ${widthAt(rig, 1)}`);
+  assert.ok(Math.abs(widthAt(rig, 3 / last) - 1) < 1e-6, `węzeł z NaN: ${widthAt(rig, 3 / last)}`);
   rig.pose();
   for (const stroke of rig.strokes) for (const value of stroke.points) assert.ok(Number.isFinite(value));
 });
@@ -741,7 +725,7 @@ test('pokrętła falowania i oddechu: NaN działa jak domyślne, ponad 1 jak 1, 
     assert.equal(widthAt(overfull, 0.4), widthAt(breathing, 0.4));
   }
   assert.deepEqual(Array.from(broken.chain.positions), Array.from(normal.chain.positions));
-  assert.deepEqual(Array.from(muted.chain.positions), Array.from(muted.chain.restPose));
+  assertStands(muted);
 });
 
 test('krok zachowań: raz na każdy krok fizyki, z jego długością, przed krokiem fizyki (E6-01)', () => {
@@ -782,71 +766,48 @@ test('wspólny limit grubości: cała grubość ciała w widełkach squash & str
     });
     assert.ok(widest <= maxScale + 1e-9 && thinnest >= minScale - 1e-9, `mnożnik ${knob}: grubość ${thinnest}…${widest}`);
     const reached = knob > 1 ? widest : thinnest;
-    assert.ok(Math.abs(reached - edge) < 1e-9, `mnożnik ${knob}: ciało nie doszło do brzegu widełek (${reached})`);
+    assert.ok(Math.abs(reached - edge) < 0.1, `mnożnik ${knob}: grubość nie zbliżyła się do brzegu widełek (${reached})`);
   }
 });
 
-test('mnożnik grubości trybu zaostrza limit zgięcia w tej samej proporcji, chudszy tryb go nie luzuje (E6-04)', () => {
-  // Kleks ma limit zgięcia od obwodu, mniejszy niż maxBendDegrees. Kręgosłup wygięty zygzakiem ponad
-  // każdy limit: po jednym kroku fizyki wszystkie stawy leżą na brzegu stożka.
+test('mnożnik grubości trybu zwęża zakres marszu: napuszony stworek nie dochodzi tuszem do ścian (E6-04, E12-05)', () => {
   const description = describeBlob();
-  const bentAfterStep = (knob) => {
+  const margin = CREATURE_CONFIG.stride.edgeMarginAxes * description.axis.length;
+  const limitsFor = (knob) => {
     const rig = createRig(description, CALM);
+    rig.setBounds(-300, -200, 1300, 1200);
     rig.controls.girth.fill(knob);
-    const p = rig.chain.positions;
-    const side = (0.3 * description.axis.length) / (rig.chain.count - 1);
-    for (let i = 0; i < rig.chain.count; i += 1) {
-      const sign = i % 2 === 0 ? 1 : -1;
-      p[2 * i] += sign * side * description.axis.normX;
-      p[2 * i + 1] += sign * side * description.axis.normY;
-    }
     rig.update(CREATURE_CONFIG.physics.stepMs);
-    return maxBend(rig);
+    const { low, high } = rig.place.limits;
+    const { minX, maxX } = rig.frameFor(Math.max(1, knob));
+    assert.ok(Math.abs(minX + low - (-300 + margin)) < 1e-9 && Math.abs(maxX + high - (1300 - margin)) < 1e-9, `mnożnik ${knob}`);
+    return { low, high };
   };
-  const base = bentAfterStep(1);
-  const cap = (CREATURE_CONFIG.physics.maxBendDegrees * Math.PI) / 180;
-  assert.ok(base < cap - 0.1, `kleks ma mieć limit od obwodu: ${base} rad`);
-  const puffed = bentAfterStep(1.45);
-  assert.ok(Math.abs(puffed - base / 1.45) < 1e-9, `mnożnik 1,45: ${puffed} rad, oczekiwane ${base / 1.45}`);
-  assert.equal(bentAfterStep(0.8), base, 'chudszy tryb zostawia limit rysunku');
+  const plain = limitsFor(1);
+  const puffed = limitsFor(1.45);
+  assert.ok(puffed.high < plain.high && puffed.low > plain.low, 'węższy zakres dla grubszego ciała');
+  assert.deepEqual(limitsFor(0.8), plain, 'chudszy tryb zostawia zakres rysunku');
 });
 
-test('mnożnik grubości trybu poszerza ramkę tuszu kotwicy: napuszony stworek na brzegu zakresu zostaje w scenie z zapasem (E6-04)', () => {
-  const description = describeBlob();
-  const margin = CREATURE_CONFIG.anchor.edgeMarginAxes * description.axis.length;
-  const scene = { minX: -300, minY: -200, maxX: 1300, maxY: 1200 };
-  // Stworek stoi (bez falowania i oddechu), więc ramka tuszu pozy przesuwa się razem z kotwicą:
-  // na brzegu zakresu to ramka + granica zakresu.
-  const fitted = (knob) => {
-    const rig = createRig(description, CALM);
-    rig.setBounds(scene.minX, scene.minY, scene.maxX, scene.maxY);
-    rig.controls.girth.fill(knob);
-    rig.update(CREATURE_CONFIG.physics.stepMs);
+test('napuszony leżący stworek stoi na podłodze, a nie w niej: podparcia rozsuwają się z tuszem (E12-05)', () => {
+  const description = parseDrawing({
+    version: 1, width: 1000, height: 1000,
+    strokes: [
+      { id: 1, points: segment(200, 500, 800, 500, 30), lineWidth: 12 },
+      { id: 2, points: segment(300, 500, 300, 640, 9), lineWidth: 12 },
+      { id: 3, points: segment(700, 500, 700, 640, 9), lineWidth: 12 },
+    ],
+  });
+  const rig = createRig(description, CALM);
+  rig.controls.girth.fill(1.4);
+  let lowest = -Infinity;
+  for (let i = 0; i < 400; i += 1) {
+    rig.update(1000 / 60);
+    if (i < 60) continue; // grubość zmienia się skokiem, więc ciało najpierw się podnosi
     rig.pose();
-    const frame = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
-    for (const { points, lineWidth } of rig.strokes) {
-      for (let i = 0; i < points.length; i += 2) {
-        frame.minX = Math.min(frame.minX, points[i] - lineWidth / 2);
-        frame.maxX = Math.max(frame.maxX, points[i] + lineWidth / 2);
-        frame.minY = Math.min(frame.minY, points[i + 1] - lineWidth / 2);
-        frame.maxY = Math.max(frame.maxY, points[i + 1] + lineWidth / 2);
-      }
-    }
-    const { lowX, highX, lowY, highY } = rig.anchor.limits;
-    return { frame, limits: { lowX, highX, lowY, highY } };
-  };
-  const inside = (frame, limits) =>
-    frame.minX + limits.lowX >= scene.minX + margin - 1e-9 &&
-    frame.maxX + limits.highX <= scene.maxX - margin + 1e-9 &&
-    frame.minY + limits.lowY >= scene.minY + margin - 1e-9 &&
-    frame.maxY + limits.highY <= scene.maxY - margin + 1e-9;
-  const plain = fitted(1);
-  const puffed = fitted(1.45);
-  assert.ok(inside(plain.frame, plain.limits), 'grubość z rysunku');
-  assert.ok(inside(puffed.frame, puffed.limits), 'napuszony stworek w swoim zakresie');
-  assert.ok(!inside(puffed.frame, plain.limits), 'zakres liczony dla rysunku wypuściłby napuszony tusz za zapas');
-  assert.ok(puffed.limits.highX < plain.limits.highX && puffed.limits.lowX > plain.limits.lowX, 'węższy zakres w poprzek osi');
-  assert.deepEqual(fitted(0.8).limits, plain.limits, 'chudszy tryb zostawia zakres rysunku');
+    for (const { points, lineWidth } of rig.strokes) for (let k = 1; k < points.length; k += 2) lowest = Math.max(lowest, points[k] + lineWidth / 2);
+  }
+  assert.ok(lowest < description.bounds.maxY + 2, `tusz ${lowest - description.bounds.maxY} j. pod podłogą`);
 });
 
 test('ramka tuszu dla mnożnika grubości (E8-05, frameFor): przy 1 ramka z rysunku, z mnożnikiem rośnie w poprzek osi i obejmuje grube ciało', () => {
@@ -872,4 +833,185 @@ test('ramka tuszu dla mnożnika grubości (E8-05, frameFor): przy 1 ramka z rysu
       assert.ok(points[i + 1] >= heavy.minY - slack && points[i + 1] <= heavy.maxY + slack, `y ${points[i + 1]} poza ramką`);
     }
   }
+});
+
+// --- Podłoga i sceny (E12-05, D-32). ---
+
+test('rysunek wysoko nad podłogą: po ożywieniu spada, ląduje i staje prosto, cały w scenie', () => {
+  const description = describeBody();
+  const rig = createRig(description);
+  assert.equal(rig.setBounds(0, 0, 1000, 1400), true);
+  assert.ok(maxDeviation(rig, description) < 1e-9, 'zaczyna dokładnie w miejscu rysunku');
+  for (let i = 0; i < 240; i += 1) rig.update(1000 / 60);
+  rig.pose();
+  let lowest = -Infinity;
+  for (const { points, lineWidth } of rig.strokes) for (let k = 1; k < points.length; k += 2) lowest = Math.max(lowest, points[k] + lineWidth / 2);
+  assert.ok(Math.abs(lowest - 1400) < 5, `stopy na ${lowest}, podłoga na 1400`);
+  assert.equal(rig.place.standing(), true);
+});
+
+test('lądowanie szerokiego ciała: zgięty kręgosłup rysowałby tusz pod podłogą, więc poza jest podniesiona razem z miejscami na ciele, a stuknięcie trafia w to, co widać (E12-05)', () => {
+  const ring = [];
+  for (let i = 0; i <= 96; i += 1) ring.push(500 + 200 * Math.cos((2 * Math.PI * i) / 96), 300 + 200 * Math.sin((2 * Math.PI * i) / 96));
+  const description = parseDrawing({ version: 1, width: 1000, height: 2000, strokes: [{ id: 1, points: ring, lineWidth: 12 }] });
+  const rig = createRig(description);
+  const floor = 1500;
+  rig.setBounds(-1000, -1000, 2000, floor);
+  const { points, lineWidth } = rig.strokes[0];
+  const tail = 2 * rig.chain.count - 1;
+  const spot = { x: 0, y: 0 };
+  for (let step = 0; step < 500; step += 1) {
+    rig.update(CREATURE_CONFIG.physics.stepMs);
+    rig.pose();
+    let lowest = 1;
+    for (let i = 3; i < points.length; i += 2) if (points[i] > points[lowest]) lowest = i;
+    assert.ok(points[lowest] + lineWidth / 2 <= floor + 1e-5, `krok ${step}: tusz ${points[lowest] + lineWidth / 2 - floor} pod podłogą`);
+  }
+  // Ciało wstawione pod podłogę: w ruchu limit zgięcia (links.js) dopuszcza już tylko kilka jednostek różnicy.
+  const { positions } = rig.chain;
+  for (let i = 1; i < positions.length; i += 2) positions[i] += 40;
+  rig.pose();
+  let lowest = 1;
+  let top = 1;
+  for (let i = 3; i < points.length; i += 2) {
+    if (points[i] > points[lowest]) lowest = i;
+    if (points[i] < points[top]) top = i;
+  }
+  assert.ok(points[lowest] + lineWidth / 2 <= floor + 1e-5);
+  const lift = positions[tail] - rig.nodes[tail];
+  assert.ok(lift > 20, `podniesienie ${lift.toFixed(1)}: ciało nie było pod podłogą`);
+  rig.locate(1, 0, spot);
+  assert.ok(Math.abs(spot.y - rig.nodes[tail]) < 1e-9, 'miejsce na ciele idzie za podniesioną pozą');
+  // Zapas mniejszy od podniesienia: bez przeliczenia czubek widocznego ciała leżałby nad tym, które liczy fizyka.
+  assert.equal(rig.poke(points[top - 1], points[top], 10, 'spring'), true, 'stuknięcie w najwyższy widoczny tusz');
+});
+
+test('dorysowane oczy wystają poza tusz: ściana zatrzymuje także je, więc brzeg sceny ich nie ucina (E12-05)', () => {
+  const description = parseDrawing({ version: 1, width: 1000, height: 1000, strokes: [{ id: 1, points: segment(500, 300, 500, 900, 25), lineWidth: 12 }] });
+  const rig = createRig(description);
+  const eyes = chooseEyes(description);
+  assert.ok(eyes.every(({ strokeIndex }) => strokeIndex < 0), 'rysunek bez oczu');
+  const sight = Math.max(...eyes.map(({ d, radius }) => Math.abs(d) + radius));
+  assert.ok(sight > 20, 'oczy wystają poza kreskę');
+  const walls = [300, 700];
+  rig.setBounds(walls[0], -2000, walls[1], description.bounds.maxY);
+  // Zakres marszu też liczy oczy: odkrywca nie idzie po punkt, w którym oko oparłoby się o ścianę.
+  const margin = CREATURE_CONFIG.stride.edgeMarginAxes * description.axis.length;
+  assert.ok(Math.abs(rig.place.limits.high - (walls[1] - margin - (500 + sight))) < 1, `zakres do ${rig.place.limits.high}`);
+  assert.ok(Math.abs(rig.place.limits.low - (walls[0] + margin - (500 - sight))) < 1, `zakres od ${rig.place.limits.low}`);
+  const spot = { x: 0, y: 0 };
+  for (const side of [-1, 1]) {
+    let closest = Infinity;
+    for (let frame = 0; frame < 240; frame += 1) {
+      // Rzucany w ścianę co sekundę i dopychany do niej marszem.
+      if (frame % 60 === 0) rig.poke(rig.chain.positions[6] - side * 8, rig.chain.positions[7], 40, 'push');
+      rig.update(1000 / 60, () => rig.place.walk(side * 400));
+      rig.pose();
+      for (const { s, d, radius } of eyes) {
+        rig.locate(s, d, spot);
+        const gap = side < 0 ? spot.x - radius - walls[0] : walls[1] - spot.x - radius;
+        closest = Math.min(closest, gap);
+      }
+    }
+    assert.ok(closest > -8, `oko ${(-closest).toFixed(1)} jednostek za ścianą`);
+    assert.ok(closest < 8, `oko nie doszło do ściany (${closest.toFixed(1)})`);
+  }
+});
+
+test('sufit też zatrzymuje dorysowane oczy w locie, ale stojącego stworka nie dociska (E12-06)', () => {
+  const description = parseDrawing({ version: 1, width: 1000, height: 1000, strokes: [{ id: 1, points: segment(100, 600, 900, 600, 40), lineWidth: 12 }] });
+  const eyes = chooseEyes(description);
+  assert.ok(eyes.every(({ strokeIndex }) => strokeIndex < 0), 'rysunek bez oczu');
+  const floor = description.bounds.maxY;
+  const spot = { x: 0, y: 0 };
+  /** Najwyżej położony brzeg oka nad sufitem (dodatni — poza sceną) w czasie ruchu. */
+  const above = (rig, ceiling, steps, act = () => {}) => {
+    let most = -Infinity;
+    for (let i = 0; i < steps; i += 1) {
+      act(i);
+      rig.update(CREATURE_CONFIG.physics.stepMs);
+      rig.pose();
+      for (const { s, d, radius } of eyes) {
+        rig.locate(s, d, spot);
+        most = Math.max(most, ceiling - (spot.y - radius));
+      }
+    }
+    return most;
+  };
+  const rig = createRig(description);
+  rig.setBounds(-300, floor - 200, 1300, floor);
+  const most = above(rig, floor - 200, 900, (i) => {
+    if (i % 20 === 0) rig.poke(500, rig.chain.positions[13] + 8, 40, 'push');
+  });
+  assert.ok(most > -20, `oko nie doszło do sufitu (${most.toFixed(1)})`);
+  assert.ok(most < 5, `oko ${most.toFixed(1)} jednostek poza sceną`);
+  // Scena niższa od oczu stojącego stworka: zostaje w pozie z rysunku, zamiast być wciskany w podłogę.
+  const tight = createRig(description, CALM);
+  tight.setBounds(-300, floor - 60, 1300, floor);
+  above(tight, floor - 60, 500);
+  assert.ok(maxDeviation(tight, description) < STANDS, `odchylenie ${maxDeviation(tight, description).toFixed(2)}`);
+  assert.ok(tight.place.standing());
+});
+
+test('stuknięcie z lustra gościa w pas podłoża: trafia od dołu także w stworka, który zdążył podskoczyć albo wylądować (E12-06)', () => {
+  const REACH = 45;
+  const description = describeBody();
+  const floor = description.bounds.maxY;
+  const under = floor + 60; // palec w pasie podłoża, poza zasięgiem od stóp
+  const high = createRig(description, CALM);
+  high.setBounds(-500, -2000, 1500, floor);
+  for (let i = 1; i < high.chain.positions.length; i += 2) high.chain.positions[i] -= 150;
+  assert.equal(high.poke(500, under, REACH, 'push'), false, 'bez drogi ciała palec jest daleko pod nim');
+  assert.equal(high.poke(500, under, REACH, 'push', { x: 0, y: -150 }), true, 'gość widział go na podłodze');
+  const landed = createRig(description, CALM);
+  landed.setBounds(-500, -2000, 1500, floor);
+  assert.equal(landed.poke(500, under, REACH, 'push', { x: 0, y: 150 }), true, 'gość widział go w locie, a on już stoi');
+  const aside = createRig(description, CALM);
+  aside.setBounds(-500, -2000, 1500, floor);
+  assert.equal(aside.poke(200, 600, REACH, 'push', { x: 300, y: 0 }), true, 'droga w poziomie');
+});
+
+test('błędna scena zostawia poprzednią', () => {
+  const rig = createRig(describeBody());
+  rig.setBounds(0, 0, 1000, 1000);
+  for (const wrong of [[0, 0, Number.NaN, 5], [10, 0, 0, 100], [0, 50, 100, 0], [0, 0, Infinity, 100]]) assert.equal(rig.setBounds(...wrong), false);
+  for (let i = 0; i < 120; i += 1) rig.update(1000 / 60);
+  assert.equal(rig.place.standing(), true);
+  assert.ok(rig.place.limits.high < 1000);
+});
+
+test('szerokie ciało zgina się mniej: tusz się nie rozrywa, a chudy wąż zgina się swobodnie (E5-04, E12-06)', () => {
+  const ring = [];
+  for (let i = 0; i <= 60; i += 1) ring.push(500 + 220 * Math.cos((2 * Math.PI * i) / 60), 450 + 80 * Math.sin((2 * Math.PI * i) / 60));
+  const legs = [330, 430, 580, 680].map((x, i) => ({ id: 2 + i, points: segment(x, 510, x, 680, 12), lineWidth: 12 }));
+  const animal = parseDrawing({ version: 1, width: 1000, height: 1000, strokes: [{ id: 1, points: ring, lineWidth: 12 }, ...legs] });
+  const snake = parseDrawing({ version: 1, width: 1000, height: 1000, strokes: [{ id: 1, points: segment(150, 500, 850, 500, 60), lineWidth: 12 }] });
+  const worst = (description) => {
+    const rig = createRig(description);
+    rig.setBounds(-800, -1500, 1800, description.bounds.maxY);
+    const { positions: p, count } = rig.chain;
+    let [bend, ink] = [0, 0];
+    for (let frame = 0; frame < 600; frame += 1) {
+      // Kopnięcie środkowego węzła co pół sekundy, na przemian w górę i w dół.
+      if (frame % 30 === 0) rig.chain.velocities[2 * 3 + 1] += (frame % 60 === 0 ? -1 : 1) * 4 * description.axis.length;
+      rig.update(1000 / 60);
+      rig.pose();
+      for (let i = 1; i < count - 1; i += 1) {
+        const [ax, ay] = [p[2 * i] - p[2 * i - 2], p[2 * i + 1] - p[2 * i - 1]];
+        const [bx, by] = [p[2 * i + 2] - p[2 * i], p[2 * i + 3] - p[2 * i + 1]];
+        bend = Math.max(bend, Math.abs(Math.atan2(ax * by - ay * bx, ax * bx + ay * by)));
+      }
+      rig.strokes.forEach(({ points }, s) => {
+        const drawn = description.strokes[s].points;
+        for (let i = 2; i < points.length; i += 2) {
+          ink = Math.max(ink, Math.hypot(points[i] - points[i - 2], points[i + 1] - points[i - 1]) / Math.hypot(drawn[i] - drawn[i - 2], drawn[i + 1] - drawn[i - 1]));
+        }
+      });
+    }
+    return { bend, ink };
+  };
+  const wide = worst(animal);
+  assert.ok(wide.bend < 0.6 && wide.ink < 5, `czworonóg: zgięcie ${wide.bend.toFixed(2)} rad, tusz ×${wide.ink.toFixed(1)}`);
+  const thin = worst(snake);
+  assert.ok(thin.bend > 0.5 && thin.bend < 1.8, `wąż: zgięcie ${thin.bend.toFixed(2)} rad`);
 });

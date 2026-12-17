@@ -5,17 +5,15 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createSpringChain } from '../../src/creature/physics/springs.js';
 import { createSquashStretch } from '../../src/creature/animation/squash-stretch.js';
 
-const SPRINGS = Object.freeze({ structuralStiffness: 400, anchorStiffness: 40, damping: 6, maxSpeed: 3000 });
 const OPTIONS = Object.freeze({ gain: 1.25, stiffness: 300, damping: 12, minScale: 0.7, maxScale: 1.45 });
 const DT = 0.008;
 // Siedem węzłów w pionie co 100 jednostek — jak kręgosłup stworka.
 const REST = Object.freeze([500, 100, 500, 200, 500, 300, 500, 400, 500, 500, 500, 600, 500, 700]);
 
 function setup(options = {}) {
-  const chain = createSpringChain({ rest: REST, ...SPRINGS });
+  const chain = { count: REST.length / 2, positions: Float64Array.from(REST), velocities: new Float64Array(REST.length), restPose: Float64Array.from(REST) };
   const squash = createSquashStretch(chain, { ...OPTIONS, ...options });
   return { chain, squash };
 }

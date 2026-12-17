@@ -18,8 +18,8 @@
 //   - zasięg wzdłuż ciała jak krzywa Gaussa: chudy stworek wygina się w miejscu dotknięcia,
 //     a gruby (zasięg rośnie z obwodem) odskakuje w całości, jak przy limicie zgięcia z E5-04;
 //   - podział przez masę węzła (E5-03): gęsto narysowany tułów odskakuje mniej niż lekki ogon.
-// Resztą zajmuje się fizyka: sprężyny ciągną ciało z powrotem do rysunku, a ograniczenia trzymają
-// pasmo długości, stożek zgięcia i limit prędkości — także przy serii szybkich stuknięć.
+// Resztą zajmuje się ciało: wraca do pozy z rysunku (pose-match.js), a połączenia (links.js) i limit prędkości
+// trzymają długości i zgięcia — także przy serii szybkich stuknięć.
 // Czysta logika na tablicach łańcucha, bez DOM (D-16) i bez alokacji przy stuknięciu (§4.4);
 // parametry w creature-config.js (§4.5).
 
@@ -32,7 +32,7 @@ const EDGE = 1e-9;
 
 /**
  * @param {{ count: number, velocities: Float64Array }} chain
- *   łańcuch z createSpringChain: prędkości dostają impuls (położenia ciała daje place)
+ *   łańcuch ciała (body.js): prędkości dostają impuls (położenia ciała daje place)
  * @param {{
  *   strokes: ReadonlyArray<{ pins: ReadonlyArray<number>, lineWidth: number }>,
  *   masses: ReadonlyArray<number>,
@@ -46,12 +46,15 @@ const EDGE = 1e-9;
  *   parametry z config.poke
  * @returns {{
  *   hits: (x: number, y: number, slop: number) => boolean,
- *   poke: (x: number, y: number, slop: number) => boolean,
+ *   poke: (x: number, y: number, slop: number, strength?: number, aim?: { x: number, y: number } | null) => boolean,
  *   push: Float64Array,
+ *   hit: Float64Array,
  * }} hits — czy punkt (jednostki rysunku) leży w sylwetce z zapasem slop (jednostki rysunku);
  *   poke — to samo, a przy trafieniu impuls w prędkościach łańcucha. Punkt z wartością
  *   nieskończoną nie trafia. push — jednostkowy kierunek odepchnięcia ostatniego trafienia [x, y]:
- *   w tę stronę sunie cały stworek w trybie przesuwającym (D-20)
+ *   w tę stronę sunie cały stworek w trybie przesuwającym (D-20); strength — mnożnik impulsu (1 — zwykłe
+ *   stuknięcie); aim — gotowy kierunek odepchnięcia zamiast „od palca do kręgosłupa” (aim.js); hit — miejsce ostatniego trafienia [s, odległość od sylwetki, odległość od osi]: z niego ciało
+ *   z wielu części wybiera tę, której palec dotknął (body-poke.js)
  */
 export function createPoke(chain, body, options) {
   const { count, velocities } = chain;
@@ -89,6 +92,15 @@ export function createPoke(chain, body, options) {
   const solved = new Float64Array(2); // współrzędne (u, v) punktu w czworoboku
   const push = new Float64Array(2); // kierunek odepchnięcia ostatniego trafienia
   let hitS = 0; // miejsce trafienia wzdłuż ciała, 0…1 — wynik ostatniego hits()
+  const hit = new Float64Array(3);
+
+  function report(s, distance, offset) {
+    hitS = s;
+    hit[0] = s;
+    hit[1] = distance;
+    hit[2] = offset;
+    return true;
+  }
 
   function hits(x, y, slop) {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
@@ -127,15 +139,8 @@ export function createPoke(chain, body, options) {
         }
       }
     }
-    if (insideS >= 0) {
-      hitS = insideS;
-      return true;
-    }
-    if (gap <= margin) {
-      hitS = gapS;
-      return true;
-    }
-    return false;
+    if (insideS >= 0) return report(insideS, 0, insideD);
+    return gap <= margin && report(gapS, gap, gap);
   }
 
   /**
@@ -198,7 +203,7 @@ export function createPoke(chain, body, options) {
     return true;
   }
 
-  function poke(x, y, slop) {
+  function poke(x, y, slop, strength = 1, aim = null) {
     if (!hits(x, y, slop)) return false;
     // Kręgosłup w miejscu trafienia (ta sama rysowana poza co sylwetka).
     place(hitS, 0, spot);
@@ -208,7 +213,10 @@ export function createPoke(chain, body, options) {
     let pushX = -spot.dirY;
     let pushY = spot.dirX;
     const distance = Math.hypot(nearX - x, nearY - y);
-    if (distance > NEAR * axisLength) {
+    if (aim !== null) {
+      pushX = aim.x;
+      pushY = aim.y;
+    } else if (distance > NEAR * axisLength) {
       pushX = (nearX - x) / distance;
       pushY = (nearY - y) / distance;
     }
@@ -217,7 +225,7 @@ export function createPoke(chain, body, options) {
     for (let i = 0; i < count; i += 1) {
       const s = i / segments;
       const along = (s - hitS) * axisLength;
-      const kick = (kickSpeed * Math.exp(-(along * along) / (2 * spread * spread))) / masses[i];
+      const kick = (strength * kickSpeed * Math.exp(-(along * along) / (2 * spread * spread))) / masses[i];
       // Ściśnięcie: węzeł rusza w stronę miejsca dotknięcia. Węzeł bierzemy z tej samej rysowanej
       // pozy co miejsce dotknięcia, więc węzeł pod palcem leży dokładnie w nim. Stan fizyki
       // (chain.positions) jest przesunięty o niedogonioną część kroku, a ten okruch, rozdęty
@@ -237,7 +245,27 @@ export function createPoke(chain, body, options) {
     return true;
   }
 
-  return { hits, poke, push };
+  return { hits, poke, push, hit };
+}
+
+/**
+ * Obwód stworka: typowy zasięg tuszu w poprzek osi — wskazany percentyl odległości punktów od
+ * kręgosłupa. Percentyl zamiast maksimum, żeby pojedyncza plamka daleko od ciała nie usztywniała
+ * całego stworka.
+ * @param {ReadonlyArray<{ pins: ReadonlyArray<number> }>} strokes kreski z przypięciami [s0, d0, …]
+ * @param {number} percentile ułamek 0…1
+ * @returns {number} odległość od osi w jednostkach rysunku
+ */
+export function inkGirth(strokes, percentile) {
+  let total = 0;
+  for (const { pins } of strokes) total += pins.length / 2;
+  const offsets = new Float64Array(total);
+  let next = 0;
+  for (const { pins } of strokes) {
+    for (let i = 1; i < pins.length; i += 2) offsets[next++] = Math.abs(pins[i]);
+  }
+  offsets.sort();
+  return offsets[Math.min(total - 1, Math.floor(percentile * total))];
 }
 
 /** Parametr 0…1 punktu odcinka AB najbliższego punktowi P (odcinek zerowy — jego początek). */

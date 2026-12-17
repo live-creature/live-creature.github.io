@@ -2,12 +2,12 @@
   "opis": "Zatwierdzone odciski systemu pracy (§8.3 planu). Zmiana wymaga zgody użytkownika; obecny stan pokazuje: node tools/system-lock.mjs --pokaz",
   "pliki": {
     ".claude/agents/audytor-etapu.md": "b86bebc0a347367b",
-    ".claude/hooks/session-briefing.mjs": "56e429062ea27162",
+    ".claude/hooks/session-briefing.mjs": "5ca8c0102383274c",
     ".claude/settings.json": "299b4f983dcf37c0",
     ".github/workflows/tests.yml": "b078045f3f8018cb",
     "CLAUDE.md": "1d3df3f227708161",
     "tests/unit/plan.test.js": "1d4525e9ec343781",
-    "tests/unit/session-briefing.test.js": "8639d18e6603c375",
+    "tests/unit/session-briefing.test.js": "7d7f1bc376cf0a12",
     "tests/unit/structure.test.js": "8dd21109e5b99b40",
     "tests/unit/system-lock.test.js": "76db22647b28587b",
     "tools/system-lock.mjs": "199fd8cb49d7b27a"
@@ -15,6 +15,6 @@
   "plan": {
     "sekcja 0 bez stanu bieżącego": "3e81cf9b8704ccf1",
     "§6.4 Audyt etapu": "5fa8f646195e96c6",
-    "§8 Mechanizm sesji": "2df84182adcbf820"
+    "§8 Mechanizm sesji": "6b21a0d3babacb4f"
   }
 }

@@ -134,7 +134,7 @@ export function createHostView(
         <p class="host__sheet-hint">${t('host.sheetHint')}</p>
       </div>
     </div>
-    <div class="host__creature" role="img" aria-label="${t('host.creatureLabel')}" hidden></div>
+    <div class="host__creature creature-scene" role="img" aria-label="${t('host.creatureLabel')}" hidden></div>
     <div class="host__actions">
       <button type="button" class="button button--primary host__animate" disabled
         aria-describedby="host-animate-hint">${t('host.animate')}</button>

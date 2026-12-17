@@ -600,12 +600,10 @@ test('wejścia trybów (K-4 wersja 2): kanały z nazwą, tryb czyta zamrożoną 
   }, TypeError);
 });
 
-test('ciało trybu: kotwica, łańcuch i wzrok tego stworka, konfiguracja i losowość z menedżera (E6-01)', () => {
+test('ciało trybu: miejsce na podłodze, łańcuch i wzrok tego stworka, konfiguracja i losowość z menedżera (E6-01)', () => {
   const glide = probe('glide', {
-    onEnter: (body) => {
-      body.anchor.kick(body.axis.length, 0);
-      body.lookAt(10, 20);
-    },
+    onEnter: (body) => body.lookAt(10, 20),
+    onUpdate: (body, dt, weight) => body.place.walk(0.5 * weight * body.axis.length),
   });
   const { rig, eyes, manager, description } = setup([probe('idle').definition, glide.definition], {
     random: () => 0.25,
@@ -615,27 +613,27 @@ test('ciało trybu: kotwica, łańcuch i wzrok tego stworka, konfiguracja i loso
   assert.equal(body.chain.count, rig.chain.count);
   assert.equal(body.chain.positions, rig.chain.positions, 'węzły tego stworka, nie kopia');
   assert.equal(body.chain.velocities, rig.chain.velocities);
-  assert.equal(body.anchor, rig.anchor);
+  assert.equal(body.place, rig.place);
   assert.equal(body.time, rig.time);
   assert.deepEqual(body.masses, description.spineMasses);
   assert.deepEqual(body.axis, description.axis);
   assert.equal(body.random(), 0.25);
-  // Zamrożone w głąb: łańcuch bez pozy spoczynkowej (pisze ją tylko kotwica) i bez kroku fizyki,
-  // masy i oś to kopie (czyta je fizyka), kotwica i jej zakres tylko do odczytu.
+  // Zamrożone w głąb: łańcuch bez pozy z rysunku i bez kroku fizyki, masy i oś to kopie
+  // (czyta je fizyka), miejsce na podłodze i jego zakres tylko do odczytu.
   assert.equal('restPose' in body.chain, false);
   assert.equal('step' in body.chain, false);
   assert.notEqual(body.masses, description.spineMasses);
-  for (const part of [body, body.chain, body.masses, body.axis, body.anchor, body.anchor.limits]) {
+  for (const part of [body, body.chain, body.masses, body.axis, body.place, body.place.limits]) {
     assert.ok(Object.isFrozen(part));
   }
   assert.throws(() => {
     body.masses[0] = 0;
   }, TypeError);
   assert.throws(() => {
-    body.anchor.limits.lowX = -Infinity;
+    body.place.limits.low = -Infinity;
   }, TypeError);
   assert.throws(() => {
-    body.anchor.kick = () => true;
+    body.place.walk = () => true;
   }, TypeError);
 
   const startX = rig.chain.positions[0];
@@ -643,16 +641,16 @@ test('ciało trybu: kotwica, łańcuch i wzrok tego stworka, konfiguracja i loso
   assert.deepEqual(eyes.looks, [[10, 20]]);
   for (let frame = 0; frame < 150; frame += 1) rig.update(FRAME_MS, manager.step);
   const { length } = description.axis;
-  // Ślizg z prędkością jednej osi na sekundę przy tarciu 3/s: droga ~1/3 osi.
-  assert.ok(rig.anchor.offsetX() > 0.25 * length, `kotwica przesunięta o ${rig.anchor.offsetX()}`);
-  assert.ok(rig.chain.positions[0] - startX > 0.2 * length, 'ciało poszło za kotwicą');
+  // Pół osi na sekundę przez 2,5 s, z rozpędem i przejściem trybu na początku.
+  assert.ok(rig.place.x() > 0.8 * length && rig.place.x() < 1.25 * length, `stworek przeszedł ${rig.place.x() / length} osi`);
+  assert.ok(Math.abs(rig.chain.positions[0] - startX - rig.place.x()) < 0.15 * length, 'głowa idzie razem z ciałem');
 });
 
 test('te same wejścia i to samo ziarno losowości — ten sam ruch (E6-01)', () => {
   const run = () => {
     const wander = probe('wander', {
       onUpdate: (body, dt, weight) => {
-        if (body.random() < 0.02) body.anchor.kick((body.random() - 0.5) * 400 * weight, 0);
+        if (body.random() < 0.02) body.place.walk((body.random() - 0.5) * 4000 * weight);
       },
     });
     const { rig, manager } = setup([probe('idle').definition, wander.definition], { random: seeded(5) });

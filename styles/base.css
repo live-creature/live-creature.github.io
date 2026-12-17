@@ -102,6 +102,14 @@ input {
   outline-offset: 2px;
 }
 
+/* Podłoże pod stworkiem (E12-05): pas od podłogi do dołu sceny z linią, na której się stoi — wygląda jak platforma
+   Pojedynku. Górę pasa podaje silnik w --ground-top (render/scene-ground.js); bez niej tło leży daleko pod sceną. */
+.creature-scene {
+  background-image: linear-gradient(to bottom, var(--ink) 3px, color-mix(in srgb, var(--ink) 14%, transparent) 3px);
+  background-position: 0 var(--ground-top, 200vh);
+  background-repeat: no-repeat;
+}
+
 /* Wskaźnik stanu połączenia (ui/status-ui.js). Kurczy się z wielokropkiem, zamiast rozpychać pasek. */
 .status {
   display: inline-flex;
