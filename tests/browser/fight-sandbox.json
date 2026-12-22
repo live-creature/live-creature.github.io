@@ -295,24 +295,151 @@
     },
     {
       "label": "arena: zawodnik na środku platformy, zapamiętane miejsce",
-      "eval": "(async () => { document.querySelector('.sandbox__xray').click(); bodyNow().place(0, 0); await after(300); must(!document.querySelector('.sandbox__drop').disabled && !document.querySelector('.sandbox__stun').disabled, 'zrzut i ogłuszenie czynne'); const { view } = fightSandbox.world().arena; const pane = document.querySelector('.pane--scene'); const scale = Math.min(pane.clientWidth / view.width, pane.clientHeight / view.height); const p = bodyNow().chains[0].positions; const rect = pane.getBoundingClientRect(); const target = [(pane.clientWidth / 2 + p[2] * scale) / pane.clientWidth, (pane.clientHeight / 2 + (p[3] - view.y - view.height / 2) * scale) / pane.clientHeight]; must(Math.abs(target[0] - 0.5) < 0.01, 'kręgosłup na środku panelu: ' + target.map((v) => v.toFixed(3))); window.hitY = target[1]; return remember() + ' cel ' + target.map((v) => v.toFixed(3)).join(' '); })()"
+      "eval": "(async () => { document.querySelector('.sandbox__xray').click(); bodyNow().place(0, 0); await after(300); must(!document.querySelector('.sandbox__drop').disabled && !document.querySelector('.sandbox__stun').disabled, 'zrzut i ogłuszenie czynne'); const { view } = fightSandbox.world().arena; const pane = document.querySelector('.pane--scene'); const scale = Math.min(pane.clientWidth / view.width, pane.clientHeight / view.height); const p = bodyNow().chains[0].positions; const at = (x, y) => [(pane.clientWidth / 2 + x * scale) / pane.clientWidth, (pane.clientHeight / 2 + (y - view.y - view.height / 2) * scale) / pane.clientHeight]; must(Math.abs(at(p[2], p[3])[0] - 0.5) < 0.01, 'kręgosłup na środku panelu: ' + at(p[2], p[3]).map((v) => v.toFixed(3))); const target = at(bodyNow().centerX() - 0.3 * bodyNow().size, bodyNow().centerY()); window.hitY = target[1]; return remember() + ' cel ' + target.map((v) => v.toFixed(3)).join(' '); })()"
     },
     {
-      "label": "arena: stuknięcie myszą w tułów, trochę z lewej",
+      "label": "arena: stuknięcie myszą obok zawodnika, z lewej, na wysokości środka masy",
       "pointer": {
         "type": "mouse",
         "target": ".pane--scene",
         "path": [
           [
-            0.493,
-            0.521
+            0.44,
+            0.51
           ]
         ]
       }
     },
     {
-      "label": "arena: popchnięty myszą odsunął się od kursora i stoi",
-      "eval": "(async () => { await after(2500); const moved = bodyNow().centerX() - before[0]; must(moved > 20, 'odsunął się w prawo: ' + moved.toFixed(0) + ' (cel był na wysokości ' + hitY.toFixed(3) + ')'); must(Math.abs(bodyNow().angle()) < 0.18, 'stoi'); return 'droga ' + moved.toFixed(0); })()"
+      "label": "arena: stuknięty obok odskoczył od kursora i stoi",
+      "eval": "(async () => { await after(2500); const moved = bodyNow().centerX() - before[0]; must(moved > 50, 'odskoczył w prawo: ' + moved.toFixed(0) + ' (cel był na wysokości ' + hitY.toFixed(3) + ')'); must(Math.abs(bodyNow().angle()) < 0.18, 'stoi'); return 'droga ' + moved.toFixed(0); })()"
+    },
+    {
+      "label": "arena: szarża — linia celowania i uzbrojona proca",
+      "eval": "(async () => { bodyNow().place(-300, 0); await after(500); const button = document.querySelector('.sandbox__dash'); must(!button.disabled && button.getAttribute('aria-pressed') === 'false', 'przycisk szarży czeka'); const plain = inkAbovePlatform(); fightSandbox.scene.setAim(0, { x: bodyNow().centerX() - 400, y: bodyNow().centerY() }); await frames2(); const aimed = inkAbovePlatform(); must(aimed > plain + 150, 'strzałka wystrzału na ekranie: ' + plain + ' → ' + aimed); fightSandbox.scene.setAim(0, null); await frames2(); must(Math.abs(inkAbovePlatform() - plain) < 40, 'po celowaniu linia znika: ' + inkAbovePlatform() + ' z ' + plain); button.click(); must(button.getAttribute('aria-pressed') === 'true', 'proca uzbrojona'); const { view } = fightSandbox.world().arena; const pane = document.querySelector('.pane--scene'); const scale = Math.min(pane.clientWidth / view.width, pane.clientHeight / view.height); const at = (x, y) => [(pane.clientWidth / 2 + x * scale) / pane.clientWidth, (pane.clientHeight / 2 + (y - view.y - view.height / 2) * scale) / pane.clientHeight]; const [cx, cy] = [bodyNow().centerX(), bodyNow().centerY()]; const [press, release] = [at(cx - 100, cy), at(cx - 400, cy)]; must(Math.abs(press[0] - 0.3) < 0.02 && Math.abs(press[1] - 0.51) < 0.04 && Math.abs(release[0] - 0.15) < 0.02, 'przeciągnięcie w scenariuszu nie pasuje do układu: ' + [...press, ...release].map((v) => v.toFixed(3))); return remember() + ' naciąg ' + [...press, ...release].map((v) => v.toFixed(3)).join(' '); })()"
+    },
+    {
+      "label": "arena: szarża — przeciągnięcie myszą od zawodnika w lewo",
+      "pointer": {
+        "type": "mouse",
+        "target": ".pane--scene",
+        "moveMs": 8,
+        "path": [
+          [
+            0.3,
+            0.51
+          ],
+          [
+            0.22,
+            0.51
+          ],
+          [
+            0.15,
+            0.51
+          ]
+        ]
+      }
+    },
+    {
+      "label": "arena: szarża wystrzeliła zawodnika w prawo, a proca się rozbroiła",
+      "eval": "(async () => { must(bodyNow().velocities.some((v) => Math.abs(v) > 400), 'zawodnik wystrzelony'); must(fightSandbox.world().fighters[0].controls.dashing() && fightSandbox.world().fighters[0].controls.energy() < 0.5, 'w szarży, energia zapłacona'); must(document.querySelector('.sandbox__dash').getAttribute('aria-pressed') === 'false', 'proca rozbrojona po strzale'); await after(2500); const moved = bodyNow().centerX() - before[0]; must(moved > 400 && !fightSandbox.world().fighters[0].isOut(), 'przeleciał w prawo i został na platformie: ' + moved.toFixed(0)); must(Math.abs(bodyNow().angle()) < 0.18, 'stoi'); return 'droga ' + moved.toFixed(0); })()"
+    },
+    {
+      "label": "arena: pierścień ładowania i miejsce pod stopami",
+      "eval": "(async () => { bodyNow().place(0, 0); await after(900); const plain = inkAbovePlatform(); fightSandbox.scene.setCharge({ x: 250, y: -500 }, performance.now() - 400); await frames2(); const ring = inkAbovePlatform(); must(ring > plain + 60, 'pierścień ładowania na ekranie: ' + plain + ' → ' + ring); fightSandbox.scene.setCharge(null, 0); await frames2(); must(Math.abs(inkAbovePlatform() - plain) < 40, 'po ładowaniu pierścień znika'); const { view } = fightSandbox.world().arena; const pane = document.querySelector('.pane--scene'); const scale = Math.min(pane.clientWidth / view.width, pane.clientHeight / view.height); const at = (x, y) => [(pane.clientWidth / 2 + x * scale) / pane.clientWidth, (pane.clientHeight / 2 + (y - view.y - view.height / 2) * scale) / pane.clientHeight]; const under = at(bodyNow().centerX(), 8); must(Math.abs(under[0] - 0.5) < 0.02 && Math.abs(under[1] - 0.64) < 0.02, 'miejsce pod stopami w scenariuszu nie pasuje do układu: ' + under.map((v) => v.toFixed(3))); remember(); window.jumpTop = 0; window.sampler = setInterval(() => { jumpTop = Math.max(jumpTop, before[1] - bodyNow().centerY()); }, 16); return 'pod stopami ' + under.map((v) => v.toFixed(3)).join(' '); })()"
+    },
+    {
+      "label": "arena: przytrzymanie myszą pod stopami — ładowanie do pełna",
+      "pointer": {
+        "type": "mouse",
+        "target": ".pane--scene",
+        "holdMs": 750,
+        "path": [
+          [
+            0.5,
+            0.64
+          ]
+        ]
+      }
+    },
+    {
+      "label": "arena: naładowane stuknięcie to wysoki skok, a pasek energii spada i wraca",
+      "eval": "(async () => { const meter = document.querySelector('.energy'); const low = Number(meter.getAttribute('aria-valuenow')); must(low < 60, 'pasek energii po naładowanym stuknięciu: ' + low); await after(1800); clearInterval(sampler); must(jumpTop > 240, 'naładowane stuknięcie to wysoki skok: ' + jumpTop.toFixed(0)); await after(900); must(Number(meter.getAttribute('aria-valuenow')) === 100, 'energia wróciła: ' + meter.getAttribute('aria-valuenow')); return 'skok ' + jumpTop.toFixed(0) + ', pasek ' + low; })()"
+    },
+    {
+      "label": "arena: obrona — okno parowania, blok i obręcz na zawodniku",
+      "eval": "(async () => { bodyNow().place(0, 0); await after(700); const world = fightSandbox.world(); const { controls } = fightSandbox.world().fighters[0]; const plain = inkAbovePlatform(); must(world.act(0, { type: 'guard', down: true }), 'obrona przyjęta'); await frames2(); must(controls.guard() === 'parry', 'okno parowania'); const parry = inkAbovePlatform(); must(parry > plain + 300, 'obręcz parowania: ' + plain + ' → ' + parry); await after(350); must(controls.guard() === 'block', 'blok'); const block = inkAbovePlatform(); must(block > plain + 100 && block < parry, 'obręcz bloku cieńsza: ' + (block - plain) + ' wobec ' + (parry - plain)); world.act(0, { type: 'guard', down: false }); await frames2(); must(controls.guard() === 'none' && Math.abs(inkAbovePlatform() - plain) < 40, 'po obronie obręcz znika'); await after(900); return 'obręcz ' + (parry - plain) + ' i ' + (block - plain) + ' px'; })()"
+    },
+    {
+      "label": "arena: obrona pod obserwacją",
+      "eval": "(() => { const { controls } = fightSandbox.world().fighters[0]; const button = document.querySelector('.sandbox__guard'); window.seen = { states: new Set(), low: 1, pressed: false, wait: 0 }; clearInterval(window.sampler); window.sampler = setInterval(() => { seen.states.add(controls.guard()); seen.low = Math.min(seen.low, controls.energy()); seen.pressed ||= button.getAttribute('aria-pressed') === 'true'; seen.wait = Math.max(seen.wait, Number(getComputedStyle(button).getPropertyValue('--wait'))); }, 16); return 'obserwuję obronę'; })()"
+    },
+    {
+      "label": "arena: przycisk Obrona trzymany myszą",
+      "pointer": {
+        "type": "mouse",
+        "target": ".sandbox__guard",
+        "holdMs": 600,
+        "path": [
+          [
+            0.5,
+            0.5
+          ]
+        ]
+      }
+    },
+    {
+      "label": "arena: po puszczeniu przycisku obrona się kończy i zostaje przerwa",
+      "eval": "(async () => { clearInterval(sampler); const { controls } = fightSandbox.world().fighters[0]; const button = document.querySelector('.sandbox__guard'); must(seen.states.has('parry') && seen.states.has('block'), 'okno parowania, potem blok: ' + [...seen.states]); must(seen.pressed && button.getAttribute('aria-pressed') === 'false', 'przycisk był wciśnięty i jest puszczony'); must(seen.low < 0.8, 'blok kosztował energię: ' + seen.low.toFixed(2)); must(seen.wait > 0.5, 'przycisk pokazał przerwę: ' + seen.wait.toFixed(2)); must(controls.guard() === 'none', 'obrona skończona'); await after(1200); return 'energia w bloku do ' + seen.low.toFixed(2) + ', przerwa ' + seen.wait.toFixed(2); })()"
+    },
+    {
+      "label": "klawisz S uzbraja szarżę",
+      "key": "KeyS"
+    },
+    {
+      "label": "arena: szarża uzbrojona klawiszem",
+      "eval": "must(document.querySelector('.sandbox__dash').getAttribute('aria-pressed') === 'true' && fightSandbox.input.dashArmed(), 'uzbrojona')"
+    },
+    {
+      "label": "klawisz S rozbraja szarżę",
+      "key": "KeyS"
+    },
+    {
+      "label": "arena: szarża rozbrojona klawiszem",
+      "eval": "must(document.querySelector('.sandbox__dash').getAttribute('aria-pressed') === 'false' && !fightSandbox.input.dashArmed(), 'rozbrojona')"
+    },
+    {
+      "label": "klawisz: obrona pod obserwacją",
+      "eval": "(() => { const { controls } = fightSandbox.world().fighters[0]; const button = document.querySelector('.sandbox__guard'); window.seen = { states: new Set(), low: 1, pressed: false, wait: 0 }; clearInterval(window.sampler); window.sampler = setInterval(() => { seen.states.add(controls.guard()); seen.low = Math.min(seen.low, controls.energy()); seen.pressed ||= button.getAttribute('aria-pressed') === 'true'; seen.wait = Math.max(seen.wait, Number(getComputedStyle(button).getPropertyValue('--wait'))); }, 16); return 'obserwuję obronę'; })()"
+    },
+    {
+      "label": "klawisz D to obrona",
+      "key": "KeyD"
+    },
+    {
+      "label": "arena: klawisz obrony otworzył okno parowania",
+      "eval": "(async () => { clearInterval(sampler); must(seen.states.has('parry') && seen.low < 0.9, 'obrona z klawisza: ' + [...seen.states] + ', energia do ' + seen.low.toFixed(2)); await after(900); return [...seen.states].join(' '); })()"
+    },
+    {
+      "label": "jak gość: obraz areny jest o ok. 0,2 s w tyle",
+      "eval": "(async () => { bodyNow().place(0, 0); await after(900); const button = document.querySelector('.sandbox__guest'); must(!button.disabled && fightSandbox.view() === fightSandbox.world(), 'przed włączeniem scena ogląda świat wprost'); button.click(); await after(500); must(button.getAttribute('aria-pressed') === 'true' && fightSandbox.view() !== fightSandbox.world(), 'scena ogląda świat z opóźnieniem'); const shown = fightSandbox.view().fighters[0].body; const real = bodyNow(); const from = real.centerY(); let [realAt, shownAt] = [0, 0]; fightSandbox.world().act(0, { type: 'tap', x: real.centerX(), y: 8 }); const start = performance.now(); while (performance.now() - start < 1500 && shownAt === 0) { await new Promise(requestAnimationFrame); const now = performance.now(); if (realAt === 0 && from - real.centerY() > 5) realAt = now; if (shownAt === 0 && from - shown.centerY() > 5) shownAt = now; } const lag = shownAt - realAt; must(realAt > 0 && shownAt > 0 && lag > 120 && lag < 320, 'obraz w tyle o ' + lag.toFixed(0) + ' ms'); await after(2200); remember(); return 'opóźnienie obrazu ' + lag.toFixed(0) + ' ms'; })()"
+    },
+    {
+      "label": "jak gość: stuknięcie myszą obok zawodnika, z lewej",
+      "pointer": {
+        "type": "mouse",
+        "target": ".pane--scene",
+        "path": [
+          [
+            0.44,
+            0.51
+          ]
+        ]
+      }
+    },
+    {
+      "label": "jak gość: zamiar doszedł przez udawaną sieć i odepchnął zawodnika od kursora",
+      "eval": "(async () => { await after(2200); const log = fightSandbox.guestLog; must(log.sent === 1 && log.delivered === 1, 'jeden zamiar wysłany i dostarczony: ' + JSON.stringify(log)); must(log.delayMs >= 35 && log.delayMs < 250, 'zamiar był w drodze ' + log.delayMs.toFixed(0) + ' ms'); const moved = bodyNow().centerX() - before[0]; must(moved > 50 && Math.abs(bodyNow().angle()) < 0.18, 'odskoczył w prawo i stoi: ' + moved.toFixed(0)); const button = document.querySelector('.sandbox__guest'); button.click(); await after(300); must(button.getAttribute('aria-pressed') === 'false' && fightSandbox.view() === fightSandbox.world(), 'po wyłączeniu obraz znów na żywo'); return 'zamiar w drodze ' + log.delayMs.toFixed(0) + ' ms, droga ' + moved.toFixed(0); })()"
     },
     {
       "label": "arena: zrzut w losowym obrocie — spada i wstaje",
@@ -544,6 +671,127 @@
     {
       "label": "telefon: popchnięty palcem",
       "eval": "(async () => { await after(700); const moved = Math.hypot(bodyNow().centerX() - before[0], bodyNow().centerY() - before[1]); return must(moved > 20, 'ruszył: ' + moved.toFixed(0)); })()"
+    },
+    {
+      "label": "telefon: szarża — zawodnik na miejscu startu, proca uzbrojona",
+      "eval": "(async () => { const wide = document.querySelector('.sandbox__wide'); wide.click(); await after(300); must(wide.getAttribute('aria-pressed') === 'true' && document.querySelector('.pane--sheet').getBoundingClientRect().height === 0, 'sama arena: kartka schowana'); bodyNow().place(-300, 0); await after(500); const button = document.querySelector('.sandbox__dash'); must(!button.disabled && button.getAttribute('aria-pressed') === 'false', 'przycisk szarży czeka');  button.click(); must(button.getAttribute('aria-pressed') === 'true', 'proca uzbrojona'); const { view } = fightSandbox.world().arena; const pane = document.querySelector('.pane--scene'); const scale = Math.min(pane.clientWidth / view.width, pane.clientHeight / view.height); const at = (x, y) => [(pane.clientWidth / 2 + x * scale) / pane.clientWidth, (pane.clientHeight / 2 + (y - view.y - view.height / 2) * scale) / pane.clientHeight]; const [cx, cy] = [bodyNow().centerX(), bodyNow().centerY()]; const [press, release] = [at(cx - 100, cy), at(cx - 400, cy)]; must(Math.abs(press[0] - 0.3) < 0.02 && Math.abs(press[1] - 0.51) < 0.04 && Math.abs(release[0] - 0.15) < 0.02, 'przeciągnięcie w scenariuszu nie pasuje do układu: ' + [...press, ...release].map((v) => v.toFixed(3))); return remember() + ' naciąg ' + [...press, ...release].map((v) => v.toFixed(3)).join(' '); })()",
+      "checkOverflow": true
+    },
+    {
+      "label": "telefon: szarża — przeciągnięcie palcem od zawodnika w lewo",
+      "pointer": {
+        "type": "touch",
+        "target": ".pane--scene",
+        "moveMs": 12,
+        "path": [
+          [
+            0.3,
+            0.51
+          ],
+          [
+            0.22,
+            0.51
+          ],
+          [
+            0.15,
+            0.51
+          ]
+        ]
+      }
+    },
+    {
+      "label": "telefon: szarża wystrzeliła zawodnika w prawo",
+      "eval": "(async () => { must(bodyNow().velocities.some((v) => Math.abs(v) > 400), 'zawodnik wystrzelony'); must(fightSandbox.world().fighters[0].controls.dashing() && fightSandbox.world().fighters[0].controls.energy() < 0.5, 'w szarży, energia zapłacona'); must(document.querySelector('.sandbox__dash').getAttribute('aria-pressed') === 'false', 'proca rozbrojona po strzale'); await after(2500); const moved = bodyNow().centerX() - before[0]; must(moved > 400 && !fightSandbox.world().fighters[0].isOut(), 'przeleciał w prawo i został na platformie: ' + moved.toFixed(0)); must(Math.abs(bodyNow().angle()) < 0.18, 'stoi'); return 'droga ' + moved.toFixed(0); })()"
+    },
+    {
+      "label": "telefon: miejsce pod stopami",
+      "eval": "(async () => { bodyNow().place(0, 0); await after(900);  const { view } = fightSandbox.world().arena; const pane = document.querySelector('.pane--scene'); const scale = Math.min(pane.clientWidth / view.width, pane.clientHeight / view.height); const at = (x, y) => [(pane.clientWidth / 2 + x * scale) / pane.clientWidth, (pane.clientHeight / 2 + (y - view.y - view.height / 2) * scale) / pane.clientHeight]; const under = at(bodyNow().centerX(), 8); must(Math.abs(under[0] - 0.5) < 0.02 && Math.abs(under[1] - 0.56) < 0.02, 'miejsce pod stopami w scenariuszu nie pasuje do układu: ' + under.map((v) => v.toFixed(3))); remember(); window.jumpTop = 0; window.sampler = setInterval(() => { jumpTop = Math.max(jumpTop, before[1] - bodyNow().centerY()); }, 16); return 'pod stopami ' + under.map((v) => v.toFixed(3)).join(' '); })()"
+    },
+    {
+      "label": "telefon: przytrzymanie palcem pod stopami — ładowanie do pełna",
+      "pointer": {
+        "type": "touch",
+        "target": ".pane--scene",
+        "holdMs": 750,
+        "path": [
+          [
+            0.5,
+            0.56
+          ]
+        ]
+      }
+    },
+    {
+      "label": "telefon: naładowane stuknięcie to wysoki skok, a pasek energii spada i wraca",
+      "eval": "(async () => { const meter = document.querySelector('.energy'); const low = Number(meter.getAttribute('aria-valuenow')); must(low < 60, 'pasek energii po naładowanym stuknięciu: ' + low); await after(1800); clearInterval(sampler); must(jumpTop > 240, 'naładowane stuknięcie to wysoki skok: ' + jumpTop.toFixed(0)); await after(900); must(Number(meter.getAttribute('aria-valuenow')) === 100, 'energia wróciła: ' + meter.getAttribute('aria-valuenow')); return 'skok ' + jumpTop.toFixed(0) + ', pasek ' + low; })()"
+    },
+    {
+      "label": "telefon: obrona pod obserwacją",
+      "eval": "(() => { const { controls } = fightSandbox.world().fighters[0]; const button = document.querySelector('.sandbox__guard'); window.seen = { states: new Set(), low: 1, pressed: false, wait: 0 }; clearInterval(window.sampler); window.sampler = setInterval(() => { seen.states.add(controls.guard()); seen.low = Math.min(seen.low, controls.energy()); seen.pressed ||= button.getAttribute('aria-pressed') === 'true'; seen.wait = Math.max(seen.wait, Number(getComputedStyle(button).getPropertyValue('--wait'))); }, 16); return 'obserwuję obronę'; })()"
+    },
+    {
+      "label": "telefon: przycisk Obrona trzymany palcem",
+      "pointer": {
+        "type": "touch",
+        "target": ".sandbox__guard",
+        "holdMs": 600,
+        "path": [
+          [
+            0.5,
+            0.5
+          ]
+        ]
+      }
+    },
+    {
+      "label": "telefon: po puszczeniu przycisku obrona się kończy i zostaje przerwa",
+      "eval": "(async () => { clearInterval(sampler); const { controls } = fightSandbox.world().fighters[0]; const button = document.querySelector('.sandbox__guard'); must(seen.states.has('parry') && seen.states.has('block'), 'okno parowania, potem blok: ' + [...seen.states]); must(seen.pressed && button.getAttribute('aria-pressed') === 'false', 'przycisk był wciśnięty i jest puszczony'); must(seen.low < 0.8, 'blok kosztował energię: ' + seen.low.toFixed(2)); must(seen.wait > 0.5, 'przycisk pokazał przerwę: ' + seen.wait.toFixed(2)); must(controls.guard() === 'none', 'obrona skończona'); await after(1200); return 'energia w bloku do ' + seen.low.toFixed(2) + ', przerwa ' + seen.wait.toFixed(2); })()",
+      "checkOverflow": true,
+      "separate": [
+        ".controls",
+        ".pane--scene"
+      ],
+      "shot": "fight-sandbox-phone-arena"
+    },
+    {
+      "label": "telefon w poziomie (D-36): sama arena wypełnia ekran, a zawodnik jest dość duży dla palca",
+      "viewport": {
+        "width": 740,
+        "height": 360,
+        "dpr": 2,
+        "mobile": true
+      },
+      "goto": "./dev/fight-sandbox.html",
+      "wait": 500,
+      "eval": "(async () => { load('stickman'); arenaButton().click(); document.querySelector('.sandbox__wide').click(); await after(300); bodyNow().place(0, 0); await after(900); const pane = document.querySelector('.pane--scene'); const { view } = fightSandbox.world().arena; const scale = Math.min(pane.clientWidth / view.width, pane.clientHeight / view.height); const size = bodyNow().size * scale; must(pane.clientHeight > 0.7 * innerHeight, 'arena zajmuje większość wysokości ekranu: ' + pane.clientHeight + ' z ' + innerHeight); must(size > 80, 'zawodnik dość duży dla palca: ' + size.toFixed(0) + ' px'); const at = (px, py) => [(pane.clientWidth / 2 + px * scale) / pane.clientWidth, (pane.clientHeight / 2 + (py - view.y - view.height / 2) * scale) / pane.clientHeight]; const under = at(bodyNow().centerX(), 8); must(Math.abs(under[0] - 0.5) < 0.02 && Math.abs(under[1] - 0.7) < 0.02, 'miejsce pod stopami w scenariuszu nie pasuje do układu: ' + under.map((v) => v.toFixed(3))); remember(); window.jumpTop = 0; clearInterval(window.sampler); window.sampler = setInterval(() => { jumpTop = Math.max(jumpTop, before[1] - bodyNow().centerY()); }, 16); return 'arena ' + pane.clientWidth + '×' + pane.clientHeight + ', zawodnik ' + size.toFixed(0) + ' px, pod stopami ' + under.map((v) => v.toFixed(3)).join(' '); })()",
+      "checkOverflow": true,
+      "separate": [
+        ".controls",
+        ".pane--scene"
+      ],
+      "shot": "fight-sandbox-phone-landscape"
+    },
+    {
+      "label": "telefon w poziomie: stuknięcie palcem pod stopami",
+      "pointer": {
+        "type": "touch",
+        "target": ".pane--scene",
+        "path": [
+          [
+            0.5,
+            0.7
+          ]
+        ]
+      }
+    },
+    {
+      "label": "telefon w poziomie: zawodnik podskoczył, a przyciski nie nachodzą na arenę",
+      "eval": "(async () => { await after(900); clearInterval(sampler); must(jumpTop > 40, 'stuknięcie pod stopami podrzuca: ' + jumpTop.toFixed(0)); const dash = document.querySelector('.sandbox__dash'); dash.click(); must(dash.getAttribute('aria-pressed') === 'true', 'przycisk szarży uzbraja'); dash.click(); return 'skok ' + jumpTop.toFixed(0); })()",
+      "checkOverflow": true,
+      "separate": [
+        ".controls",
+        ".pane--scene"
+      ]
     }
   ]
 }

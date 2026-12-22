@@ -5,8 +5,15 @@
      i podświetla na kartce kreski, które nie łączą się z resztą. Oczy są tylko tam, gdzie je zaznaczysz (D-34): własne
      rysujesz, a gotowe stawiasz stuknięciem albo kółkiem o wybranej wielkości. „Rentgen” pokazuje szkielet: kości
      i stawy w kolorach części oraz koła, którymi części będą się zderzać. „Na arenie” stawia zawodnika na platformie
-     i włącza fizykę (E12-02): stuknięcie myszą albo palcem go popycha, „Zrzuć” upuszcza z wysokości w losowym
-     obrocie, a „Ogłusz” na chwilę odbiera mu siły (E12-04). Kto wypadnie, wraca po „Zrzuć”. Lista „Wczytaj rysunek” ma rysunki testowe
+     i włącza fizykę (E12-02): stuknięcie myszą albo palcem — także obok zawodnika — odpycha go od palca, a przytrzymanie
+     ładuje siłę (E13-01); „Szarża” (klawisz S) uzbraja procę — odciągnij palec od zawodnika i puść, a wystrzeli w przeciwną
+     stronę (E13-03); „Obrona” (klawisz D) trzymana to najpierw okno parowania, potem blok (E13-04). Gesty zamienia na
+     zamiary ten sam moduł co w grze (ui/fight-input.js, E13-05), a scena pokazuje pierścień ładowania przy palcu,
+     linię celowania i obręcz obrony; pasek obok przycisków to energia. „Sama arena” zostawia na ekranie tylko
+     sterowanie i arenę — na telefonie, w poziomie (D-36), jest wtedy dość duża, żeby sterować palcem. „Jak gość”
+     (R-10) udaje sieć, żeby stroić sterowanie także z opóźnieniem: obraz areny jest o 0,2 s w tyle, a zamiary dochodzą
+     po 40–100 ms i trafiają w miejsce, w którym gracz widział zawodnika. To tylko odczucie opóźnienia — prawdziwe
+     lustro walki u gościa powstaje w E17-03. „Zrzuć” upuszcza z wysokości w losowym obrocie, a „Ogłusz” na chwilę odbiera mu siły (E12-04). Kto wypadnie, wraca po „Zrzuć”. Lista „Wczytaj rysunek” ma rysunki testowe
      zawodników (tests/unit/fighter-drawings.js) — można je też poprawiać i dorysowywać.
      Strona rozwojowa: nie jest częścią aplikacji, więc ma własne style i polskie napisy, bez słownika z i18n/. -->
 <html lang="pl">
@@ -22,7 +29,18 @@
            background: #dcd8cf; color: var(--ink); }
     header { display: flex; gap: 8px; align-items: center; padding: 10px 12px; flex-wrap: wrap; }
     button, select { font: inherit; padding: 8px 12px; }
-    button[aria-pressed='true']:is(.sandbox__xray, .sandbox__arena) { background: var(--ink); color: var(--paper); }
+    button[aria-pressed='true']:is(.sandbox__xray, .sandbox__arena, .sandbox__wide, .sandbox__guest, .sandbox__dash, .sandbox__guard) { background: var(--ink); color: var(--paper); }
+    /* Sterowanie zawodnikiem: przyciski tuż nad areną, pod kciukiem, i pasek energii. */
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 6px; }
+    .controls button { position: relative; overflow: hidden; padding: 10px 16px; }
+    /* Przerwa po szarży i po obronie: pasek na dole przycisku kurczy się do zera, gdy działanie jest znowu gotowe. */
+    .controls button::after { content: ''; position: absolute; left: 0; bottom: 0; height: 4px; width: calc(var(--wait, 0) * 100%);
+                              background: #a3150c; }
+    .energy { flex: 1; min-width: 60px; height: 14px; border: 1px solid #b9b3a6; border-radius: 7px; background: var(--paper); overflow: hidden; }
+    .energy__fill { height: 100%; background: var(--ink); transform-origin: left; }
+    /* Sama arena: bez nagłówka, komunikatu, tytułu i kartki — zostaje sterowanie i arena na cały ekran. */
+    .sandbox--wide main { grid-template-columns: 1fr; grid-template-rows: 1fr; padding-top: 8px; }
+    .sandbox--wide :is(header, .message, .scene__title, main > section:first-child) { display: none; }
     .palette { display: flex; flex-wrap: wrap; gap: 4px; }
     .palette__part { display: inline-flex; align-items: center; gap: 6px; border: 2px solid transparent; border-radius: 8px;
                      background: var(--paper); cursor: pointer; }
@@ -65,6 +83,13 @@
     </section>
     <section>
       <h2 class="scene__title">Zawodnik w pozie z rysunku</h2>
+      <div class="controls">
+        <button class="sandbox__dash" type="button" aria-pressed="false" disabled>Szarża (S)</button>
+        <button class="sandbox__guard" type="button" aria-pressed="false" disabled>Obrona (D)</button>
+        <div class="energy" role="meter" aria-label="Energia" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><div class="energy__fill"></div></div>
+        <button class="sandbox__guest" type="button" aria-pressed="false" disabled>Jak gość</button>
+        <button class="sandbox__wide" type="button" aria-pressed="false">Sama arena</button>
+      </div>
       <div class="pane pane--scene" role="img" aria-label="Zawodnik"></div>
     </section>
   </main>
@@ -74,9 +99,12 @@
     import { createHistory } from '../src/drawing/history.js';
     import { attachPointerInput } from '../src/drawing/input.js';
     import { createDrawing, sheetFrame } from '../src/drawing/strokes.js';
+    import { tapPower } from '../src/fight/controls.js';
     import { createFightScene } from '../src/fight/fight-scene.js';
     import { createFightWorld } from '../src/fight/fight-world.js';
     import { parseFighter } from '../src/fight/fighter-parser.js';
+    import { createFighterSkin } from '../src/fight/fighter-skin.js';
+    import { attachFightInput } from '../src/ui/fight-input.js';
     import { FIGHTER_DRAWINGS } from '../tests/unit/fighter-drawings.js';
 
     const find = (selector) => document.querySelector(selector);
@@ -185,7 +213,8 @@
       if (problem.type === 'detached') return `${DETACHED[problem.part]} nie łączy się z resztą — dorysuj połączenie (zaznaczone na czerwono).`;
       return 'Kreska bez części ciała — narysuj ją jeszcze raz z palety.';
     };
-    const scene = createFightScene(find('.pane--scene'));
+    // Pasek energii i przerwy na przyciskach odświeża pętla klatek sceny (§4.4), nie druga pętla strony.
+    const scene = createFightScene(find('.pane--scene'), { onFrame: () => showState() });
     let result = { fighter: null, problems: [] };
     const say = (text, isProblem = false) => {
       message.textContent = text;
@@ -198,32 +227,171 @@
     const arenaButton = find('.sandbox__arena');
     const dropButton = find('.sandbox__drop');
     const stunButton = find('.sandbox__stun');
+    const dashButton = find('.sandbox__dash');
+    const guardButton = find('.sandbox__guard');
+    const guestButton = find('.sandbox__guest');
+    const asGuest = () => guestButton.getAttribute('aria-pressed') === 'true';
+    let world = null; // świat walki na arenie; scena ogląda go wprost albo — „jak gość” — z opóźnieniem
+
+    // --- „Jak gość” (E13-05, R-10): udawana sieć. Obraz jest o tyle w tyle, ile zajmują droga póz i bufor lustra.
+    const VIEW_DELAY_MS = 200;
+    const HISTORY = 240; // zapamiętane klatki: ponad sekunda także na ekranie 144 Hz
+
+    /**
+     * Świat widziany z opóźnieniem: te same pola i metody, z których korzysta scena, a pod spodem prawdziwy świat.
+     * Co klatkę zapisuje pozy i stan zawodników, a pokazuje klatkę sprzed VIEW_DELAY_MS.
+     */
+    function delayedView(real) {
+      const skins = real.fighters.map(({ fighter }) => createFighterSkin(fighter));
+      const frames = Array.from({ length: HISTORY }, () => ({
+        time: -Infinity,
+        fighters: skins.map((skin) => ({ nodes: skin.chains.map(({ nodes }) => new Float64Array(nodes.length)), x: 0, y: 0, grounded: true, stunned: false, out: false, guard: 'none', dashWait: 0, guardWait: 0, energy: 1 })),
+      }));
+      let head = -1;
+      let shown = frames[0];
+      const record = () => {
+        head = (head + 1) % HISTORY;
+        const frame = frames[head];
+        frame.time = performance.now();
+        real.fighters.forEach(({ body, controls, isOut }, i) => {
+          real.show(i, skins[i]);
+          const state = frame.fighters[i];
+          skins[i].chains.forEach(({ nodes }, k) => state.nodes[k].set(nodes));
+          Object.assign(state, { x: body.centerX(), y: body.centerY(), grounded: body.grounded(), stunned: body.isStunned(), out: isOut(), guard: controls.guard(), dashWait: controls.dashWait(), guardWait: controls.guardWait(), energy: controls.energy() });
+        });
+        // Najnowsza klatka sprzed opóźnienia; tuż po starcie — najstarsza, jaka jest.
+        shown = frame;
+        for (let back = 1; back < HISTORY && shown.time > frame.time - VIEW_DELAY_MS; back += 1) {
+          const older = frames[(head - back + HISTORY) % HISTORY];
+          if (older.time === -Infinity) break;
+          shown = older;
+        }
+      };
+      record();
+      return {
+        arena: real.arena,
+        fighters: real.fighters.map(({ fighter }, i) => ({
+          fighter,
+          body: { size: fighter.size, centerX: () => shown.fighters[i].x, centerY: () => shown.fighters[i].y, grounded: () => shown.fighters[i].grounded, isStunned: () => shown.fighters[i].stunned },
+          controls: { guard: () => shown.fighters[i].guard, dashWait: () => shown.fighters[i].dashWait, guardWait: () => shown.fighters[i].guardWait, energy: () => shown.fighters[i].energy },
+          isOut: () => shown.fighters[i].out,
+        })),
+        update(elapsedMs) {
+          const steps = real.update(elapsedMs);
+          record();
+          return steps;
+        },
+        show(index, skin) {
+          skin.chains.forEach(({ nodes }, k) => nodes.set(shown.fighters[index].nodes[k]));
+        },
+      };
+    }
+
+    // Droga zamiaru do „hosta”: 40 ms i rozrzut do 60 ms, dostawa w kolejności wysłania, treść przez JSON — jak
+    // udawana sieć w dev/sandbox.html.
+    const viaNetwork = (() => {
+      let lastArrival = 0;
+      return (value, deliver) => {
+        const copy = JSON.stringify(value);
+        const sentAt = performance.now();
+        lastArrival = Math.max(lastArrival, sentAt + 40 + Math.random() * 60);
+        setTimeout(() => deliver(JSON.parse(copy), performance.now() - sentAt), lastArrival - sentAt);
+      };
+    })();
+    const guestLog = { sent: 0, delivered: 0, delayMs: 0 };
+
+    function send(intent) {
+      if (world === null) return;
+      if (!asGuest()) {
+        world.act(0, intent);
+        return;
+      }
+      // Gracz celuje w zawodnika, którego widzi — a widzi go tam, gdzie był chwilę temu. Punkt idzie więc względem
+      // pokazanego zawodnika, a „host” odkłada go od miejsca, w którym zawodnik jest przy dostawie; w grze zrobi to
+      // ślad ciała i chwila pokazanej pozy (seenAt, E17).
+      const seen = scene.world().fighters[0].body;
+      const message = intent.type === 'guard' ? intent : { ...intent, x: intent.x - seen.centerX(), y: intent.y - seen.centerY() };
+      const target = world;
+      guestLog.sent += 1;
+      viaNetwork(message, (copy, delayMs) => {
+        if (world !== target) return; // świat zmieniono, zanim zamiar doszedł
+        const { body } = world.fighters[0];
+        world.act(0, copy.type === 'guard' ? copy : { ...copy, x: body.centerX() + copy.x, y: body.centerY() + copy.y });
+        guestLog.delivered += 1;
+        guestLog.delayMs = delayMs;
+      });
+    }
+
+    // Pasek energii i przerwy na przyciskach: stan własnego zawodnika — taki, jaki pokazuje scena, więc „jak gość”
+    // też opóźniony. Style zmieniają się tylko razem z wartością.
+    const energyBar = find('.energy');
+    const energyFill = find('.energy__fill');
+    const shownState = { energy: -1, percent: -1, dashWait: -1, guardWait: -1 };
+    const showState = () => {
+      const controls = scene.world()?.fighters[0].controls ?? null;
+      const energy = controls?.energy() ?? 0;
+      const dashWait = controls?.dashWait() ?? 0;
+      const guardWait = controls?.guardWait() ?? 0;
+      if (energy !== shownState.energy) energyFill.style.transform = `scaleX(${energy})`;
+      const percent = Math.round(100 * energy);
+      if (percent !== shownState.percent) energyBar.setAttribute('aria-valuenow', String(percent));
+      if (dashWait !== shownState.dashWait) dashButton.style.setProperty('--wait', String(dashWait));
+      if (guardWait !== shownState.guardWait) guardButton.style.setProperty('--wait', String(guardWait));
+      Object.assign(shownState, { energy, percent, dashWait, guardWait });
+    };
+
+    // Wejście gracza (E13-05): ten sam moduł co w grze. Zamiary idą do zawodnika numer 0, a scena pokazuje ładowanie
+    // i celowanie. Bez areny (poza z rysunku) punktu nie da się przeliczyć, więc gesty nic nie robią.
+    const input = attachFightInput(find('.pane--scene'), {
+      toArena: scene.pokeTarget,
+      send,
+      tapPower,
+      onCharge: (point, since) => scene.setCharge(point, since),
+      onAim: (point) => scene.setAim(0, point),
+      dashButton,
+      guardButton,
+    });
     const onArena = () => arenaButton.getAttribute('aria-pressed') === 'true';
+    const watchWorld = () => {
+      if (world === null) scene.show(result.fighter);
+      else scene.watch(asGuest() ? delayedView(world) : world);
+      const title = asGuest() ? 'Arena jak u gościa — obraz 0,2 s w tyle, zamiary przez udawaną sieć' : 'Arena — stuknij obok zawodnika, a odskoczy od palca; przytrzymaj, żeby naładować';
+      find('.scene__title').textContent = world === null ? 'Zawodnik w pozie z rysunku' : title;
+      showState(); // bez areny scena nie ma klatek, a pasek ma pokazać, że zawodnik nie gra
+    };
     const showFighter = () => {
       const { fighter } = result;
-      if (onArena() && fighter !== null) scene.watch(createFightWorld([fighter]));
-      else scene.show(fighter);
-      find('.scene__title').textContent = onArena() ? 'Arena — stuknij zawodnika, żeby go popchnąć' : 'Zawodnik w pozie z rysunku';
-      for (const button of [dropButton, stunButton]) button.disabled = scene.world() === null;
+      world = onArena() && fighter !== null ? createFightWorld([fighter]) : null;
+      watchWorld();
+      for (const button of [dropButton, stunButton, dashButton, guardButton, guestButton]) button.disabled = world === null;
+      input.armDash(false);
     };
+    guestButton.addEventListener('click', () => {
+      guestButton.setAttribute('aria-pressed', String(!asGuest()));
+      watchWorld(); // ten sam świat, inny widok
+    });
     arenaButton.addEventListener('click', () => {
       arenaButton.setAttribute('aria-pressed', String(!onArena()));
       showFighter();
     });
+    const wideButton = find('.sandbox__wide');
+    wideButton.addEventListener('click', () => {
+      const on = wideButton.getAttribute('aria-pressed') !== 'true';
+      wideButton.setAttribute('aria-pressed', String(on));
+      document.body.classList.toggle('sandbox--wide', on);
+      fitSheet();
+    });
+
+    showState();
 
     // Próby fizyki na arenie (E12-04). Zrzut z półtorej wysokości postaci mieści się w kadrze.
     const STUN_S = 1.2;
     dropButton.addEventListener('click', () => {
-      const world = scene.world();
       const { body } = world.fighters[0];
       world.reset();
       body.place(0, -1.5 * body.size, 2 * Math.PI * Math.random());
     });
-    stunButton.addEventListener('click', () => scene.world().fighters[0].body.stun(STUN_S));
-    find('.pane--scene').addEventListener('pointerdown', (event) => {
-      const target = scene.pokeTarget(event.clientX, event.clientY);
-      if (target !== null) scene.world().fighters[0].body.poke(target.x, target.y, { reach: target.reach });
-    });
+    stunButton.addEventListener('click', () => world.fighters[0].body.stun(STUN_S));
 
     const createFighter = () => {
       result = parseFighter(drawing.snapshot());
@@ -297,7 +465,11 @@
       fighter: () => result.fighter,
       problems: () => result.problems,
       onScene: () => scene.fighter(),
-      world: () => scene.world(),
+      world: () => world,
+      view: () => scene.world(),
+      guestLog,
+      scene,
+      input,
       highlighted: () => [...highlighted],
     };
   </script>

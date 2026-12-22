@@ -11,7 +11,8 @@ import { FIGHT_CONFIG } from './fight-config.js';
  * @param {import('./fighter-parser.js').Fighter} fighter opis zawodnika (K-5): stoi na y = 0, środek masy nad x = 0
  * @param {typeof FIGHT_CONFIG} [config]
  * @returns {Omit<ReturnType<typeof createBody>, 'poke' | 'setTone'> & {
- *   poke: (x: number, y: number, options?: { reach?: number, strength?: number }) =>
+ *   poke: (x: number, y: number, options?: { reach?: number, strength?: number, whole?: number, sway?: number,
+ *     aim?: { x: number, y: number } | null }) =>
  *     { chain: number, role: string, strikes: boolean } | null,
  *   stun: (seconds: number) => void,
  *   isStunned: () => boolean,

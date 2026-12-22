@@ -33,7 +33,7 @@ const PLAN_PATH = join(PROJECT_DIR, PLAN_NAME);
 
 const HARD_LIMIT = 10000; // limit Claude Code na kontekst z jednego hooka
 const BUDGET = 9900; // celujemy niżej, żeby różnica w liczeniu znaków nie skończyła się ucięciem
-const DRIFT_RESERVE = 350; // miejsce na ostrzeżenie o plikach nowszych niż plan
+const DRIFT_RESERVE = 160; // miejsce na najkrótsze ostrzeżenie o plikach nowszych niż plan (sama liczba plików)
 const SUMMARY_LIMIT = 400; // podsumowanie etapu ma być krótkie; dłuższe to już dziennik
 const PLAN_LINE_LIMIT = 1200; // powyżej tego plan zaczyna puchnąć od dopisków (20 etapów: ok. 1100 wierszy)
 const MARK_START = '<!-- BRIEFING:START';
@@ -236,7 +236,12 @@ function stageVariants(plan, stageNumber) {
 
 // Zwraca tekst briefingu i poziom skrócenia: 0 = pełny, 1 = etap jako lista
 // zadań, 2 = etap jako odsyłacz, 3 = ucięta sekcja 0.
-function compose(plan, stageNumber, planMtime, driftNote, sessionModel) {
+// driftNotes — ostrzeżenie o plikach nowszych niż plan, od najdłuższej postaci
+// do najkrótszej ([''] — bez ostrzeżenia). Najpierw skraca się ostrzeżenie,
+// dopiero potem sekcja etapu: lista nazw plików jest mniej ważna niż zadania,
+// a przy małym zapasie każdy plik zmieniony w trakcie zadania ucinał sekcję
+// etapu do listy zadań.
+function compose(plan, stageNumber, planMtime, driftNotes, sessionModel) {
   const header = [
     '# LIVE CREATURE — BRIEFING SESJI',
     `Zbudowany automatycznie z pliku ${PLAN_NAME} — jedynego źródła prawdy o projekcie (ostatnia zmiana planu: ${formatDate(planMtime)}). Jeśli w rozmowie jest starszy briefing, obowiązuje ten.`,
@@ -244,20 +249,23 @@ function compose(plan, stageNumber, planMtime, driftNote, sessionModel) {
   const session = sessionBlock(plan, stageNumber, sessionModel);
   const map = buildMap(plan);
   const variants = stageVariants(plan, stageNumber);
-  const assemble = (core, stageBlock) =>
+  const assemble = (core, stageBlock, driftNote) =>
     [header, driftNote, session, core, stageBlock, map].filter(Boolean).join('\n\n');
 
   for (let level = 0; level < variants.length; level += 1) {
-    const text = assemble(plan.core, variants[level]);
-    if (text.length <= BUDGET) return { text, level };
+    for (const driftNote of driftNotes) {
+      const text = assemble(plan.core, variants[level], driftNote);
+      if (text.length <= BUDGET) return { text, level };
+    }
   }
 
   // Ostateczność: sama sekcja 0 przekracza budżet. Ucinamy ją jawnie, bo
   // ciche ucięcie przez Claude Code zostawiłoby tylko 2 000 znaków bez mapy.
   const lastVariant = variants[variants.length - 1];
+  const shortestNote = driftNotes[driftNotes.length - 1];
   const notice = '\n\n[UCIĘTO: sekcja 0 planu przekracza limit briefingu — skróć ją; pełna treść jest w pliku.]';
-  const room = Math.max(0, BUDGET - assemble('', lastVariant).length - notice.length - 2);
-  return { text: assemble(plan.core.slice(0, room) + notice, lastVariant), level: 3 };
+  const room = Math.max(0, BUDGET - assemble('', lastVariant, shortestNote).length - notice.length - 2);
+  return { text: assemble(plan.core.slice(0, room) + notice, lastVariant, shortestNote), level: 3 };
 }
 
 // Pliki zmienione po ostatnim zapisie planu sygnalizują, że stan opisany
@@ -297,10 +305,14 @@ function build(stageOverride, sessionModel) {
   const newer = filesNewerThanPlan(planMtime);
   const shown = newer.slice(0, 6).join(', ');
   const rest = newer.length > 6 ? ` (+${newer.length - 6} innych)` : '';
-  const driftNote = newer.length
-    ? `> UWAGA: pliki zmienione po ostatniej aktualizacji planu — opisany niżej stan może być nieaktualny, zweryfikuj go przed pracą: ${shown}${rest}.`
-    : '';
-  const { text, level } = compose(plan, stageNumber, planMtime, driftNote, sessionModel);
+  // Dwie postacie ostrzeżenia: z nazwami plików i — gdy brakuje miejsca — z samą ich liczbą (DRIFT_RESERVE).
+  const driftNotes = newer.length
+    ? [
+        `> UWAGA: pliki zmienione po ostatniej aktualizacji planu — opisany niżej stan może być nieaktualny, zweryfikuj go przed pracą: ${shown}${rest}.`,
+        `> UWAGA: pliki zmienione po ostatniej aktualizacji planu: ${newer.length} (lista: git status) — opisany niżej stan może być nieaktualny, zweryfikuj go przed pracą.`,
+      ]
+    : [''];
+  const { text, level } = compose(plan, stageNumber, planMtime, driftNotes, sessionModel);
   return { plan, stageNumber, newer, text, level, sessionModel };
 }
 
@@ -456,7 +468,7 @@ function check() {
 
     // Rozmiar liczymy dla najdłuższego wariantu wiersza o modelu, żeby wynik
     // nie zależał od tego, w jakim oknie akurat uruchomiono kontrolę.
-    const { text, level } = compose(plan, number, planMtime, '', 'claude-model-inny-niz-zalecany');
+    const { text, level } = compose(plan, number, planMtime, [''], 'claude-model-inny-niz-zalecany');
     const previous = plan.statuses.get(number - 1);
     const reserve = DRIFT_RESERVE + (number > 0 && !(previous && previous.summary) ? SUMMARY_LIMIT + 40 : 0);
     let verdict = 'OK';

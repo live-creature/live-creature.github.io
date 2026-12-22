@@ -62,6 +62,10 @@ export const APP_CONFIG = Object.freeze({
   // Rola kreski, która nie jest tuszem, tylko wskazuje miejsce gotowego oka (D-34): stuknięcie — miejsce, kółko —
   // także wielkość. Własne oko gracza to zwykła kreska z rolą `eye`.
   eyeSpotRole: 'eye-spot',
+  // Klawisze Pojedynku na komputerze (ui/fight-input.js, E13-05): szarża uzbraja procę, obrona działa, póki klawisz
+  // jest wciśnięty. To kody klawiszy (event.code), czyli miejsca na klawiaturze — te same przy każdym układzie liter:
+  // dwa sąsiednie klawisze pod lewą ręką, gdy prawa trzyma mysz.
+  fightKeys: Object.freeze({ dash: 'KeyS', guard: 'KeyD' }),
   room: Object.freeze({
     // Kod przepisuje człowiek z ekranu hosta, więc jest krótki. Ponad 200 tysięcy kombinacji wystarcza:
     // pokój żyje tylko w czasie sesji (D-05), a kod to wygoda, nie zabezpieczenie (§1.2).

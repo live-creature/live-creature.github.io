@@ -101,9 +101,83 @@ export const FIGHT_CONFIG = Object.freeze({
     stiffnessHz: Object.freeze({ spine: 4, head: 3.5, arm: 3.5, leg: 3.5 }),
     // Po ogłuszeniu siła wraca do mięśni przez tyle sekund: skok od razu do pełnej podrywał postać z ziemi.
     wakeS: 0.3,
-    // Parametry ciała inne niż wspólne (creature-config.js, grupa body) — na razie żadne. Tu stroi się zawodnika (E13),
-    // żeby nie zmienić po cichu Zabawy.
-    body: Object.freeze({}),
+    // Parametry ciała inne niż wspólne (creature-config.js, grupa body). Tu stroi się zawodnika (E13), żeby nie zmienić
+    // po cichu Zabawy. Stojący zawodnik pchnięty z boku odskakuje niskim łukiem: samo pchnięcie po podłożu zjadało
+    // tarcie i wyglądało jak przesunięcie pionka (pokeLift — ile co najmniej unosi, pokeSide — ile siły idzie w bok).
+    // Stuknięcie gracza celuje przez środek masy (controls.js), więc obrotu ma dawać mało: przy 0,2 zawodnik po skoku
+    // z miejsca lądował przechylony o 13–35° i tracił czas na wstawanie (pomiar E13-01), przy 0,1 — o 7–18° przy
+    // najmocniejszym stuknięciu.
+    body: Object.freeze({ pokeLift: 0.3, pokeSide: 0.75, pokeSpin: 0.1 }),
+  }),
+  // Sterowanie (controls.js, E13): zamiary gracza zamienione na ruch jego zawodnika. Długości w wielkościach postaci,
+  // czasy w sekundach. Wartości wstępne z pomiaru E13-01 na sześciu zawodnikach; odczucie stroi się w piaskownicy.
+  controls: Object.freeze({
+    // Energia (E13-02): mechanizm wspólny z Zabawą (createEnergy, K-3), liczby zawodnika. Każde działanie kosztuje
+    // część pełnej energii (koszty stoją przy działaniach), a czego brakuje, o tyle działanie jest słabsze.
+    energy: Object.freeze({
+      // Ile wraca na sekundę: na platformie pełna w sekundę — ma jej brakować po serii, a nie przy zwykłym ruchu
+      // susami — a w powietrzu prawie wcale, żeby stukaniem od dołu nie dało się latać.
+      groundRate: 1,
+      airRate: 0.1,
+      // Najsłabsze działanie na podłożu (część pełnego): bez energii zawodnik drgnie, a nie zamiera. W powietrzu
+      // tego nie ma — gęste stukanie składałoby się na lot bez końca.
+      weakPush: 0.2,
+    }),
+    tap: Object.freeze({
+      // Stuknięcie działa, gdy palec jest w zawodniku albo najwyżej tyle od jego sylwetki: na telefonie postać ma
+      // ok. 120 pikseli, a palec zasłania jej trzecią część — trzeba móc stuknąć obok.
+      reach: 0.5,
+      // Siła jako mnożnik zwykłego szturchnięcia (pokeSpeed): krótkie stuknięcie i przytrzymane przez chargeS. Od dołu
+      // to skok na 0,25–0,9 wielkości postaci, a z boku sus na 0,3–1,1 — pełne ładowanie nie przenosi przez całą
+      // platformę (3 wielkości); przy 1,7 sus z boku kończył się za krawędzią.
+      minStrength: 0.8,
+      maxStrength: 1.5,
+      chargeS: 0.6,
+      // Koszt krótkiego i w pełni naładowanego stuknięcia (części pełnej energii). Prędkości stuknięć w krótkiej
+      // serii się sumują, więc pełna energia ma dawać niewiele więcej ruchu niż jedno naładowane stuknięcie — kadr
+      // mieści właśnie taki skok. Przy 0,5 i 0,8 seria krótkich od dołu (20 na sekundę) wynosi na 1,03 wielkości
+      // postaci, a naładowane z krótkim zaraz po nim na 1,33; przy 0,4 i 0,6 było to 1,61 i 2,08, ponad kadr
+      // (pomiar E13-02). Naładowane daje o szóstą część więcej ruchu za tę samą energię: przytrzymanie ma się opłacać.
+      minCost: 0.5,
+      maxCost: 0.8,
+      // Tyle kończyna najbliższa stuknięciu jest „uderzająca” (ciosy: E14) — mniej więcej czas susa do przeciwnika.
+      strikeS: 0.5,
+    }),
+    // Szarża (E13-03): proca zaczepiona na zawodniku. Naciąg to odległość palca od środka masy, a całe ciało dostaje
+    // dokładnie prędkość wystrzału w przeciwną stronę — nie dodaje się ona do tej, którą miało.
+    dash: Object.freeze({
+      // Naciąg krótszy niż minPull to rezygnacja (palec puszczony przy zawodniku), a od maxPull siła jest pełna:
+      // na telefonie to przeciągnięcie o ok. 120 pikseli.
+      minPull: 0.3,
+      maxPull: 1.2,
+      // Prędkość wystrzału (wielkości/s) przy najkrótszym i pełnym naciągu. Po platformie to 1,1–1,8 wielkości postaci
+      // — od zasięgu naładowanego stuknięcia do odległości z zapasem między miejscami startu (1,5) — a w górę najwyżej
+      // 0,9, czyli w kadrze. Przy 3,8 szarża z miejsca startu kończyła się za drugą krawędzią (pomiar E13-03).
+      minSpeed: 2.4,
+      maxSpeed: 3,
+      // Stojący zawodnik nie wbija się w platformę: leci co najmniej takim łukiem (jak przy stuknięciu, pokeLift),
+      // a część wystrzału skierowana w dół przepada.
+      lift: 0.3,
+      // Duży koszt (części pełnej energii) i przerwa, zanim szarży da się użyć znowu.
+      minCost: 0.6,
+      maxCost: 0.9,
+      cooldownS: 1.5,
+      // Tyle po wystrzale ręce i nogi są „uderzające”, a zawodnik „w szarży” (mnożnik ciosu: E14) — czas lotu
+      // na pełnym naciągu.
+      strikeS: 0.6,
+    }),
+    // Obrona (E13-04): stan zawodnika — okno parowania, potem blok. Co obrona robi z ciosem, liczy E14.
+    guard: Object.freeze({
+      // Naciśnięcie otwiera okno parowania na tyle sekund, także gdy palec od razu puści; kto trzyma dłużej, blokuje.
+      parryS: 0.2,
+      // Koszt naciśnięcia (część pełnej energii): bez tylu obrony nie ma.
+      parryCost: 0.15,
+      // Blok zabiera tyle energii na sekundę i nie daje jej wracać — pełna starcza na ok. 2 s — a bez energii pęka.
+      blockDrain: 0.4,
+      // Przerwa po obronie, w której nic nie sparowano: przez tyle sekund nie da się jej włączyć znowu. Bez niej
+      // parowanie dałoby się powtarzać bez ryzyka.
+      recoverS: 0.5,
+    }),
   }),
   scene: Object.freeze({
     // Atrament postaci, gdy kontener sceny nie ma zmiennej CSS --ink — jak w scenie stworka.
@@ -112,11 +186,20 @@ export const FIGHT_CONFIG = Object.freeze({
     margin: 0.12,
     // Krycie tuszu pod rentgenem: rysunek zostaje widoczny, a szkielet jest na wierzchu.
     inkUnderXray: 0.3,
-    // Zapas trafienia wokół postaci w pikselach ekranu (CSS), jak w Zabawie: palec jest grubszy od kreski.
-    hitSlopPx: 16,
     // Platforma w kolorze atramentu: wypełnienie i linia góry (grubość w jednostkach areny).
     platformAlpha: 0.14,
     platformLine: 8,
+    // Linia celowania szarży (E13-03) w kolorze atramentu, grubości w jednostkach areny: blada gumka procy od
+    // zawodnika do palca i strzałka wystrzału. Strzałka pokazuje pierwsze flightS sekundy lotu, więc jej długość
+    // rośnie z naciągiem; grot ma head wielkości postaci i ramiona odchylone o headAngle stopni. Strzałka blednie,
+    // gdy szarża teraz tak nie wystrzeli: w przerwie, w obronie, przy ogłuszeniu albo gdy brakuje energii.
+    aim: Object.freeze({ band: 5, bandAlpha: 0.3, line: 12, alpha: 0.85, waitAlpha: 0.25, flightS: 0.25, head: 0.09, headAngle: 28 }),
+    // Pierścień ładowania stuknięcia przy palcu (E13-05): blady tor i łuk, który domyka się z siłą. Rozmiary
+    // w pikselach ekranu (CSS), bo pierścień ma wystawać spod palca tak samo na telefonie i na komputerze.
+    charge: Object.freeze({ radiusPx: 34, linePx: 5, trackAlpha: 0.2, alpha: 0.85 }),
+    // Obręcz obrony wokół zawodnika (E13-05): promień w wielkościach postaci, grubości w jednostkach areny. W oknie
+    // parowania jest gruba i mocna — trwa ułamek sekundy, więc ma być widać, że się otworzyło — a w bloku cieńsza.
+    guard: Object.freeze({ radius: 0.6, parryLine: 14, parryAlpha: 0.9, blockLine: 8, blockAlpha: 0.55 }),
   }),
   // Rentgen (fighter-xray.js, E11-04): wymiary w wielkościach postaci, żeby szkielet był czytelny w każdej skali.
   xray: Object.freeze({

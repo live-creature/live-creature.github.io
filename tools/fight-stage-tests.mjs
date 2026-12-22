@@ -50,6 +50,30 @@ const LIMITS = Object.freeze({
   speedBeforePush: 0.02,
   // Prędkość w trakcie: limit silnika z zapasem na poprawki położeń w jednym kroku.
   speed: 1.6 * CREATURE_CONFIG.body.maxSpeed,
+  // Stuknięcie gracza (E13-01), krótkie i w pełni naładowane: wysokość skoku od dołu i długość susa z boku
+  // (wielkości postaci), znos w bok przy skoku z miejsca i czas, po którym zawodnik znów stoi. Widełki: krótkie
+  // stuknięcie to wyraźny ruch, a pełne nie wynosi nad kadr (2 wielkości nad platformą) ani za krawędź ze środka
+  // platformy (1,5 wielkości). Pomiar E13-01 na siedmiu postaciach: skok 25% i 89%, sus 28% i 108–116%, znos do 13%,
+  // zawodnik stoi najdalej po 1,9 s.
+  tapJump: [[0.15, 0.4], [0.6, 1.2]],
+  tapHop: [[0.15, 0.5], [0.8, 1.4]],
+  tapDrift: 0.2,
+  tapS: 2.5,
+  // Energia (E13-02): seria stuknięć od dołu — krótkich w trzech tempach oraz naładowanego z krótkim zaraz po nim —
+  // nie trzyma zawodnika w powietrzu i nie wynosi jego środka masy nad kadr: kadr sięga 2 wielkości nad platformę,
+  // a środek masy stojącego jest na ok. 0,5. Pomiar E13-02 na siedmiu postaciach: najdłużej 1,47 s w powietrzu
+  // i najwyżej 1,33 wielkości nad miejscem startu; energia ma przy tym spaść do zera — inaczej seria niczego nie
+  // sprawdza.
+  seriesFlightS: 2,
+  seriesRise: 1.45,
+  // Szarża (E13-03) z miejsca startu w stronę środka platformy, przy najkrótszym i pełnym naciągu: zasięg po
+  // platformie (wielkości postaci) — pełna sięga dalej niż naładowane stuknięcie o co najmniej dashOverTap i nie
+  // wynosi za drugą krawędź (2,25 od miejsca startu) — oraz wysokość pełnej szarży w górę: w kadrze. Pomiar E13-03
+  // na siedmiu postaciach: po platformie 1,13–1,17 i 1,80–1,83 (naładowane stuknięcie 1,12–1,17), w górę 0,89.
+  dashNear: [0.9, 1.4],
+  dashFar: [1.5, 2.1],
+  dashOverTap: 0.3,
+  dashRise: [0.6, 1.1],
   // Koszt dwóch zawodników na klatkę 60 Hz na komputerze (ms). Telefon jest kilka razy wolniejszy, a w klatce 16,7 ms
   // musi się zmieścić jeszcze rysowanie i sieć: fizyka bierze więc najwyżej 1/8 klatki komputera, także przy największej
   // liczbie części. Przeliczenie kresek zależy od ilości tuszu, nie od fizyki; przy największym rysunku K-1 ma ten sam
@@ -83,6 +107,7 @@ const fighters = Object.entries({ ...FIGHTER_DRAWINGS, wieleKonczyn: manyLimbs, 
   .map(([name, { fighter }]) => [name, fighter]);
 const bodies = fighters.filter(([name]) => name !== 'gesty'); // gęsty ma szkielet patyczaka, różni się tylko kosztem skóry
 
+const tapReach = new Map(); // najdalszy sus naładowanego stuknięcia każdej postaci — miara dla szarży
 const results = [];
 function check(group, name, ok, detail) {
   results.push({ group, name, ok, detail });
@@ -226,6 +251,128 @@ for (const [name, fighter] of bodies) {
   }
   check('10 minut pchnięć', name, before < LIMITS.speedBeforePush && notUp === 0, `${pushes} pchnięć, ${falls} wypadnięć; po serii ruch najwyżej ${percent(before, 2)}/s, nie wstał ${notUp} razy`);
   checkSafety('całość w pchnięciach', name, world.worst);
+}
+
+// --- Stuknięcie gracza (E13-01): skok od dołu i sus z boku, krótkie i w pełni naładowane. ---
+for (const [name, fighter] of bodies) {
+  const taps = { jump: [], hop: [] };
+  let [drift, slowest, fell] = [0, 0, 0];
+  const worst = { depth: 0, joint: 0, stretch: 0, speed: 0 };
+  for (const power of [0, 1]) {
+    for (const from of [0, -1, 1]) {
+      const world = enter(fighter);
+      const { body, measure, run } = world;
+      run(1);
+      // Od dołu: między stopami, tuż pod górą platformy. Z boku: na wysokości środka masy, przy skrajnym węźle.
+      let [x, y] = [measure.center()[0] * body.size, 0.02 * body.size];
+      if (from !== 0) {
+        let edge = -Infinity;
+        fighter.chains.forEach(({ radii }, chain) => radii.forEach((radius, i) => (edge = Math.max(edge, from * body.chains[chain].positions[2 * i] + radius))));
+        [x, y] = [from * (edge + 0.1 * body.size), measure.center()[1] * body.size];
+      }
+      const [startX, startY] = measure.center();
+      if (!world.world.act(0, { type: 'tap', x, y, power })) throw new Error(`${name}: stuknięcie ${from} nie trafiło`);
+      let [rise, up] = [0, Infinity];
+      run(LIMITS.tapS + 1, (step) => {
+        rise = Math.max(rise, startY - measure.center()[1]);
+        if (!world.standing()) up = Infinity;
+        else if (up === Infinity) up = ((step + 1) * STEP_MS) / 1000;
+      });
+      const side = measure.center()[0] - startX;
+      if (from === 0) {
+        taps.jump[power] = rise;
+        drift = Math.max(drift, Math.abs(side));
+      } else {
+        taps.hop[power] = Math.min(taps.hop[power] ?? Infinity, -from * side);
+        taps.far = Math.max(taps.far ?? 0, -from * side);
+      }
+      slowest = Math.max(slowest, up);
+      if (world.isOut()) fell += 1;
+      for (const key of Object.keys(worst)) worst[key] = Math.max(worst[key], world.worst[key]);
+    }
+  }
+  const within = ([low, high], value) => value >= low && value <= high;
+  const ok = within(LIMITS.tapJump[0], taps.jump[0]) && within(LIMITS.tapJump[1], taps.jump[1]) && within(LIMITS.tapHop[0], taps.hop[0]) && within(LIMITS.tapHop[1], taps.hop[1]) && taps.far <= LIMITS.tapHop[1][1];
+  check('stuknięcie: skok i sus', name, ok && drift < LIMITS.tapDrift && fell === 0, `skok ${percent(taps.jump[0], 0)} i ${percent(taps.jump[1], 0)}, sus ${percent(taps.hop[0], 0)} i ${percent(taps.hop[1], 0)} (najdalej ${percent(taps.far, 0)}), znos w skoku ${percent(drift, 0)}, wypadnięć ${fell}`);
+  tapReach.set(name, taps.far);
+  check('stuknięcie: znów stoi', name, slowest <= LIMITS.tapS, `najdłużej ${slowest.toFixed(2)} s od stuknięcia`);
+  checkSafety('całość po stuknięciu', name, worst);
+}
+
+// --- Energia (E13-02): seriami stuknięć od dołu nie da się latać ani wyskoczyć z kadru. ---
+for (const [name, fighter] of bodies) {
+  const worst = { depth: 0, joint: 0, stretch: 0, speed: 0 };
+  let [longest, highest, least, outs] = [0, 0, 1, 0];
+  // Krótkie stuknięcia w trzech tempach i najmocniejsze połączenie: naładowane, a zaraz po nim krótkie.
+  for (const series of [{ every: 6 }, { every: 16 }, { every: 40 }, { combo: 250 }]) {
+    const world = enter(fighter);
+    const { body, measure, run, isOut } = world;
+    const { controls } = world.world.fighters[0];
+    run(1);
+    const from = measure.center()[1];
+    let flight = 0;
+    run(12, (step) => {
+      if (isOut()) {
+        outs += 1;
+        world.world.reset();
+        body.place(0, 0);
+      }
+      const phase = series.combo ? step % series.combo : step % series.every;
+      if (phase === 0 || (series.combo && phase === 3)) {
+        const [x, y] = measure.center();
+        world.world.act(0, { type: 'tap', x: x * body.size, y: body.grounded() ? 0.02 * body.size : (y + 0.45) * body.size, power: series.combo && phase === 0 ? 1 : 0 });
+      }
+      // Spadanie obok platformy to nie lot: seria znosi zawodnika po trochu w bok, aż zejdzie z krawędzi.
+      const over = Math.abs(measure.center()[0] * body.size) <= world.world.arena.platform.maxX;
+      flight = body.grounded() || !over ? 0 : flight + STEP_MS / 1000;
+      longest = Math.max(longest, flight);
+      highest = Math.max(highest, from - measure.center()[1]);
+      least = Math.min(least, controls.energy());
+    });
+    for (const key of Object.keys(worst)) worst[key] = Math.max(worst[key], world.worst[key]);
+  }
+  const ok = longest <= LIMITS.seriesFlightS && highest <= LIMITS.seriesRise && least === 0;
+  check('energia: seria stuknięć', name, ok, `najdłużej ${longest.toFixed(2)} s w powietrzu, najwyżej ${percent(highest, 0)} nad miejscem startu, energia do ${percent(least, 0)}, wypadnięć ${outs}`);
+  checkSafety('całość w serii stuknięć', name, worst);
+}
+
+// --- Szarża (E13-03): zasięg po platformie, wysokość w górę, przerwa i koszt. ---
+{
+  const { dash } = FIGHT_CONFIG.controls;
+  for (const [name, fighter] of bodies) {
+    const worst = { depth: 0, joint: 0, stretch: 0, speed: 0 };
+    let [slowest, fell, refused] = [0, 0, 0];
+    /** Szarża z naciągiem (wielkości postaci) z miejsca startu; wynik: droga w bok i wzniesienie. */
+    const shoot = (pullX, pullY) => {
+      const world = enter(fighter);
+      const { body, measure, run } = world;
+      world.world.reset(); // miejsce startu: do środka platformy 0,75 wielkości, do dalszej krawędzi 2,25
+      run(1);
+      const [startX, startY] = measure.center();
+      if (!world.world.act(0, { type: 'dash', x: (startX + pullX) * body.size, y: (startY + pullY) * body.size })) throw new Error(`${name}: szarża nie wystrzeliła`);
+      // W przerwie i bez energii druga szarża nie ma prawa ruszyć ciała.
+      if (world.world.act(0, { type: 'dash', x: (startX + pullX) * body.size, y: (startY + pullY) * body.size })) refused += 1;
+      let [rise, up] = [0, Infinity];
+      run(LIMITS.tapS + 1, (step) => {
+        rise = Math.max(rise, startY - measure.center()[1]);
+        if (!world.standing()) up = Infinity;
+        else if (up === Infinity) up = ((step + 1) * STEP_MS) / 1000;
+      });
+      slowest = Math.max(slowest, up);
+      if (world.isOut()) fell += 1;
+      for (const key of Object.keys(worst)) worst[key] = Math.max(worst[key], world.worst[key]);
+      return { side: measure.center()[0] - startX, rise };
+    };
+    // Tuż ponad progiem rezygnacji: sam próg rozstrzyga zaokrąglenie środka masy.
+    const near = shoot(-1.05 * dash.minPull, 0).side;
+    const far = shoot(-dash.maxPull, 0).side;
+    const high = shoot(0, dash.maxPull).rise;
+    const within = ([low, top], value) => value >= low && value <= top;
+    const ok = within(LIMITS.dashNear, near) && within(LIMITS.dashFar, far) && far >= tapReach.get(name) + LIMITS.dashOverTap && within(LIMITS.dashRise, high);
+    check('szarża: zasięg', name, ok && fell === 0 && refused === 0, `po platformie ${percent(near, 0)} i ${percent(far, 0)} (naładowane stuknięcie ${percent(tapReach.get(name), 0)}), w górę ${percent(high, 0)}, wypadnięć ${fell}, szarż w przerwie ${refused}`);
+    check('szarża: znów stoi', name, slowest <= LIMITS.tapS, `najdłużej ${slowest.toFixed(2)} s od wystrzału`);
+    checkSafety('całość po szarży', name, worst);
+  }
 }
 
 // --- Koszt klatki: dwóch jednakowych zawodników w ruchu, fizyka i pozy z kreskami. ---

@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -164,8 +164,9 @@ test('rozmiar briefingu pilnowany dla etapu aktywnego i następnych; zakończony
   const done = check(t, makePlan({ stages: withStage(0, { body: huge }) }));
   assert.equal(done.status, 0, done.out);
   assert.match(done.out, /etap 0: .* zakończony, rozmiaru nie pilnuję/);
-  // Mało zapasu to ostrzeżenie, zanim zrobi się błąd.
-  const tight = check(t, makePlan({ stages: withStage(1, { body: 'x'.repeat(8600) }) }));
+  // Mało zapasu to ostrzeżenie, zanim zrobi się błąd: briefing mieści się w budżecie, ale już bez miejsca na
+  // najkrótsze ostrzeżenie o plikach nowszych niż plan.
+  const tight = check(t, makePlan({ stages: withStage(1, { body: 'x'.repeat(8700) }) }));
   assert.equal(tight.status, 0, tight.out);
   assert.ok(warnings(tight.out).some((line) => /Etap 1: briefing ma \d+ znaków i mało zapasu/.test(line)), tight.out);
 });
@@ -228,4 +229,40 @@ test('podgląd: wskazany etap zamiast aktywnego, a za długa sekcja etapu skraca
   assert.match(long.out, /\*\*E2-01 Zadanie\*\*/);
   assert.equal(long.out.includes('Długi opis.'), false);
   assert.match(long.out, /sekcja etapu skrócona do listy zadań/);
+});
+
+test('pliki nowsze niż plan: przy małym zapasie skraca się ostrzeżenie, a sekcja etapu zostaje pełna', (t) => {
+  const BUDGET = constant('BUDGET');
+  const DRIFT_RESERVE = constant('DRIFT_RESERVE');
+  const FILES = 8;
+  /** Projekt, w którym plan jest o dziesięć minut starszy niż osiem innych plików. */
+  const drifted = (planText) => {
+    const dir = project(t, planText);
+    for (let i = 0; i < FILES; i += 1) writeFileSync(join(dir, `nowszy-plik-${i}.txt`), 'zmiana po planie');
+    const past = new Date(Date.now() - 600_000);
+    utimesSync(join(dir, PLAN_NAME), past, past);
+    return JSON.parse(run(dir, [], '').out);
+  };
+  const noteOf = (context) => context.split('\n').find((line) => line.startsWith('> UWAGA: pliki zmienione po ostatniej aktualizacji planu'));
+
+  // Najciaśniejszy plan, którego kontrola jeszcze nie ostrzega: briefing bez ostrzeżenia ma dokładnie budżet minus zapas.
+  const body = (length) => makePlan({ stages: withStage(1, { body: 'x'.repeat(length) }) });
+  const measured = Number(/etap 1: +(\d+) znaków/.exec(check(t, body(1000)).out)[1]);
+  const tight = body(1000 + BUDGET - DRIFT_RESERVE - measured);
+  assert.deepEqual(warnings(check(t, tight).out), [], 'kontrola nie ostrzega, więc zapas ma wystarczyć');
+
+  const short = drifted(tight);
+  const context = short.hookSpecificOutput.additionalContext;
+  assert.ok(context.includes('x'.repeat(200)) && !context.includes('tylko lista zadań'), 'sekcja etapu została pełna');
+  assert.ok(context.length <= BUDGET, `briefing ma ${context.length} znaków`);
+  assert.match(noteOf(context), new RegExp(`planu: ${FILES} \\(lista: git status\\) — opisany niżej stan może być nieaktualny`));
+  assert.equal(noteOf(context).includes('nowszy-plik'), false, 'przy braku miejsca zostaje sama liczba plików');
+  // Zapas ma pomieścić najkrótsze ostrzeżenie także przy czterocyfrowej liczbie plików (limit skanu) i odstęp akapitu.
+  assert.ok(noteOf(context).length + 3 + 2 <= DRIFT_RESERVE, `najkrótsze ostrzeżenie ma ${noteOf(context).length} znaków, zapas ${DRIFT_RESERVE}`);
+  assert.match(short.systemMessage, new RegExp(`pliki nowsze niż plan: ${FILES}`));
+  assert.equal(short.systemMessage.includes('skrócona'), false);
+
+  // Gdy miejsca jest dość, ostrzeżenie wymienia pliki: sześć nazw i liczbę pozostałych.
+  const roomy = noteOf(drifted(makePlan()).hookSpecificOutput.additionalContext);
+  assert.match(roomy, /zweryfikuj go przed pracą: nowszy-plik-0\.txt, .*nowszy-plik-5\.txt \(\+2 innych\)\.$/);
 });

@@ -74,7 +74,9 @@ const AFTER_EVAL_MS = 150; // czas na odmalowanie po kliknięciu wykonanym w eva
 const AFTER_POINTER_MS = 150; // czas na odmalowanie po przeciągnięciu
 const POINTER_STEPS = 8; // ruchy na odcinek ścieżki przeciągnięcia, gdy scenariusz nie poda "steps"
 const FRAME_MS = 16; // odstęp między ruchami palców w geście dwoma palcami (klatka ekranu 60 Hz)
-const KEYS = Object.freeze({ Escape: 27 }); // klawisze kroku "key" i ich kody wirtualne (Windows)
+// Klawisze kroku "key" i ich kody wirtualne (Windows). Litery podajemy kodem klawisza (KeyS), bo sterowanie
+// Pojedynkiem czyta event.code (E13-05); pole key ma wtedy tę samą wartość, a strona go nie używa.
+const KEYS = Object.freeze({ Escape: 27, KeyS: 83, KeyD: 68 });
 const EXIT_FAIL = 1;
 const EXIT_BLOCKED = 2;
 
