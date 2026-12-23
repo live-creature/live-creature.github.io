@@ -12,13 +12,16 @@
 // zobaczyć. Blok osłabia cios i nie pozwala ogłuszyć. Parowanie odwraca role: broniący się nie traci nic, a atakujący
 // odskakuje ogłuszony.
 // Koniec (D-26): komu skończy się życie, ten pada wiotki — nokaut — a kto wypadnie z areny, przegrywa od razu. Każdy
-// przegrywa najwyżej raz, a obaj mogą przegrać naraz; kto wygrał rundę, rozstrzyga mecz (E16).
+// przegrywa najwyżej raz, a obaj mogą przegrać naraz; kto wygrał rundę, rozstrzyga mecz (match.js).
+// Dogrywka (E16-01): od wyznaczonej chwili życie obu ubywa samo, po równo, aż do nokautu — kto przegrywa na życie, musi
+// zaatakować. Ubytek staje, gdy komuś życie już się skończyło: ostatni cios da się jeszcze sparować, a bez tej przerwy
+// zwycięzca z resztką życia padłby zaraz po ciosie, którym wygrał. Kto ma go tyle samo, pada razem z drugim — remis.
 // Korekta wstecz (§3.6): gość widzi walkę z opóźnieniem, więc jego obrona potrafi dotrzeć po ciosie, choć nacisnął
 // przycisk przed nim. Taki cios zostaje cofnięty — życie wraca, a ogłuszony jest atakujący — ale przebytej drogi się nie
 // cofa, bo skok obrazu byłby gorszy niż odrzut. Dlatego nokaut jest ogłaszany dopiero, gdy nie da się już go cofnąć:
 // ciało pada od razu, a mecz nie musi umieć odwołać końca rundy. Gdy w tym czasie wypadnie zwycięzca, nokaut jest
 // ogłaszany natychmiast, przed jego wypadnięciem: rundę przegrywa ten, komu życie skończyło się wcześniej.
-// Bez DOM (D-16); parametry w fight-config.js (grupa hits).
+// Bez DOM (D-16); parametry w fight-config.js (grupa hits, a ubytek w dogrywce — match).
 
 import { FIGHT_CONFIG } from './fight-config.js';
 
@@ -34,9 +37,10 @@ import { FIGHT_CONFIG } from './fight-config.js';
  *   x: number, y: number, speed: number, life: number, late: boolean }>} ParryEvent
  *   sparowany cios: pola jak w ciosie, victim — ten, kto sparował; życia nikt nie stracił, a ogłuszony jest attacker;
  *   life — życie victim po parowaniu; late — korekta wstecz: ten cios był już zdarzeniem „hit”, a zabrane życie wróciło
- * @typedef {Readonly<{ type: 'ko', time: number, since: number, attacker: number, victim: number }>} KnockOutEvent
- *   nokaut: victim stracił życie; ogłaszany, gdy minie czas na korektę ostatniego ciosu; since — chwila tego ciosu:
- *   gdy przegrali obaj, rozstrzyga ona, a nie time
+ * @typedef {Readonly<{ type: 'ko', time: number, since: number, attacker: number | null, victim: number }>} KnockOutEvent
+ *   nokaut: victim stracił życie; ogłaszany, gdy minie czas na korektę ostatniego ciosu; since — chwila, w której życie
+ *   się skończyło: gdy przegrali obaj, rozstrzyga ona, a nie time; attacker — czyj cios je odebrał, null — ubyło samo
+ *   w dogrywce
  * @typedef {Readonly<{ type: 'ringout', time: number, since: number, victim: number }>} RingOutEvent victim wypadł
  *   z areny; since równe time
  * @typedef {HitEvent | ParryEvent | KnockOutEvent | RingOutEvent} FightEvent
@@ -69,21 +73,26 @@ export function hitDamage(speed, head, dash, config = FIGHT_CONFIG) {
  *   step: (time: number) => number,
  *   fall: (index: number, time: number) => void,
  *   rewind: (index: number, seenAt: number, time: number) => boolean,
+ *   drainFrom: (time: number) => void,
  *   life: (index: number) => number,
  *   reset: () => void,
  * }} touch — dotknięcie części dwóch zawodników w tym kroku, prosto z contacts.collect; step — koniec kroku: zamienia
  *   zebrane dotknięcia na ciosy i ich skutki; zwraca, na ile sekund walka ma stanąć (0 — wcale); fall —
  *   zawodnik wypadł z areny; rewind — obrona naciśnięta w chwili seenAt dotarła teraz: cofa cios, który by sparowała; false —
- *   nie było takiego; life — życie zawodnika, 1 — pełne, 0 — nic; reset — pełne życie, bez ciosów w toku
+ *   nie było takiego; drainFrom — chwila świata, od której życie obu ubywa samo (dogrywka), do resetu;
+ *   life — życie zawodnika, 1 — pełne, 0 — nic; reset — pełne życie, bez ciosów w toku i bez dogrywki
  */
 export function createHits(entries, emit, config = FIGHT_CONFIG) {
   const { push, stun, pause, block, parry } = config.hits;
   const { parryS, rewindS } = config.controls.guard;
+  const { overtimeDrain } = config.match;
   const lives = entries.map(() => 1);
   const landed = entries.map(() => 0); // numer działania, które już zadało cios
   const beaten = entries.map(() => false); // przegrana już ogłoszona
-  const fatalAt = entries.map(() => 0); // chwila ciosu, który odebrał resztę życia
+  const fatal = entries.map(() => ({ since: 0, attacker: null })); // kiedy i przez kogo skończyło się życie
   const last = []; // ciosy, które można jeszcze cofnąć: { event, open — czy trafiony mógł się wtedy bronić }
+  let drainAt = Infinity; // od kiedy trwa dogrywka
+  let stepAt = 0; // chwila poprzedniego kroku
   // Najmocniejsze dotknięcie kroku dla każdego atakującego; damage równe zeru — nie było ciosu.
   const best = entries.map(() => ({ damage: 0, limb: -1, part: -1, speed: 0, x: 0, y: 0, head: false, dash: false }));
 
@@ -127,6 +136,24 @@ export function createHits(entries, emit, config = FIGHT_CONFIG) {
     }
   }
 
+  /** Koniec życia: ciało pada od razu, a nokaut ogłasza dopiero step. */
+  function collapse(index, time, attacker) {
+    fatal[index].since = time;
+    fatal[index].attacker = attacker;
+    entries[index].body.knockOut();
+  }
+
+  /** Dogrywka: życie ubywa obu z czasem świata — aż komuś się skończy albo ktoś przegra. */
+  function drain(time) {
+    const seconds = time - Math.max(stepAt, drainAt);
+    stepAt = time;
+    if (!(seconds > 0) || lives.includes(0) || beaten.includes(true)) return;
+    for (let i = 0; i < entries.length; i += 1) {
+      lives[i] = Math.max(0, lives[i] - overtimeDrain * seconds);
+      if (lives[i] === 0) collapse(i, time, null);
+    }
+  }
+
   /** Cios, którego nie sparowano. Zwraca, na ile walka ma stanąć. */
   function land(attacker, time, blocked) {
     const { limb, part, speed, x, y, head, dash, damage: full } = best[attacker];
@@ -138,10 +165,8 @@ export function createHits(entries, emit, config = FIGHT_CONFIG) {
     const open = controls.guardReady() && !body.isStunned();
     lives[victim] = before - damage;
     shove(victim, attacker, push.perSpeed * speed * (blocked ? block.push : 1));
-    if (lives[victim] === 0) {
-      fatalAt[victim] = time;
-      body.knockOut();
-    } else if (!blocked && full >= stun.minDamage) body.stun(Math.min(stun.maxS, stun.perDamage * full));
+    if (lives[victim] === 0) collapse(victim, time, attacker);
+    else if (!blocked && full >= stun.minDamage) body.stun(Math.min(stun.maxS, stun.perDamage * full));
     const event = Object.freeze({ type: 'hit', time, attacker, victim, limb, part, x, y, speed, damage, life: lives[victim], head, dash, blocked });
     last.push({ event, open });
     emit(event);
@@ -166,7 +191,11 @@ export function createHits(entries, emit, config = FIGHT_CONFIG) {
     emit(Object.freeze(event));
   }
 
-  const knockOut = (index, time) => lose(index, { type: 'ko', time, since: fatalAt[index], attacker: 1 - index, victim: index });
+  const knockOut = (index, time) => lose(index, { type: 'ko', time, ...fatal[index], victim: index });
+  /** Ogłasza nokaut wszystkich, którym skończyło się życie. */
+  function announceKnockOuts(time) {
+    for (let i = 0; i < entries.length; i += 1) if (lives[i] === 0) knockOut(i, time);
+  }
 
   return {
     touch(chainA, chainB, speed, x, y) {
@@ -188,16 +217,16 @@ export function createHits(entries, emit, config = FIGHT_CONFIG) {
         } else stop = Math.max(stop, land(attacker, time, guard === 'block'));
         best[attacker].damage = 0;
       }
-      // Ciosu starszego niż okno korekty nic już nie cofnie, więc jeśli był ostatni, nokaut jest pewny.
-      while (last.length > 0 && time - last[0].event.time > rewindS) {
-        const { victim } = last.shift().event;
-        if (lives[victim] === 0 && !last.some(({ event }) => event.victim === victim)) knockOut(victim, time);
-      }
+      drain(time); // po ciosach: kto w tym kroku znokautował, ten sam już nie traci
+      // Ciosu starszego niż okno korekty nic już nie cofnie. Nokaut jest pewny, gdy żadnemu z tych, którym skończyło
+      // się życie, nie zostało nic do cofnięcia — wtedy ogłasza się wszystkich naraz, bo dwa z tej samej chwili to remis.
+      while (last.length > 0 && time - last[0].event.time > rewindS) last.shift();
+      if (lives.includes(0) && !last.some(({ event }) => lives[event.victim] === 0)) announceKnockOuts(time);
       return stop;
     },
     fall(index, time) {
       // Kto wypada już znokautowany, przegrał przez nokaut, a gdy wypada zwycięzca, najpierw przegrywa znokautowany.
-      for (let i = 0; i < entries.length; i += 1) if (lives[i] === 0) knockOut(i, time);
+      announceKnockOuts(time);
       lose(index, { type: 'ringout', time, since: time, victim: index });
     },
     rewind(index, seenAt, time) {
@@ -220,8 +249,12 @@ export function createHits(entries, emit, config = FIGHT_CONFIG) {
       reflect(event.attacker, time, event, true);
       return true;
     },
+    drainFrom(time) {
+      drainAt = time;
+    },
     life: (index) => lives[index],
     reset() {
+      drainAt = Infinity;
       lives.fill(1);
       landed.fill(0);
       beaten.fill(false);

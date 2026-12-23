@@ -56,6 +56,15 @@ test('ciosy: próg powyżej słabego stuknięcia, a poniżej zwykłego; runda to
   assert.ok(controls.strikeShare > controls.energy.weakPush && controls.strikeShare <= 1, 'stuknięcie bez energii nie jest uderzeniem');
 });
 
+test('mecz: runda dłuższa niż kilka szarż, a odliczanie i wynik dłuższe niż klatka i okno korekty', () => {
+  const { match, controls, world } = FIGHT_CONFIG;
+  assert.ok(Number.isInteger(match.winsNeeded) && match.winsNeeded >= 1);
+  assert.ok(match.roundS > 10 * controls.dash.cooldownS);
+  assert.ok(match.overtimeDrain * 60 > 1 && match.overtimeDrain * 5 < 1, 'dogrywka trwa od kilku sekund do minuty');
+  assert.ok(match.countdownS >= 1, 'odlicza pełne sekundy');
+  assert.ok(match.resultS > controls.guard.rewindS && 1000 * match.resultS > world.maxFrameMs);
+});
+
 test('skutki ciosów: blok osłabia, parowanie karze mocniej niż zwykły cios, a zatrzymanie jest krótkie', () => {
   const { push, stun, pause, block, parry } = FIGHT_CONFIG.hits;
   assert.ok(push.perSpeed > 0 && push.perSpeed < 1);

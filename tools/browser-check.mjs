@@ -76,7 +76,7 @@ const POINTER_STEPS = 8; // ruchy na odcinek ścieżki przeciągnięcia, gdy sce
 const FRAME_MS = 16; // odstęp między ruchami palców w geście dwoma palcami (klatka ekranu 60 Hz)
 // Klawisze kroku "key" i ich kody wirtualne (Windows). Litery podajemy kodem klawisza (KeyS), bo sterowanie
 // Pojedynkiem czyta event.code (E13-05); pole key ma wtedy tę samą wartość, a strona go nie używa.
-const KEYS = Object.freeze({ Escape: 27, KeyS: 83, KeyD: 68 });
+const KEYS = Object.freeze({ Escape: 27, Enter: 13, KeyS: 83, KeyD: 68 });
 const EXIT_FAIL = 1;
 const EXIT_BLOCKED = 2;
 
@@ -94,6 +94,8 @@ const VIEWPORTS = Object.freeze({
 // startowym — gdy zmieni się ten ekran, popraw tu selektor.
 const WAIT_FOR_FIGHTER_SHEET =
   "const start = Date.now(); while (!document.querySelector('.fighter__sheet')) { if (Date.now() - start > 5000) throw new Error('brak kartki zawodnika'); await new Promise((done) => setTimeout(done, 50)); }";
+// Mecz z botem (E16-07): poczekalnia hosta, okno wyboru, a w nim gotowy zawodnik, bo kartka jest pusta.
+const OPEN_BOT_SETUP = `document.querySelector('.start__mode--duel').click(); ${WAIT_FOR_FIGHTER_SHEET} document.querySelector('.lobby__bot').click(); while (!document.querySelector('.bot-setup[open]')) { if (Date.now() - start > 9000) throw new Error('brak okna wyboru'); await new Promise((done) => setTimeout(done, 50)); }`;
 const DEFAULT_PAGES = [
   // Ekran startowy z samym kaflem Zabawy (Pojedynek ukryty do E19-06) i z oboma kaflami (`?duel`, E10-04).
   { name: 'start', path: './', separate: ['.start__header', '.start__mode', '.start__note', '.start__join'] },
@@ -130,6 +132,19 @@ const DEFAULT_PAGES = [
     path: './?room=K7QM&mode=duel',
     action: `(async () => { ${WAIT_FOR_FIGHTER_SHEET} })()`,
     separate: ['.guest__bar', '.guest__notice', '.fighter__sheet', '.ink-meter', '.palette__part', '.guest__tools'],
+  },
+  {
+    name: 'bot-setup',
+    path: './?duel',
+    action: `(async () => { ${OPEN_BOT_SETUP} })()`,
+    separate: ['.bot-setup .confirm__title', '.bot-setup__groups', '.bot-setup .confirm__actions'],
+  },
+  // Ekran walki (E16-03) w odliczaniu; na telefonie trzymanym pionowo zasłania go prośba o obrót (D-36).
+  {
+    name: 'fight',
+    path: './?duel',
+    action: `(async () => { ${OPEN_BOT_SETUP} document.querySelector('.bot-setup .button--primary').click(); while (!document.querySelector('.fight__scene canvas')) { if (Date.now() - start > 12000) throw new Error('brak areny'); await new Promise((done) => setTimeout(done, 50)); } await new Promise((done) => setTimeout(done, 400)); })()`,
+    separate: ['.fight__exit', '.fight__player', '.fight__score', '.fight__hud .mute-button', '.fight__message', '.pad__button', '.pad__base'],
   },
 ];
 // Serwer sygnalizacji, blokowany, gdy scenariusz nie ma "signaling": true — na dwa sposoby, bo blokada
@@ -525,8 +540,10 @@ async function runScenario(cdp, scenario, baseUrl) {
   const pressKey = async (key) => {
     const code = KEYS[key];
     if (!code) throw new Error(`nieznany klawisz „${key}” (są: ${Object.keys(KEYS).join(', ')})`);
-    for (const type of ['rawKeyDown', 'keyUp']) {
-      await cdp.send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: code, nativeVirtualKeyCode: code });
+    // Enter wysyła formularz dopiero jako znak, a nie samo naciśnięcie klawisza.
+    const text = key === 'Enter' ? { text: '\r' } : {};
+    for (const type of [key === 'Enter' ? 'keyDown' : 'rawKeyDown', 'keyUp']) {
+      await cdp.send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: code, nativeVirtualKeyCode: code, ...(type === 'keyUp' ? {} : text) });
     }
   };
 

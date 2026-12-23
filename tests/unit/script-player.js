@@ -1,6 +1,7 @@
 // Zawodnik ze skryptu (E14-04): gra tymi samymi zamiarami co człowiek (K-6), więc testy etapu walki mogą rozegrać całe
-// rundy, a piaskownica zawodnika ma przeciwnika do próbnej walki. To nie jest bot gry — ten, z poziomami trudności,
-// powstaje w E16-02 — tylko prosty, powtarzalny sparingpartner: podchodzi, bije, czasem się broni i pilnuje krawędzi.
+// rundy. To nie jest bot gry (src/fight/bot.js, z poziomami trudności), tylko prosty, powtarzalny sparingpartner: podchodzi,
+// bije, czasem się broni i pilnuje krawędzi. Pomiary, z których wzięły się liczby ciosów (E14), są zrobione nim, więc
+// zostaje niezmienną miarą, gdy bot się zmienia.
 // Losowość dostaje z zewnątrz, więc ta sama daje tę samą walkę. Plik nie jest testem (nazwa bez `.test`).
 
 /**

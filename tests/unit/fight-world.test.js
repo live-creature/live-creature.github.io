@@ -9,7 +9,7 @@ import { createFightWorld } from '../../src/fight/fight-world.js';
 import { parseFighter } from '../../src/fight/fighter-parser.js';
 import { createFighterSkin } from '../../src/fight/fighter-skin.js';
 import { measureBody, seeded } from './body-measure.js';
-import { drawingOf, FIGHTER_DRAWINGS, line, oval } from './fighter-drawings.js';
+import { drawingOf, FIGHTER_DRAWINGS, line, oval } from '../../src/fight/fighter-drawings.js';
 import { measureOverlap } from './overlap-measure.js';
 
 const FIGHTERS = Object.fromEntries(
@@ -21,14 +21,17 @@ const { stickman, squat } = FIGHTERS;
 const STEP_MS = CREATURE_CONFIG.physics.stepMs;
 const SIZE = FIGHT_CONFIG.arena.fighterSize;
 
-test('zawodnicy stają na swoich miejscach, w pozie z rysunku, a reset ich tam przywraca', () => {
+test('zawodnicy stają na swoich miejscach, w pozie z rysunku, zwróceni do siebie, a reset ich tam przywraca', () => {
   const world = createFightWorld([stickman, squat]);
   const { starts } = world.arena;
   const atStart = () =>
     world.fighters.forEach(({ fighter, body }, i) => {
       assert.ok(Math.abs(body.centerX() - starts[i].x) < 1e-6, `środek masy zawodnika ${i}: ${body.centerX()}`);
       const drawn = fighter.chains.flatMap(({ nodes }) => [...nodes]);
-      body.positions.forEach((value, k) => assert.ok(Math.abs(value - drawn[k] - (k % 2 === 0 ? starts[i].x : 0)) < 1e-9));
+      // Oba rysunki patrzą w prawo, więc drugi zawodnik stoi odbity.
+      const side = i === 0 ? 1 : -1;
+      assert.equal(body.facing(), side);
+      body.positions.forEach((value, k) => assert.ok(Math.abs(value - (k % 2 === 0 ? starts[i].x + side * drawn[k] : drawn[k])) < 1e-9));
     });
   atStart();
   world.fighters[0].body.poke(starts[0].x, -200, { reach: 200, strength: 3 });
@@ -163,9 +166,10 @@ test('wspólna pętla faz (E14-02): dwóch zawodników, którzy się nie dotykaj
   const pairs = [[stickman, squat], [FIGHTERS.dragon, FIGHTERS.longArms]];
   for (const [first, second] of pairs) {
     const together = createFightWorld([first, second]);
-    // Osobne światy: drugi zawodnik też na drugim miejscu startu, obok niego nikt.
+    // Osobne światy: drugi zawodnik też na drugim miejscu startu, zwrócony do środka, obok niego nikt.
     const alone = [createFightWorld([first]), createFightWorld([second])];
     alone[1].fighters[0].body.place(together.arena.starts[1].x, together.arena.starts[1].y);
+    alone.forEach(({ fighters: [{ fighter, body }] }, i) => fighter.facing === (i === 0 ? 1 : -1) || body.turn());
     const random = seeded(31);
     for (let frame = 0; frame < 900; frame += 1) {
       const elapsed = 4 + 20 * random();
@@ -212,15 +216,18 @@ test('zderzenie na arenie (E14-02): szarże naprzeciw siebie zatrzymują się na
 test('długie ręce skrzyżowane na miejscach startu: zawodnicy rozsuwają się i stoją spokojnie', () => {
   // Zamazana, ciężka głowa z tułowiem przy brzegu kartki i długa ręka w stronę przeciwnika: od środka masy do dłoni jest
   // dalej niż do środka areny.
-  const heavy = (sign) => {
-    const x = (value) => 500 + sign * (value - 440);
+  // Obaj narysowani tak samo: drugi stoi na starcie odbity, więc jego ręka też sięga do środka.
+  const heavy = () => {
+    const x = (value) => 60 + value;
     const smear = (role, y, high) => Array.from({ length: 9 }, (_, i) => [role, oval(x(0), y, 60 - 3 * i, high - 3 * i)]);
     return parseFighter(
       drawingOf(...smear('head', 300, 60), ...smear('spine', 420, 60), ['arm', line(x(0), 420, x(760), 440)], ['leg', line(x(-10), 470, x(-20), 560)], ['leg', line(x(10), 470, x(20), 560)]),
     ).fighter;
   };
-  const [left, right] = [heavy(1), heavy(-1)];
-  const world = createFightWorld([left, right]);
+  const [left, right] = [heavy(), heavy()];
+  // Miejsca startu bliżej siebie niż w grze, żeby ręce na pewno sięgały za środek.
+  const { arena } = FIGHT_CONFIG;
+  const world = createFightWorld([left, right], { ...FIGHT_CONFIG, arena: { ...arena, startOffset: 0.75 * arena.fighterSize } });
   const [a, b] = world.fighters.map(({ body }) => body);
   const overlap = measureOverlap(left, right, a, b);
   assert.ok(overlap.crossings() > 0, 'rysunki mają się krzyżować na starcie');

@@ -1,6 +1,7 @@
-// Tryb Pojedynek (D-22, §1.5): gra 1 na 1. Na razie — poczekalnia (E10-05) z pokojem, stanem połączenia i kartką, na
-// której host i gość rysują każdy swojego zawodnika i potwierdzają gotowość (E15, ui/fighter-sheet-ui.js,
-// network/fight-session.js); arenę i walkę dokładają etapy 16–17.
+// Tryb Pojedynek (D-22, §1.5): gra 1 na 1. Poczekalnia (E10-05) z pokojem, stanem połączenia i kartką, na której host
+// i gość rysują każdy swojego zawodnika i potwierdzają gotowość (E15, ui/fighter-sheet-ui.js, network/fight-session.js),
+// a u hosta także mecz z botem (E16-07, bot-fight.js). Pokój działa pod nim dalej: gość, który przyjdzie w trakcie,
+// rysuje i czeka, aż host wróci do poczekalni. Walkę z gościem dokłada etap 17.
 // app.js wczytuje ten moduł przez import() dopiero przy wejściu w tryb, więc strona Zabawy go nie pobiera. Ekrany
 // mają ten sam kształt co w Zabawie (modes/play-mode.js), więc pokój, trasy i stan połączenia app.js prowadzi jednym
 // kodem dla obu trybów.
@@ -11,6 +12,7 @@ import { canFight } from '../fight/fighter-entry.js';
 import { previewFighter } from '../fight/fighter-preview.js';
 import { createGuestFightSession, createHostFightSession } from '../network/fight-session.js';
 import { createLobbyGuestView, createLobbyHostView } from '../ui/fight-lobby-ui.js';
+import { logger } from '../utils/logger.js';
 import { keepInTab } from './tab-drawing.js';
 
 // Zawodnicy w pamięci karty (D-05), osobno od rysunku Zabawy: tamten nie ma ról, więc zawodnik z niego nie powstanie.
@@ -23,7 +25,8 @@ const GUEST_FIGHTER_KEY = 'live-creature.guestFighter';
  * pokazuje (D-37). Zawodnik hosta należy do karty, a nie do pokoju: wraca po odświeżeniu, także gdy pokój dostał przy
  * tym nowy kod, i czeka na następny pokój w tej karcie.
  * @param {HTMLElement} root
- * @param {{ storage: Storage | null }} options storage — pamięć karty z app.js (null, gdy przeglądarka jej nie daje)
+ * @param {{ storage: Storage | null, sound: object }} options storage — pamięć karty z app.js (null, gdy przeglądarka
+ *   jej nie daje); sound — dźwięk ekranu z app.js, na razie dla meczu z botem
  * @returns {{
  *   drawing: ReturnType<typeof createDrawing>,
  *   attach: (session: object) => () => void,
@@ -37,15 +40,29 @@ const GUEST_FIGHTER_KEY = 'live-creature.guestFighter';
  *   destroy: () => void,
  * }} jak ekran hosta Zabawy (play-mode.js); drawing — zawodnik gościa z sieci
  */
-export function openHost(root, { storage }) {
+export function openHost(root, { storage, sound }) {
   const guestFighter = createDrawing();
   const fighter = createDrawing();
   const kept = keepInTab(fighter, { key: HOST_FIGHTER_KEY, storage });
+  let botFight = null;
+  let isClosed = false;
+  async function fightBot() {
+    try {
+      const { createBotFight } = await import('./bot-fight.js');
+      if (isClosed) return;
+      botFight ??= createBotFight(root, { drawing: fighter, sound, onCover: view.setCovered });
+      await botFight.open();
+    } catch (error) {
+      logger.error('fight', error);
+      if (!isClosed) view.showBotFailed();
+    }
+  }
   const view = createLobbyHostView(root, {
     drawing: fighter,
     preview: previewFighter,
     canFight,
     onReady: (ready) => session.setReady(ready),
+    onFightBot: fightBot,
   });
   const session = createHostFightSession({ guestDrawing: guestFighter, canFight, show: view.showLobby });
   return {
@@ -59,6 +76,8 @@ export function openHost(root, { storage }) {
     focus: view.focus,
     stop: session.destroy,
     destroy() {
+      isClosed = true;
+      botFight?.destroy();
       kept.destroy();
       view.destroy();
     },

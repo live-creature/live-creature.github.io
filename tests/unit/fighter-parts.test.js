@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { APP_CONFIG } from '../../src/config/app-config.js';
 import { FIGHT_CONFIG } from '../../src/fight/fight-config.js';
 import { findParts } from '../../src/fight/fighter-parts.js';
-import { drawingOf, FIGHTER_DRAWINGS, line, oval } from './fighter-drawings.js';
+import { drawingOf, FIGHTER_DRAWINGS, line, oval } from '../../src/fight/fighter-drawings.js';
 
 /** Liczba części każdej roli, np. „1 spine, 3 head, 4 leg”. */
 const count = ({ parts }) =>

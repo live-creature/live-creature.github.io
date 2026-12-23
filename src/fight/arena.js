@@ -1,5 +1,5 @@
 // Arena Pojedynku (E12-02, D-23): sama geometria — platforma z krawędziami, miejsca startu, granice wypadnięcia i kadr
-// kamery, w jednostkach areny (postać ma 400, oś y w dół, góra platformy to y = 0). Kontakt z platformą liczy silnik
+// kamery, w jednostkach areny (postać ma 230, oś y w dół, góra platformy to y = 0). Kontakt z platformą liczy silnik
 // (setGround, K-3), a skutek wypadnięcia — mecz. Wymiary stoją w fight-config.js. Bez DOM.
 
 import { FIGHT_CONFIG } from './fight-config.js';

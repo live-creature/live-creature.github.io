@@ -6,10 +6,11 @@
 //   - Szarża: przycisk albo klawisz uzbraja procę na jedno przeciągnięcie; drugie naciśnięcie rozbraja.
 //   - Obrona: działa, póki przycisk albo klawisz jest wciśnięty — zamiar idzie przy naciśnięciu i przy puszczeniu.
 // Na arenie liczy się jeden wskaźnik naraz (drugi palec nie zaczyna drugiego stuknięcia), a przycisk obrony ma własny
-// — kciuk drugiej ręki; trzyma go wskaźnik, który nacisnął ostatni. Przerwany gest (przeglądarka przejęła wskaźnik)
+// — kciuk drugiej ręki (hold-button.js). Na telefonie zamiast tych gestów jest pad (fight-pad.js, D-39). Przerwany gest (przeglądarka przejęła wskaźnik)
 // niczego nie wysyła.
 
 import { APP_CONFIG } from '../config/app-config.js';
+import { attachHoldButton } from './hold-button.js';
 
 // Gest zaczyna tylko główny przycisk: lewy przycisk myszy, dotyk palca albo czubek pióra.
 const MAIN_BUTTON = 0;
@@ -68,7 +69,6 @@ export function attachFightInput(
   let pressedAt = 0; // chwila naciśnięcia na zegarze zdarzeń, ms
   let last = null; // ostatnie znane miejsce palca na arenie
   let armed = false; // szarża uzbrojona na następne przeciągnięcie
-  let guardPointer = null; // wskaźnik trzymający przycisk obrony
   let guardKey = false; // klawisz obrony wciśnięty
   let guardDown = false; // ostatnio wysłany stan obrony
 
@@ -147,31 +147,13 @@ export function attachFightInput(
 
   /** Obrona jest wciśnięta, gdy trzyma ją przycisk albo klawisz; zamiar idzie tylko przy zmianie. */
   function updateGuard() {
-    const down = guardPointer !== null || guardKey;
+    const down = guardHold?.held() === true || guardKey;
+    guardButton?.setAttribute('aria-pressed', String(down));
     if (down === guardDown) return;
     guardDown = down;
-    guardButton?.setAttribute('aria-pressed', String(down));
     send({ type: 'guard', down });
   }
-
-  function onGuardDown(event) {
-    if (event.button !== MAIN_BUTTON) return;
-    // Nowe naciśnięcie przejmuje przycisk także wtedy, gdy poprzedni wskaźnik nie puścił: przeglądarka mogła zgubić
-    // jego puszczenie, a wtedy obrona zostałaby wciśnięta na zawsze. Teraz puści ją ten wskaźnik.
-    guardPointer = event.pointerId;
-    try {
-      guardButton.setPointerCapture(event.pointerId);
-    } catch {
-      /* bez przechwycenia puszczenie poza przyciskiem przepada — obronę puści wtedy następne naciśnięcie przycisku */
-    }
-    updateGuard();
-  }
-
-  function onGuardUp(event) {
-    if (event.pointerId !== guardPointer) return;
-    guardPointer = null;
-    updateGuard();
-  }
+  const guardHold = guardButton === null ? null : attachHoldButton(guardButton, { onPress: updateGuard, onRelease: updateGuard });
 
   const typing = (target) => TYPING_TAGS.includes(target?.tagName) || target?.isContentEditable === true;
 
@@ -197,21 +179,17 @@ export function attachFightInput(
     updateGuard();
   }
 
-  // Menu kontekstowe otwiera na telefonie długie przytrzymanie palca — a ładowanie stuknięcia i blok właśnie nim są.
+  // Menu kontekstowe otwiera na telefonie długie przytrzymanie palca — a ładowanie stuknięcia właśnie nim jest.
   const onContextMenu = (event) => event.preventDefault();
   // Odrzucony touchstart wyłącza gesty przeglądarki dla dotyku na arenie (jak na kartce): bez tego szybkie
   // przeciągnięcie procy bywa brane za przewijanie. Wymaga nasłuchu niepasywnego.
   const onTouchStart = (event) => event.preventDefault();
 
-  const styled = [surface, guardButton].filter(Boolean);
-  const previousStyles = styled.map((element) => {
-    const previous = {};
-    for (const [name, value] of Object.entries(GESTURE_STYLE)) {
-      previous[name] = element.style[name];
-      element.style[name] = value;
-    }
-    return previous;
-  });
+  const previousStyle = {};
+  for (const [name, value] of Object.entries(GESTURE_STYLE)) {
+    previousStyle[name] = surface.style[name];
+    surface.style[name] = value;
+  }
   const dashClick = () => setArmed(!armed);
   const listeners = [
     [surface, 'pointerdown', onDown],
@@ -222,16 +200,10 @@ export function attachFightInput(
     [surface, 'contextmenu', onContextMenu],
     [surface, 'touchstart', onTouchStart, { passive: false }],
     [dashButton, 'click', dashClick],
-    [guardButton, 'pointerdown', onGuardDown],
-    [guardButton, 'pointerup', onGuardUp],
-    [guardButton, 'pointercancel', onGuardUp],
-    [guardButton, 'lostpointercapture', onGuardUp],
-    [guardButton, 'contextmenu', onContextMenu],
     ...(keys === null ? [] : [[keyTarget, 'keydown', onKeyDown], [keyTarget, 'keyup', onKeyUp], [keyTarget, 'blur', onBlur]]),
   ].filter(([target]) => target !== null);
   for (const [target, type, listener, options] of listeners) target.addEventListener(type, listener, options);
   dashButton?.setAttribute('aria-pressed', 'false');
-  guardButton?.setAttribute('aria-pressed', 'false');
 
   return {
     armDash(on = !armed) {
@@ -240,19 +212,18 @@ export function attachFightInput(
     dashArmed: () => armed,
     destroy() {
       for (const [target, type, listener] of listeners) target.removeEventListener(type, listener);
-      styled.forEach((element, index) => Object.assign(element.style, previousStyles[index]));
-      for (const [element, id] of [[surface, pointerId], [guardButton, guardPointer]]) {
-        if (id === null) continue;
+      Object.assign(surface.style, previousStyle);
+      if (pointerId !== null) {
         try {
-          element.releasePointerCapture(id);
+          surface.releasePointerCapture(pointerId);
         } catch {
           /* przechwycenie już wygasło */
         }
       }
       cancelGesture();
       setArmed(false);
-      guardPointer = null;
       guardKey = false;
+      guardHold?.destroy();
       updateGuard();
     },
   };

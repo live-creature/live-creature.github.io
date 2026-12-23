@@ -1,24 +1,29 @@
 // Pomiar zderzenia dwóch zawodników (E14-02) dla testów modułów i testów etapu walki: czy części dwóch ciał się krzyżują
 // i jak głęboko w siebie wchodzą. Sprawdza każdą parę odcinków wprost, bez wiedzy o tym, które styki znalazł
-// contacts.js — pilnuje go, więc nie może mu ufać. Plik nie jest testem (nazwa bez `.test`).
+// contacts.js — pilnuje go, więc nie może mu ufać. Skrzydła się nie zderzają (E16-05), więc nie liczą się i tutaj.
+// Plik nie jest testem (nazwa bez `.test`).
 
-/** Odcinki ciała: numery pierwszych węzłów (drugi jest następny); promienie wszystkich węzłów. */
+/** Numery węzłów, odcinki (numer pierwszego węzła, drugi jest następny) i promienie wszystkich węzłów. */
 function shapeOf({ chains }) {
   const bones = [];
+  const nodes = [];
   let start = 0;
-  for (const { radii } of chains) {
-    for (let i = 0; i + 1 < radii.length; i += 1) bones.push(start + i);
+  for (const { role, radii } of chains) {
+    if (role !== 'wing') {
+      nodes.push(...radii.map((_, i) => start + i));
+      for (let i = 0; i + 1 < radii.length; i += 1) bones.push(start + i);
+    }
     start += radii.length;
   }
-  return { bones, radii: chains.flatMap(({ radii }) => [...radii]) };
+  return { nodes, bones, radii: chains.flatMap(({ radii }) => [...radii]) };
 }
 
 const side = (x, y, p, q) => (p[q + 2] - p[q]) * (y - p[q + 1]) - (p[q + 3] - p[q + 1]) * (x - p[q]);
 
 /** Najgłębsze nałożenie kół jednego ciała na odcinki drugiego. */
-function deepest(points, { radii }, line, { bones, radii: thick }) {
+function deepest(points, { nodes, radii }, line, { bones, radii: thick }) {
   let worst = 0;
-  for (let i = 0; i < radii.length; i += 1) {
+  for (const i of nodes) {
     for (const bone of bones) {
       const q = 2 * bone;
       const [dx, dy] = [line[q + 2] - line[q], line[q + 3] - line[q + 1]];

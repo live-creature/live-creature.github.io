@@ -17,6 +17,8 @@
 // mogą być tylko z zewnątrz — przez ustawienie ciał jedno na drugim albo dwie długie ręce na miejscach startu — i przez
 // staw: mocne uderzenie dokładnie w bark rozchyla go na chwilę, a cienka noga wchodzi w szparę i nie daje jej się zejść.
 // Takie części się nie zderzają, a oba ciała powoli się rozsuwają, aż się rozplączą.
+// Skrzydła gotowych zawodników (E16-05) się nie zderzają: to cienka błona nad plecami, a jej kości zatrzymywałyby
+// przeciwnika daleko od ciała, którego nie mógłby wtedy dosięgnąć.
 // Zderzenie nie wie, co jest ciosem: zapamiętuje tylko, które części się dotknęły, gdzie i jak szybko się zbliżały
 // (collect), a obrażenia liczy z tego hits.js.
 // Czysta logika bez DOM i bez alokacji w kroku (§4.4); parametry w fight-config.js (grupa contacts).
@@ -36,8 +38,11 @@ function describe({ fighter, body }) {
   const chainOf = [];
   const opening = []; // pierwszy odcinek łańcucha: do niego należą oba węzły, do pozostałych tylko drugi
   let node = 0;
-  fighter.chains.forEach(({ radii }, chain) => {
-    for (let i = 0; i + 1 < radii.length; i += 1) {
+  const isSolid = ({ role }) => role !== 'wing';
+  fighter.chains.forEach((part, chain) => {
+    const { radii } = part;
+    // Węzeł zderza się razem ze swoim odcinkiem (gather), więc część bez odcinków nie dotyka niczego.
+    for (let i = 0; isSolid(part) && i + 1 < radii.length; i += 1) {
       starts.push(node + i);
       chainOf.push(chain);
       opening.push(i === 0 ? 1 : 0);
@@ -45,7 +50,7 @@ function describe({ fighter, body }) {
     node += radii.length;
   });
   const boneCount = starts.length;
-  const joints = fighter.chains.flatMap((chain, index) => (chain.parent === null ? [] : [jointOf(fighter.chains, index)]));
+  const joints = fighter.chains.flatMap((chain, index) => (chain.parent === null || !isSolid(chain) ? [] : [jointOf(fighter.chains, index)]));
   return {
     joints: Object.freeze(joints),
     body,
@@ -98,19 +103,20 @@ function jointOf(chains, index) {
  * @param {Parameters<typeof describe>[0]} first
  * @param {Parameters<typeof describe>[0]} second
  * @param {{ size: number, dt: number, iterations: number, releaseSpeed: number, partSpeed: number, reach: number,
- *   nearGap: number }} options
+ *   nearGap: number, turnDepth: number }} options
  *   size — wielkość postaci, dt — podkrok w sekundach; pozostałe: opis w fight-config.js, grupa contacts
  * @returns {{ begin: () => void, settle: () => void, finish: () => void, tangled: () => boolean, held: () => number,
  *   collect: (visit: (chainA: number, chainB: number, speed: number, x: number, y: number) => void) => void,
- *   reset: () => void }}
+ *   canTurn: (index: number) => boolean, reset: () => void }}
  *   begin — po ruchu obu ciał w podkroku: szuka styków; settle — jeden przebieg poprawek; finish — po ostatnim
  *   przebiegu: łączy w strefy to, co mimo poprawek przeszło przez drugie ciało; tangled — czy ciała są skrzyżowane
  *   i właśnie się rozsuwają; held — ile węzłów skończyło ostatni podkrok w strefach (miara dla testów); collect —
  *   oddaje dotknięcia od poprzedniego wywołania i je zapomina: dla każdej pary części (numery łańcuchów pierwszego
  *   i drugiego ciała) najszybsze z nich — z jaką prędkością się zbliżały (jednostki/s wzdłuż kierunku styku, sprzed
- *   zderzenia; zero, gdy tylko się opierają) i gdzie; reset — ciała ustawiono od nowa: zapomina splot i dotknięcia
+ *   zderzenia; zero, gdy tylko się opierają) i gdzie; canTurn — czy ciało o tym numerze (0 albo 1), odbite w poziomie
+ *   względem swojego środka, zmieści się obok drugiego; reset — ciała ustawiono od nowa: zapomina splot i dotknięcia
  */
-export function createContacts(first, second, { size, dt, iterations, releaseSpeed, partSpeed, reach, nearGap }) {
+export function createContacts(first, second, { size, dt, iterations, releaseSpeed, partSpeed, reach, nearGap, turnDepth }) {
   const sides = [describe(first), describe(second)];
   const [a, b] = sides;
   const release = releaseSpeed * size * dt; // o tyle w podkroku maleje zastane nałożenie
@@ -136,6 +142,8 @@ export function createContacts(first, second, { size, dt, iterations, releaseSpe
   const pairs = new Int32Array(2 * a.boneCount * b.boneCount); // pary odcinków, których ramki drogi zachodzą na siebie
   const crossed = new Uint8Array(a.chainCount * b.chainCount); // pary łańcuchów skrzyżowane na początku podkroku
   const slit = new Float64Array(4); // rozchylony staw jako odcinek
+  const mirrored = new Float64Array(2 * Math.max(a.nodeCount, b.nodeCount)); // odbite węzły (canTurn)
+  const whole = new Float64Array(4); // ramka drugiego ciała (canTurn): lewo, góra, prawo, dół
   // Dotknięcia zebrane od ostatniego collect, po jednym na parę łańcuchów: [prędkość, x, y].
   const isNoted = new Uint8Array(capacity); // styk już zapisany w tym podkroku
   const touched = new Uint8Array(a.chainCount * b.chainCount);
@@ -153,6 +161,21 @@ export function createContacts(first, second, { size, dt, iterations, releaseSpe
   let towardY = 0;
   let place = 0;
   let aside = 0; // po której stronie prostej odcinka leży węzeł (znak) i jak daleko, razy długość odcinka
+  const leastGap = -turnDepth * size; // tak głęboko odbite ciało może zachodzić na drugie (canTurn)
+
+  /** canTurn: odcinek odbitego ciała poza ramką całego drugiego ciała nie dotknie żadnej jego części. */
+  function isApart({ radii }, node) {
+    const p = 2 * node;
+    const r = Math.max(radii[node], radii[node + 1]);
+    return Math.max(mirrored[p], mirrored[p + 2]) + r < whole[0] || Math.min(mirrored[p], mirrored[p + 2]) - r > whole[2]
+      || Math.max(mirrored[p + 1], mirrored[p + 3]) + r < whole[1] || Math.min(mirrored[p + 1], mirrored[p + 3]) - r > whole[3];
+  }
+
+  /** canTurn: czy koło węzła mieści się obok odcinka drugiego ciała. */
+  function isFree(side, points, node, other, line, bone) {
+    measure(side, points, node, other, line, bone, 1);
+    return gap >= leastGap;
+  }
 
   /** Odstęp koła węzła od odcinka drugiego ciała w podanym ułożeniu; bez wiedzy o drodze. */
   function measure(own, points, node, other, line, bone, side) {
@@ -346,8 +369,10 @@ export function createContacts(first, second, { size, dt, iterations, releaseSpe
     const own = sides[which];
     const other = sides[1 - which];
     const { from } = own;
+    const side = own.body.facing(); // odwrócone ciało ma staw po drugiej stronie osi
     for (let i = 0; i < own.joints.length; i += 1) {
-      const { chain, node, bone, along: at, across, open } = own.joints[i];
+      const { chain, node, bone, along: at, open } = own.joints[i];
+      const across = side * own.joints[i].across;
       const q = 2 * bone;
       const dx = from[q + 2] - from[q];
       const dy = from[q + 3] - from[q + 1];
@@ -577,6 +602,41 @@ export function createContacts(first, second, { size, dt, iterations, releaseSpe
         visit((pair - chainB) / b.chainCount, chainB, touches[o], touches[o + 1], touches[o + 2]);
       }
       touchedCount = 0;
+    },
+
+    canTurn(index) {
+      const own = sides[index];
+      const other = sides[1 - index];
+      const twice = 2 * own.body.centerX();
+      for (let i = 0; i < 2 * own.nodeCount; i += 2) {
+        mirrored[i] = twice - own.positions[i];
+        mirrored[i + 1] = own.positions[i + 1];
+      }
+      whole.fill(Infinity, 0, 2);
+      whole.fill(-Infinity, 2, 4);
+      for (let k = 0; k < other.boneCount; k += 1) {
+        for (let node = other.starts[k]; node <= other.starts[k] + 1; node += 1) {
+          const x = other.positions[2 * node];
+          const y = other.positions[2 * node + 1];
+          const r = other.radii[node];
+          whole[0] = Math.min(whole[0], x - r);
+          whole[1] = Math.min(whole[1], y - r);
+          whole[2] = Math.max(whole[2], x + r);
+          whole[3] = Math.max(whole[3], y + r);
+        }
+      }
+      for (let i = 0; i < own.boneCount; i += 1) {
+        const mine = own.starts[i];
+        if (isApart(own, mine)) continue; // bez tego dwie postacie z wielu części mierzyłyby każdy odcinek z każdym
+        for (let k = 0; k < other.boneCount; k += 1) {
+          const theirs = other.starts[k];
+          if (crosses(mirrored, 2 * mine, other.positions, 2 * theirs)) return false;
+          if (!isFree(own, mirrored, mine + 1, other, other.positions, theirs) || !isFree(other, other.positions, theirs + 1, own, mirrored, mine)) return false;
+          if (own.opening[i] === 1 && !isFree(own, mirrored, mine, other, other.positions, theirs)) return false;
+          if (other.opening[k] === 1 && !isFree(other, other.positions, theirs, own, mirrored, mine)) return false;
+        }
+      }
+      return true;
     },
 
     reset() {

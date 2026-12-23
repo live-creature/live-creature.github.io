@@ -6,10 +6,13 @@
 // parametrach oraz na koniec etapu.
 //
 // Użycie (z folderu projektu):
-//   node tools/fight-stage-tests.mjs            wynik PASS albo FAIL (kod wyjścia 1), ok. 3 min
+//   node tools/fight-stage-tests.mjs            wynik PASS albo FAIL (kod wyjścia 1), ok. 4 min
 //   node tools/fight-stage-tests.mjs cialo      tylko część: cialo — jeden zawodnik, starcie — zderzenia dwóch, walka —
-//                                               ciosy i całe rundy ze skryptu, koszt — czas klatki. Części cialo,
-//                                               starcie i walka wolno puścić naraz w osobnych oknach, a koszt sam: na zajętym komputerze pomiar czasu kłamie
+//                                               ciosy i całe rundy ze skryptu, mecze — 200 meczów botów (sama dzieli się
+//                                               na wątki), koszt — czas klatki. Części cialo, starcie i walka wolno puścić
+//                                               naraz w osobnych oknach, a koszt sam: na zajętym komputerze pomiar czasu kłamie
+//   node tools/fight-stage-tests.mjs walka 1/3  co trzecia postać (para) tej części, od pierwszej: trzy takie kawałki
+//                                               puszczone naraz sprawdzają razem dokładnie to samo co cała część
 //
 // Losowość ma stałe ziarno, więc wyniki są powtarzalne. Długości i prędkości są w wielkościach postaci. Progi stoją
 // w LIMITS z uzasadnieniem — zmiana progu wymaga tego samego co zmiana kodu: powodu i pomiaru.
@@ -18,13 +21,16 @@ import { CREATURE_CONFIG } from '../src/creature/creature-config.js';
 import { FIGHT_CONFIG } from '../src/fight/fight-config.js';
 import { createFightWorld } from '../src/fight/fight-world.js';
 import { parseFighter } from '../src/fight/fighter-parser.js';
+import { gravityOf } from '../src/fight/fighter-body.js';
 import { createFighterSkin } from '../src/fight/fighter-skin.js';
+import { ROSTER_NAMES, rosterFighter } from '../src/fight/roster.js';
 import { logger } from '../src/utils/logger.js';
 import { measureBody, seeded } from '../tests/unit/body-measure.js';
-import { drawingOf, FIGHTER_DRAWINGS, line, LONG_NECK, oval } from '../tests/unit/fighter-drawings.js';
+import { drawingOf, FIGHTER_DRAWINGS, line, LONG_NECK, oval } from '../src/fight/fighter-drawings.js';
 import { measureShape } from '../tests/unit/fighter-shape-measure.js';
 import { measureOverlap } from '../tests/unit/overlap-measure.js';
 import { createScriptPlayer } from '../tests/unit/script-player.js';
+import { playMatches, READY } from './bot-matches.mjs';
 
 const LIMITS = Object.freeze({
   // Kształt kolizji — koła węzłów i odcinki między nimi — względem tuszu w pozie z rysunku (E14-02), w wielkościach
@@ -70,19 +76,19 @@ const LIMITS = Object.freeze({
   // Stuknięcie gracza (E13-01), krótkie i w pełni naładowane: wysokość skoku od dołu i długość susa z boku
   // (wielkości postaci), znos w bok przy skoku z miejsca i czas, po którym zawodnik znów stoi. Widełki: krótkie
   // stuknięcie to wyraźny ruch, a pełne nie wynosi nad kadr (2 wielkości nad platformą) ani za krawędź ze środka
-  // platformy (1,5 wielkości). Pomiar E13-01 na siedmiu postaciach: skok 25% i 89%, sus 28% i 108–116%, znos do 13%,
-  // zawodnik stoi najdalej po 1,9 s.
+  // platformy (1,5 wielkości). Pomiar E13-01 na siedmiu postaciach: skok 25% i 89%, sus 28% i 108–116%, znos do 13%
+  // (panda z nogą wysuniętą do przodu 21%), zawodnik stoi najdalej po 1,9 s.
   tapJump: [[0.15, 0.4], [0.6, 1.2]],
   tapHop: [[0.15, 0.5], [0.8, 1.4]],
-  tapDrift: 0.2,
+  tapDrift: 0.25,
   tapS: 2.5,
   // Energia (E13-02): seria stuknięć od dołu — krótkich w trzech tempach oraz naładowanego z krótkim zaraz po nim —
-  // nie trzyma zawodnika w powietrzu i nie wynosi jego środka masy nad kadr: kadr sięga 2 wielkości nad platformę,
-  // a środek masy stojącego jest na ok. 0,5. Pomiar E13-02 na siedmiu postaciach: najdłużej 1,47 s w powietrzu
-  // i najwyżej 1,33 wielkości nad miejscem startu; energia ma przy tym spaść do zera — inaczej seria niczego nie
-  // sprawdza.
+  // nie trzyma zawodnika w powietrzu i nie wynosi jego środka masy nad kadr: kadr sięga 3,7 wielkości nad platformę
+  // (D-40), a środek masy stojącego jest na ok. 0,5. Pomiar E16-08 na dziewięciu postaciach: najdłużej 1,56 s
+  // w powietrzu i najwyżej 1,46 wielkości nad miejscem startu (długa szyja, reszta do 1,37); energia ma przy tym spaść
+  // do zera — inaczej seria niczego nie sprawdza.
   seriesFlightS: 2,
-  seriesRise: 1.45,
+  seriesRise: 1.6,
   // Szarża (E13-03) z miejsca startu w stronę środka platformy, przy najkrótszym i pełnym naciągu: zasięg po
   // platformie (wielkości postaci) — pełna sięga dalej niż naładowane stuknięcie o co najmniej dashOverTap i nie
   // wynosi za drugą krawędź (2,25 od miejsca startu) — oraz wysokość pełnej szarży w górę: w kadrze. Pomiar E13-03
@@ -113,27 +119,44 @@ const LIMITS = Object.freeze({
   // Energia ruchu i wysokości w bijatyce (wielkości²/s² na jednostkę masy obu): szarża naprzeciw szarży to 4,5, odrzut
   // i skok dokładają resztę. Wybuch poznaje się po wartości, której działania graczy nie mogą dać.
   brawlEnergy: 12,
+  // Mecze botów (E16-02), w sekundach gry razem z odliczaniem i wynikami rund: środkowy czas i najdłuższy mecz. Pomiar
+  // E16-02 na 200 meczach: 32–179 s, środkowy 57 s.
+  matchMedianS: [40, 150],
+  matchLongestS: 400,
+  // Silniejszy poziom ma wygrywać wyraźnie częściej — pomiar E16-02: 77% i 73% z 60 meczów, a dwa odchylenia to
+  // 11 punktów — a na równych poziomach strona areny nie może dawać przewagi: przy 80 meczach trzy odchylenia to 17.
+  levelShare: 0.6,
+  matchSideShare: [0.33, 0.67],
   // Koszt dwóch zawodników na klatkę 60 Hz na komputerze (ms). Telefon jest kilka razy wolniejszy, a w klatce 16,7 ms
   // musi się zmieścić jeszcze rysowanie i sieć: fizyka bierze więc najwyżej 1/8 klatki komputera, także przy największej
   // liczbie części. Przeliczenie kresek zależy od ilości tuszu, nie od fizyki; przy największym rysunku K-1 ma ten sam
   // budżet co stworek Zabawy (frameBudgetMs w creature-stage-tests.mjs), a limit tuszu zawodnika zmniejszy go w E15-03.
   physicsMs: 2,
+  // W samym zwarciu trochę więcej: na mniejszej arenie z E16-08 dwie postacie z 25 częściami — najwięcej, ile można
+  // narysować — stykają się w 200 miejscach naraz zamiast w 147 i kosztują 2,0–2,2 ms, a zwykłe nadal 0,2–1 ms.
+  clashMs: 2.5,
   inkMs: 8,
 });
 
-const PARTS = ['cialo', 'starcie', 'walka', 'koszt'];
-const [only] = process.argv.slice(2);
+const PARTS = ['cialo', 'starcie', 'walka', 'mecze', 'koszt'];
+const [only, shard = '1/1'] = process.argv.slice(2);
+const [piece, pieces] = shard.split('/').map(Number);
+if (!(Number.isInteger(piece) && Number.isInteger(pieces) && piece >= 1 && piece <= pieces)) {
+  console.error(`Zły kawałek „${shard}” — ma być numer/liczba, np. 1/3.`);
+  process.exit(1);
+}
 if (only !== undefined && !PARTS.includes(only)) {
   console.error(`Nieznana część „${only}” — do wyboru: ${PARTS.join(', ')}; bez argumentu wszystkie.`);
   process.exit(1);
 }
-/** Lista dla części testów: pusta, gdy wybrano inną. */
-const when = (part, list) => (only === undefined || only === part ? list : []);
+/** Lista dla części testów: pusta, gdy wybrano inną, a przy podziale na kawałki — tylko ten kawałek. */
+const when = (part, list) => (only === undefined || only === part ? list.filter((_, i) => i % pieces === piece - 1) : []);
 
 const FRAME_MS = 1000 / 60;
 const STEP_MS = CREATURE_CONFIG.physics.stepMs;
 const TURN = Math.PI / 180;
-const { gravity } = CREATURE_CONFIG.body;
+/** Ile dalej, wyżej i dłużej leci skrzydlaty (D-35): widełki ruchu są zmierzone na postaciach ze zwykłą grawitacją. */
+const glideOf = (fighter) => FIGHT_CONFIG.motion.body.gravity / gravityOf(fighter);
 
 // Rysunki z E11 i dwa skrajne: najwięcej części, jakie zawodnik może mieć, i najgęstszy rysunek z K-1.
 const limbs = [];
@@ -153,6 +176,8 @@ const fighters = Object.entries({ ...FIGHTER_DRAWINGS, dlugaSzyja: LONG_NECK, wi
     return fighter !== null;
   })
   .map(([name, { fighter }]) => [name, fighter]);
+// Gotowi zawodnicy (E16-05): opis z danych, a nie z kresek z rolami.
+for (const name of ROSTER_NAMES) fighters.push([`${READY}${name}`, rosterFighter(name)]);
 const bodies = fighters.filter(([name]) => name !== 'gesty'); // gęsty ma szkielet patyczaka, różni się tylko kosztem skóry
 
 const tapReach = new Map(); // najdalszy sus naładowanego stuknięcia każdej postaci — miara dla szarży
@@ -210,7 +235,7 @@ logger.warn = (...args) => {
 };
 
 // --- Kształt kolizji w pozie z rysunku: tusz w kołach, koła przy tuszu, koło głowy w środku narysowanej głowy. ---
-// Narysowane koła głów: środek i promień w jednostkach kartki (tests/unit/fighter-drawings.js). Przysadzisty ma głowę
+// Narysowane koła głów: środek i promień w jednostkach kartki (src/fight/fighter-drawings.js). Przysadzisty ma głowę
 // owalną, a gęsty — zamazaną kołami różnej wielkości, więc ich promień nie jest promieniem jednego koła.
 const HEADS = {
   stickman: [[500, 260, 85]],
@@ -225,12 +250,18 @@ const HEADS = {
   gesty: [[500, 260, NaN]],
 };
 for (const [name, fighter] of when('cialo', fighters)) {
-  const shape = measureShape(fighter);
-  const main = shape.uncoveredBy(0.03);
-  check('kształt kolizji', name, main < LIMITS.shapeInk && shape.uncovered < LIMITS.shapeDetail && shape.overshoot < LIMITS.shapeAir, `tusz poza kształtem ${percent(main)} (z ozdobami ${percent(shape.uncovered)}), kształt poza tuszem ${percent(shape.overshoot)}`);
+  // Skrzydła się nie zderzają, więc ich błona może wystawać poza kształt. U gotowych kształt ustawia mapa, a cienkich ozdób
+  // (pióra, kolce, chusta) jest na obrazku więcej niż na rysunku palcem.
+  const isReady = name.startsWith(READY);
+  const shape = measureShape(isReady ? { ...fighter, chains: fighter.chains.map((chain) => (chain.role === 'wing' ? { ...chain, strokes: [] } : chain)) } : fighter);
+  const main = shape.uncoveredBy(isReady ? 0.1 : 0.03);
+  const { overshoot } = isReady ? measureShape(fighter) : shape;
+  const scale = isReady ? 2 : 1;
+  check('kształt kolizji', name, main < scale * LIMITS.shapeInk && (isReady || shape.uncovered < LIMITS.shapeDetail) && overshoot < scale * LIMITS.shapeAir, `tusz poza kształtem ${percent(main)} (z ozdobami ${percent(shape.uncovered)}), kształt poza tuszem ${percent(overshoot)}`);
   const circles = fighter.chains.map((chain, i) => (chain.role === 'head' ? shape.widest(i) : null)).filter(Boolean);
   const toSize = fighter.scale / fighter.size;
   let [off, wrong] = [0, 0];
+  if (!(name in HEADS)) continue; // gotowy: głowa smoka z rogami i pyskiem nie jest kołem
   for (const [x, y, radius] of HEADS[name]) {
     const circle = circles.reduce((a, b) => (Math.hypot(a.x - x, a.y - y) < Math.hypot(b.x - x, b.y - y) ? a : b));
     off = Math.max(off, Math.hypot(circle.x - x, circle.y - y) * toSize);
@@ -260,12 +291,12 @@ for (const [name, fighter] of when('cialo', bodies)) {
   for (const drop of [1, 2, 3]) {
     for (const degrees of [0, 50, 110, 180, -140, -70]) {
       body.place(0, -drop * body.size, degrees * TURN);
-      const start = measure.energy(gravity);
+      const start = measure.energy(gravityOf(fighter));
       let landed = false;
       let lowest = -Infinity;
       let up = Infinity;
       run(LIMITS.fallS, (step) => {
-        growth = Math.max(growth, measure.energy(gravity) / start);
+        growth = Math.max(growth, measure.energy(gravityOf(fighter)) / start);
         const level = -measure.center()[1];
         landed ||= body.grounded();
         // Odbicie liczy się od najniższego miejsca po lądowaniu: wcześniej postać po prostu spada.
@@ -280,7 +311,7 @@ for (const [name, fighter] of when('cialo', bodies)) {
     }
   }
   check('upadki z 1–3 wysokości', name, slowest <= LIMITS.fallS, `z każdego z 18 upadków stoi najdalej po ${slowest.toFixed(1)} s od puszczenia`);
-  check('energia w upadku', name, growth < LIMITS.energyGrowth && bounce < LIMITS.bounce, `najwięcej ${growth.toFixed(3)} energii z chwili puszczenia, odbicie na ${percent(Math.max(0, bounce))} ponad stanie`);
+  check('energia w upadku', name, growth < LIMITS.energyGrowth && bounce < LIMITS.bounce * glideOf(fighter), `najwięcej ${growth.toFixed(3)} energii z chwili puszczenia, odbicie na ${percent(Math.max(0, bounce))} ponad stanie`);
   checkSafety('całość w upadku', name, world.worst);
 }
 
@@ -370,8 +401,9 @@ for (const [name, fighter] of when('cialo', bodies)) {
       for (const key of Object.keys(worst)) worst[key] = Math.max(worst[key], world.worst[key]);
     }
   }
-  const within = ([low, high], value) => value >= low && value <= high;
-  const ok = within(LIMITS.tapJump[0], taps.jump[0]) && within(LIMITS.tapJump[1], taps.jump[1]) && within(LIMITS.tapHop[0], taps.hop[0]) && within(LIMITS.tapHop[1], taps.hop[1]) && taps.far <= LIMITS.tapHop[1][1];
+  const glide = glideOf(fighter);
+  const within = ([low, high], value) => value >= low && value <= high * glide;
+  const ok = within(LIMITS.tapJump[0], taps.jump[0]) && within(LIMITS.tapJump[1], taps.jump[1]) && within(LIMITS.tapHop[0], taps.hop[0]) && within(LIMITS.tapHop[1], taps.hop[1]) && taps.far <= LIMITS.tapHop[1][1] * glide;
   check('stuknięcie: skok i sus', name, ok && drift < LIMITS.tapDrift && fell === 0, `skok ${percent(taps.jump[0], 0)} i ${percent(taps.jump[1], 0)}, sus ${percent(taps.hop[0], 0)} i ${percent(taps.hop[1], 0)} (najdalej ${percent(taps.far, 0)}), znos w skoku ${percent(drift, 0)}, wypadnięć ${fell}`);
   tapReach.set(name, taps.far);
   check('stuknięcie: znów stoi', name, slowest <= LIMITS.tapS, `najdłużej ${slowest.toFixed(2)} s od stuknięcia`);
@@ -410,7 +442,7 @@ for (const [name, fighter] of when('cialo', bodies)) {
     });
     for (const key of Object.keys(worst)) worst[key] = Math.max(worst[key], world.worst[key]);
   }
-  const ok = longest <= LIMITS.seriesFlightS && highest <= LIMITS.seriesRise && least === 0;
+  const ok = longest <= LIMITS.seriesFlightS * glideOf(fighter) && highest <= LIMITS.seriesRise * glideOf(fighter) && least === 0;
   check('energia: seria stuknięć', name, ok, `najdłużej ${longest.toFixed(2)} s w powietrzu, najwyżej ${percent(highest, 0)} nad miejscem startu, energia do ${percent(least, 0)}, wypadnięć ${outs}`);
   checkSafety('całość w serii stuknięć', name, worst);
 }
@@ -446,7 +478,7 @@ for (const [name, fighter] of when('cialo', bodies)) {
     const near = shoot(-1.05 * dash.minPull, 0).side;
     const far = shoot(-dash.maxPull, 0).side;
     const high = shoot(0, dash.maxPull).rise;
-    const within = ([low, top], value) => value >= low && value <= top;
+    const within = ([low, top], value) => value >= low && value <= top * glideOf(fighter);
     const ok = within(LIMITS.dashNear, near) && within(LIMITS.dashFar, far) && far >= tapReach.get(name) + LIMITS.dashOverTap && within(LIMITS.dashRise, high);
     check('szarża: zasięg', name, ok && fell === 0 && refused === 0, `po platformie ${percent(near, 0)} i ${percent(far, 0)} (naładowane stuknięcie ${percent(tapReach.get(name), 0)}), w górę ${percent(high, 0)}, wypadnięć ${fell}, szarż w przerwie ${refused}`);
     check('szarża: znów stoi', name, slowest <= LIMITS.tapS, `najdłużej ${slowest.toFixed(2)} s od wystrzału`);
@@ -503,7 +535,7 @@ function pair(first, second) {
     worst,
     clash,
     /** Energia ruchu i wysokości obu ciał razem (wielkości²/s²), na jednostkę ich masy. */
-    energy: () => (first.mass * measures[0].energy(gravity) + second.mass * measures[1].energy(gravity)) / (first.mass + second.mass),
+    energy: () => (first.mass * measures[0].energy(gravityOf(first)) + second.mass * measures[1].energy(gravityOf(second))) / (first.mass + second.mass),
     /** Krokuje świat; nałożenie mierzy co drugi krok, bo sprawdza każdą parę odcinków. */
     run(seconds, watch = () => {}) {
       const steps = Math.round((seconds * 1000) / STEP_MS);
@@ -601,15 +633,17 @@ for (const [name, first, second] of when('starcie', pairs)) {
 }
 
 // --- Walka: ciosy, obrona i całe rundy. Zawodnikami gra skrypt (tests/unit/script-player.js). ---
-/** Zawodnik odbity w pionowym lustrze: węzły, stawy, tusz z przypięciami i oczy. */
+/** Zawodnik odbity w pionowym lustrze: węzły, stawy, końce skrzydeł, tusz z przypięciami i oczy. */
 function mirrored(fighter) {
   const flip = (points) => points.map((value, i) => (i % 2 === 0 ? -value : value));
   const turn = (pins) => pins.map((value, i) => (i % 2 === 1 ? -value : value));
   return {
     ...fighter,
+    facing: -fighter.facing,
     chains: fighter.chains.map((chain) => ({
       ...chain,
       joint: chain.joint && { s: chain.joint.s, d: -chain.joint.d },
+      supports: chain.supports?.map((support) => ({ ...support, d: -support.d })),
       nodes: flip(chain.nodes),
       axis: { ...chain.axis, dirX: -chain.axis.dirX, normX: -chain.axis.dirY, normY: -chain.axis.dirX },
       strokes: chain.strokes.map((stroke) => ({ ...stroke, points: flip(stroke.points), pins: turn(stroke.pins) })),
@@ -686,7 +720,9 @@ for (const [name, fighter] of when('walka', bodies)) {
   const { minPull, maxPull } = FIGHT_CONFIG.controls.dash;
   const taps = [0, 1].map((power) => typical(tapWith(power)));
   const dashes = [1.01 * minPull, (minPull + maxPull) / 2, maxPull].map((pull) => typical(dashWith(pull)));
-  const grows = taps[0] < taps[1] && dashes[0] < dashes[1] && dashes[1] < dashes[2] && taps[1] < dashes[2];
+  // Czworonóg zwrócony do przeciwnika (E16-06) dotyka go najpierw głowami, które nie ranią i hamują ciało, więc sąsiednie
+  // siły szarży zadają prawie tyle samo; pełna rani jednak mocniej niż najkrótsza i niż stuknięcie.
+  const grows = taps[0] < taps[1] && dashes[1] > 0.85 * dashes[0] && dashes[2] > 0.85 * dashes[1] && dashes[2] > dashes[0] && dashes[2] > taps[1];
   check('obrażenia rosną z prędkością', name, grows, `stuknięcie ${taps.map((value) => percent(value)).join(' i ')}, szarża ${dashes.map((value) => percent(value)).join(', ')} życia`);
 }
 
@@ -723,13 +759,20 @@ for (const [name, first, second] of when('walka', pairs)) {
 
 if (when('walka', [true]).length > 0) {
   const wins = [0, 0];
-  let [draws, endless, knockOuts, seconds] = [0, 0, 0, 0];
+  const { roundS } = FIGHT_CONFIG.match;
+  let [draws, endless, overtimes, knockOuts, seconds] = [0, 0, 0, 0, 0];
   const rounds = 84;
   for (let round = 0; round < rounds; round += 1) {
     const [, fighter] = bodies[round % (bodies.length - 1)]; // bez postaci z 25 częściami: liczy się kilka razy dłużej
     const { world, events, step } = scripted(fighter, fighter, [1 + 100 * round, 2 + 100 * round]);
     const lost = () => events.filter(({ type }) => type === 'ko' || type === 'ringout');
-    while (lost().length === 0 && world.time() < 90) step();
+    while (lost().length === 0 && world.time() < roundS) step();
+    // Jak w meczu: po limicie rundy życie ubywa samo (D-26).
+    if (lost().length === 0) {
+      overtimes += 1;
+      world.drainFrom(world.time());
+    }
+    while (lost().length === 0 && world.time() < roundS + 30) step();
     seconds += world.time();
     const [loss, second] = lost();
     if (loss === undefined) endless += 1;
@@ -739,13 +782,14 @@ if (when('walka', [true]).length > 0) {
   }
   const share = wins[0] / (wins[0] + wins[1]);
   const [low, high] = LIMITS.sideShare;
-  check('strona areny', `${rounds} rund równych`, share > low && share < high && endless === 0, `lewa wygrała ${wins[0]}, prawa ${wins[1]}, remis ${draws}, bez końca ${endless}; nokautem ${percent(knockOuts / rounds, 0)}, średnio ${(seconds / rounds).toFixed(1)} s`);
+  check('strona areny', `${rounds} rund równych`, share > low && share < high && endless === 0, `lewa wygrała ${wins[0]}, prawa ${wins[1]}, remis ${draws}, w dogrywce ${overtimes}, bez końca ${endless}; nokautem ${percent(knockOuts / rounds, 0)}, średnio ${(seconds / rounds).toFixed(1)} s`);
 }
 
 // Dziesięć minut bijatyki razem: po równo na każdą parę, runda za rundą.
-for (const [i, [name, first, second]] of when('walka', pairs).entries()) {
+for (const one of when('walka', pairs)) {
+  const [name, first, second] = one;
   const { world, a, b, worst, clash, energy, run } = pair(first, second);
-  const random = seeded(300 + i);
+  const random = seeded(300 + pairs.indexOf(one));
   const players = [0, 1].map((who) => createScriptPlayer(world, who, { random, pace: 0.5 }));
   const counts = { hit: 0, parry: 0, ko: 0, ringout: 0 };
   world.subscribe(({ type }) => (counts[type] += 1));
@@ -764,6 +808,36 @@ for (const [i, [name, first, second]] of when('walka', pairs).entries()) {
   checkSafety('całość w bijatyce', name, worst);
 }
 
+// --- Mecze botów (E16-02): każdy się kończy, w rozsądnym czasie, a poziomy naprawdę się różnią. ---
+if (when('mecze', [true]).length > 0) {
+  const names = bodies.map(([name]) => name).filter((name) => name in FIGHTER_DRAWINGS || name.startsWith(READY)); // bez postaci z 25 częściami: liczy się kilka razy dłużej
+  const jobs = [];
+  const plan = [[60, 'hard', 'normal'], [60, 'normal', 'easy'], [40, 'hard', 'hard'], [40, 'normal', 'normal']];
+  for (const [count, first, second] of plan) {
+    for (let i = 0; i < count; i += 1) {
+      const pair = [names[(i >> 1) % names.length], names[((i >> 1) + Math.floor(i / 14)) % names.length]];
+      // Każda para gra dwa razy, z poziomami po obu stronach areny.
+      jobs.push({ fighters: pair, levels: i % 2 === 0 ? [first, second] : [second, first], seed: 5000 + 10 * jobs.length, strong: first === second ? null : i % 2 });
+    }
+  }
+  const played = (await playMatches(jobs)).map((result, i) => ({ ...result, ...jobs[i] }));
+  const sum = (list, get) => list.reduce((total, one) => total + get(one), 0);
+  const seconds = played.map((one) => one.seconds).sort((a, b) => a - b);
+  const [median, longest] = [seconds[seconds.length >> 1], seconds.at(-1)];
+  const endless = played.filter(({ winner }) => winner === null).length;
+  const [rounds, warnings] = [sum(played, (one) => one.rounds), sum(played, (one) => one.warnings)];
+  const inTime = median > LIMITS.matchMedianS[0] && median < LIMITS.matchMedianS[1] && longest < LIMITS.matchLongestS;
+  check('mecze botów', `${played.length} meczów`, endless === 0 && warnings === 0 && inTime, `bez końca ${endless}, ostrzeżeń ${warnings}; czas ${seconds[0].toFixed(0)}–${longest.toFixed(0)} s, środkowy ${median.toFixed(0)} s; rund ${rounds}, w dogrywce ${percent(sum(played, (one) => one.overtimes) / rounds)}, remisów ${sum(played, (one) => one.draws)}, nokautów ${sum(played, (one) => one.knockOuts)}, wypadnięć ${sum(played, (one) => one.ringOuts)}`);
+  for (const [, first, second] of plan.filter(([, a, b]) => a !== b)) {
+    const list = played.filter(({ strong, levels }) => strong !== null && levels.includes(first) && levels.includes(second));
+    const share = list.filter(({ winner, strong }) => winner === strong).length / list.length;
+    check('mecze botów', `${first} z ${second}`, share >= LIMITS.levelShare, `mocniejszy wygrywa ${percent(share, 0)} z ${list.length} meczów`);
+  }
+  const even = played.filter(({ strong }) => strong === null);
+  const left = even.filter(({ winner }) => winner === 0).length / even.length;
+  check('mecze botów', 'strona areny', left > LIMITS.matchSideShare[0] && left < LIMITS.matchSideShare[1], `lewa wygrywa ${percent(left, 0)} z ${even.length} meczów równych poziomów`);
+}
+
 // --- Koszt klatki w starciu: dwaj jednakowi zawodnicy szarżują na siebie bez przerwy. ---
 for (const [name, fighter] of when('koszt', bodies)) {
   const world = createFightWorld([fighter, fighter]);
@@ -780,7 +854,7 @@ for (const [name, fighter] of when('koszt', bodies)) {
     world.update(FRAME_MS);
     if (i >= 0) total += performance.now() - start; // wcześniej rozgrzewka: pomiar zoptymalizowanego kodu
   }
-  check('koszt klatki w starciu', name, total / frames < LIMITS.physicsMs, `fizyka ${(total / frames).toFixed(2)} ms`);
+  check('koszt klatki w starciu', name, total / frames < LIMITS.clashMs, `fizyka ${(total / frames).toFixed(2)} ms`);
 }
 
 check('wartości nieskończone', 'wszystkie przebiegi', repairs === 0, `napraw w całym teście: ${repairs}`);

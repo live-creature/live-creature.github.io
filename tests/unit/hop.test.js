@@ -7,7 +7,7 @@ import { createHop } from '../../src/creature/animation/hop.js';
 import { CREATURE_CONFIG } from '../../src/creature/creature-config.js';
 import { parseDrawing } from '../../src/creature/creature-parser.js';
 import { createRig } from '../../src/creature/rig.js';
-import { FIGHTER_DRAWINGS } from './fighter-drawings.js';
+import { FIGHTER_DRAWINGS } from '../../src/fight/fighter-drawings.js';
 
 const SETTINGS = CREATURE_CONFIG.hop;
 const DT = CREATURE_CONFIG.physics.stepMs / 1000;

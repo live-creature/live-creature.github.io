@@ -25,7 +25,8 @@ const DEGENERATE = 1e-9;
  *   na odcinku i odsunięcie od niego z pozy wyjściowej); bends — największe zgięcie (radiany) w węźle node między
  *   odcinkami do sąsiadów node − 1 i node + 1 łańcucha prostego na rysunku; stretch — swobodne wydłużenie i skrócenie
  *   odcinka (0,05 = ±5%)
- * @returns {{ settle: () => void }} settle — jeden przebieg poprawek po wszystkich stawach i odcinkach
+ * @returns {{ settle: () => void, mirror: () => void }} settle — jeden przebieg poprawek po wszystkich stawach
+ *   i odcinkach; mirror — ciało odbito w lustrze, więc stawy odsunięte od osi części leżą odtąd po jej drugiej stronie
  */
 export function createLinks({ positions, masses, widths }, { segments, joints, bends = [], stretch }) {
   const inverse = Float64Array.from(masses, (mass) => 1 / mass);
@@ -168,6 +169,9 @@ export function createLinks({ positions, masses, widths }, { segments, joints, b
       for (let i = 0; i < jointCount; i += 1) settleJoint(i);
       for (let i = 0; i < bendCount; i += 1) settleBend(i);
       for (let i = 0; i < segmentCount; i += 1) settleSegment(i);
+    },
+    mirror() {
+      for (let i = 0; i < jointCount; i += 1) across[i] = -across[i];
     },
   };
 }

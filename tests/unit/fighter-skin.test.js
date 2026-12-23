@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createCreatureRenderer } from '../../src/creature/render/creature-renderer.js';
 import { parseFighter } from '../../src/fight/fighter-parser.js';
 import { createFighterSkin } from '../../src/fight/fighter-skin.js';
-import { drawingOf, FIGHTER_DRAWINGS, line, oval } from './fighter-drawings.js';
+import { drawingOf, FIGHTER_DRAWINGS, line, oval } from '../../src/fight/fighter-drawings.js';
 
 const { detachedArm, ...COMPLETE } = FIGHTER_DRAWINGS;
 const fighterOf = (drawing) => {
@@ -190,4 +190,14 @@ test('ramka tuszu postaci bez skończonych punktów jest odwrócona — scena ni
   const box = { minX: 0, minY: 0, maxX: 0, maxY: 0 };
   skin.inkBounds(box);
   assert.ok(box.minX > box.maxX && box.minY > box.maxY);
+});
+
+test('najcieńsza kreska: cieńsze dostają podaną grubość, grubsze zostają, a tusz zostaje na swoim miejscu', () => {
+  const fighter = fighterOf(FIGHTER_DRAWINGS.dragon);
+  const [plain, thick] = [createFighterSkin(fighter), createFighterSkin(fighter, { minLine: 6 })];
+  plain.strokes.forEach((stroke, i) => {
+    assert.equal(thick.strokes[i].lineWidth, Math.max(6, stroke.lineWidth));
+    assert.deepEqual([...thick.strokes[i].points], [...stroke.points]);
+  });
+  assert.ok(plain.strokes.some(({ lineWidth }) => lineWidth < 6), 'smok ma na arenie kreski cieńsze od najmniejszej');
 });

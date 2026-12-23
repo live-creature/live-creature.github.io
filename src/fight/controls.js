@@ -19,6 +19,11 @@
 // Naciśnięcie odrzucone (przerwa, brak energii, ogłuszenie) przepada: trzymany dalej przycisk nie włączy obrony sam,
 // bo okno parowania ma otwierać decyzja gracza, a nie koniec kary. Obrona i ogłuszenie gaszą też uderzanie —
 // nie atakuje się zza gardy ani wiotkim ciałem.
+// Marsz (E16-08, D-39) to stan, nie działanie: gracz wychyla drążek i zawodnik idzie, dopóki drążek jest wychylony. Nic nie
+// kosztuje i nie jest uderzeniem. Obrona i ogłuszenie go wstrzymują, a prośba zostaje — po nich zawodnik idzie dalej,
+// bez ponownego wychylania drążka. Marsz ma tylko telefon (na komputerze jest mysz), więc nie może dawać przewagi: idący
+// staje na dotkniętym przeciwniku, zamiast go spychać — stojący tracił tak do 3 wielkości w 3 s — a prędkość marszu nie
+// dodaje się do skoku, bo z marszu niósł on o dwie trzecie dalej i mocniej bił (pomiar E16-08).
 // Każde działanie kosztuje energię (E13-02) — ten sam mechanizm co skok stworka Zabawy (createEnergy, K-3): wraca
 // z czasem, w powietrzu prawie wcale, a gdy jej brakuje, ruch całego ciała jest o tyle słabszy. Dotknięta część ugina
 // się zawsze, więc stuknięcie bez energii jest słabe, a nie martwe. Słabe działanie nie jest też uderzeniem: seria
@@ -31,11 +36,12 @@ import { FIGHT_CONFIG } from './fight-config.js';
 
 /**
  * @typedef {{ type: 'tap', x: number, y: number, power?: number } | { type: 'dash', x: number, y: number }
- *   | { type: 'guard', down: boolean, seenAt?: number }} Intent
+ *   | { type: 'guard', down: boolean, seenAt?: number } | { type: 'walk', x: number }} Intent
  *   zamiar gracza (K-6). tap — stuknięcie w punkcie areny z siłą 0…1 z czasu przytrzymania (tapPower); bez power —
  *   krótkie stuknięcie. dash — szarża: punkt areny, w którym gracz puścił procę; naciąg liczy się od środka masy.
  *   guard — obrona: przycisk wciśnięty (down: true) albo puszczony; seenAt — czas świata z obrazu, na który gracz
- *   patrzył, naciskając (jak w poke z K-3), bez niej — teraz
+ *   patrzył, naciskając (jak w poke z K-3), bez niej — teraz. walk — marsz: strona i część pełnej prędkości, od −1
+ *   (w lewo) do 1 (w prawo), obowiązuje do następnego walk; 0 — stój
  */
 
 /**
@@ -84,7 +90,7 @@ export function tapPower(heldS, config = FIGHT_CONFIG) {
  * @param {typeof FIGHT_CONFIG} [config]
  * @returns {{
  *   act: (intent: Intent, hasParried?: boolean) => boolean,
- *   step: () => void,
+ *   step: (foeSide?: number) => void,
  *   striking: (chain: number) => boolean,
  *   attack: () => number,
  *   dashing: () => boolean,
@@ -99,17 +105,18 @@ export function tapPower(heldS, config = FIGHT_CONFIG) {
  *   bez wystrzału (dashVelocity) albo w powietrzu bez energii, ruch w czasie obrony, obrona w przerwie albo bez energii, zamiar ogłuszonego i zamiar
  *   z błędnymi danymi (wpis do dziennika) nic nie zmieniają i nic nie kosztują; hasParried — to spóźnione naciśnięcie
  *   obrony sparowało już cios (hits.rewind), więc nie zostawi przerwy; step — upływ jednego kroku symulacji,
- *   przed krokiem ciała; striking — czy część o tym numerze (K-5) jest teraz uderzająca: przez chwilę po stuknięciu
+ *   przed krokiem ciała; foeSide — po której stronie jest przeciwnik dotknięty w poprzednim kroku (−1 albo 1), 0 — bez
+ *   dotknięcia; striking — czy część o tym numerze (K-5) jest teraz uderzająca: przez chwilę po stuknięciu
  *   i szarży każda ręka i noga, chyba że zabrakło na nie energii (strikeShare); attack — numer ostatniego uderzenia od
  *   resetu (0 — jeszcze żadnego): jedno działanie zadaje najwyżej jeden cios; dashing — czy zawodnik jest w szarży; dashWait — ile przerwy po szarży zostało: 1 tuż po wystrzale,
  *   0 — szarża gotowa; guard — stan obrony: okno parowania, blok albo nic; guardReady — czy naciśnięcie zostałoby teraz przyjęte (po
  *   przerwie, z energią), nie licząc ogłuszenia; guardWait — ile przerwy po nietrafionej
  *   obronie zostało, 1…0; parried — zgłoszenie od ciosów (hits.js), że w otwartym oknie sparowano cios: ta obrona nie
  *   zostawi przerwy; false, gdy okno nie jest otwarte; energy — ile energii zostało, 0…1; reset — stan jak na
- *   starcie: pełna energia, szarża i obrona gotowe, żadna część nie uderza
+ *   starcie: pełna energia, szarża i obrona gotowe, żadna część nie uderza, zawodnik nie idzie
  */
 export function createControls(fighter, body, config = FIGHT_CONFIG) {
-  const { tap, dash, guard, strikeShare } = config.controls;
+  const { tap, dash, guard, walk, strikeShare } = config.controls;
   // Koszty działań są częściami pełnej energii, więc zwykłe pchnięcie mechanizmu to cała energia.
   const energy = createEnergy({ ...config.controls.energy, pushCost: 1 });
   const stepS = body.stepMs / 1000;
@@ -125,6 +132,11 @@ export function createControls(fighter, body, config = FIGHT_CONFIG) {
   let parryUntil = -Infinity; // do kiedy otwarte jest okno parowania
   let guardReadyAt = -Infinity; // koniec przerwy po nietrafionej obronie
   let parriedNow = false; // czy w tej obronie sparowano cios
+  let walkShare = 0; // o jaki marsz prosi gracz, −1…1
+  let pace = 0; // bieżąca prędkość marszu, w jednostkach areny na sekundę
+  let blockedSide = 0; // z której strony marsz zatrzymał przeciwnik
+  let blockedUntil = -Infinity;
+  const center = { x: 0, y: 0 }; // prędkość całego ciała z ostatniego pomiaru (measure)
 
   const guardState = () => (time < parryUntil ? 'parry' : guardHeld ? 'block' : 'none');
 
@@ -169,6 +181,26 @@ export function createControls(fighter, body, config = FIGHT_CONFIG) {
     return true;
   }
 
+  /** Prędkość całego ciała → center. */
+  function measure() {
+    const { masses, velocities } = body;
+    let mass = 0;
+    center.x = 0;
+    center.y = 0;
+    for (let i = 0; i < masses.length; i += 1) {
+      mass += masses[i];
+      center.x += masses[i] * velocities[2 * i];
+      center.y += masses[i] * velocities[2 * i + 1];
+    }
+    center.x /= mass;
+    center.y /= mass;
+  }
+
+  /** Zmienia prędkość całego ciała w poziomie, bez odkształcania go. */
+  function shift(speedX) {
+    for (let i = 0; i < body.velocities.length; i += 2) body.velocities[i] += speedX;
+  }
+
   function tapAt(x, y, power) {
     // Od palca przez środek masy; palec dokładnie w nim — w górę.
     const dx = body.centerX() - x;
@@ -181,7 +213,21 @@ export function createControls(fighter, body, config = FIGHT_CONFIG) {
     // Chybione stuknięcie nic nie kosztuje, więc płaci się dopiero po trafieniu.
     const grounded = body.grounded();
     const share = energy.preview(grounded, cost);
-    if (body.poke(x, y, { reach, strength, whole: share, aim }) === null) return false;
+    // Prędkość, którą stojący ma z samego marszu: skok ją zastępuje, a gdy jest od niej wolniejszy — zostaje marsz.
+    let marching = 0;
+    if (grounded && pace !== 0) {
+      measure();
+      marching = Math.sign(pace) * Math.min(Math.abs(pace), Math.max(0, center.x * Math.sign(pace)));
+      shift(-marching);
+    }
+    const isHit = body.poke(x, y, { reach, strength, whole: share, aim }) !== null;
+    if (marching !== 0) {
+      measure();
+      const missing = isHit ? Math.abs(marching) - center.x * Math.sign(marching) : Math.abs(marching);
+      const isForward = !isHit || center.x * Math.sign(marching) >= 0;
+      if (isForward && missing > 0) shift(Math.sign(marching) * missing);
+    }
+    if (!isHit) return false;
     energy.spend(grounded, cost);
     if (strike(tap.strikeS, share)) dashUntil = -Infinity; // nowe uderzenie nie jest już ciosem z szarży
     return true;
@@ -198,18 +244,25 @@ export function createControls(fighter, body, config = FIGHT_CONFIG) {
     // Wystrzał zastępuje dotychczasowy ruch, a nie dodaje się do niego — szarża ratuje też spadającego. Gdy energii
     // brakuje, ciało przechodzi tylko część drogi od prędkości, którą ma, do prędkości wystrzału: inaczej słaba
     // szarża zatrzymywałaby rozpędzonego zawodnika w miejscu.
-    let [mass, speedX, speedY] = [0, 0, 0];
-    for (let i = 0; i < body.masses.length; i += 1) {
-      mass += body.masses[i];
-      speedX += body.masses[i] * body.velocities[2 * i];
-      speedY += body.masses[i] * body.velocities[2 * i + 1];
-    }
-    speedX /= mass;
-    speedY /= mass;
-    body.launch(speedX + share * (shot.x - speedX), speedY + share * (shot.y - speedY));
+    measure();
+    body.launch(center.x + share * (shot.x - center.x), center.y + share * (shot.y - center.y));
     dashReadyAt = time + dash.cooldownS;
     if (strike(dash.strikeS, share)) dashUntil = time + dash.strikeS;
     return true;
+  }
+
+  /** Rozpędza albo hamuje marsz. W powietrzu nic nie daje: silnik prowadzi stopy tylko na podłożu. */
+  function march(foeSide) {
+    // Zatrzymanie trwa chwilę dłużej niż dotyk: bez tego zawodnik drżałby na granicy styku i po trochu jednak spychał.
+    if (foeSide !== 0) {
+      blockedSide = foeSide;
+      blockedUntil = time + walk.blockS;
+    }
+    const isBlocked = time < blockedUntil && walkShare * blockedSide > 0;
+    const goal = isBlocked || body.isStunned() || guardState() !== 'none' ? 0 : walkShare * walk.speed * fighter.size;
+    const change = walk.accel * fighter.size * stepS;
+    pace = Math.abs(goal - pace) <= change ? goal : pace + Math.sign(goal - pace) * change;
+    body.walk(pace);
   }
 
   return {
@@ -229,6 +282,14 @@ export function createControls(fighter, body, config = FIGHT_CONFIG) {
         // przyjść w tym samym kroku, zanim sterowanie zdjęło obronę.
         return down && body.isStunned() ? false : setGuard(down, seenAt, hasParried);
       }
+      if (type === 'walk') {
+        if (!Number.isFinite(x)) {
+          logger.warn('fight', 'zamiar „walk” bez strony marszu');
+          return false;
+        }
+        walkShare = Math.min(1, Math.max(-1, x));
+        return true;
+      }
       if (type !== 'tap' && type !== 'dash') {
         // Bez treści typu: zamiar przyjdzie też z sieci (E17), dziennik rozróżnia wpisy po treści, a wartość,
         // której nie da się zamienić na napis, rzuciłaby tu wyjątek.
@@ -244,7 +305,7 @@ export function createControls(fighter, body, config = FIGHT_CONFIG) {
       if (body.isStunned() || guardState() !== 'none') return false;
       return type === 'tap' ? tapAt(x, y, Math.min(1, Math.max(0, power))) : dashFrom(x, y);
     },
-    step() {
+    step(foeSide = 0) {
       time += stepS;
       if (body.isStunned()) {
         // Ogłuszony traci obronę od razu; przerwy to nie zostawia — ogłuszenie jest karą samo w sobie. Wiotkie
@@ -259,6 +320,7 @@ export function createControls(fighter, body, config = FIGHT_CONFIG) {
         energy.spend(true, guard.blockDrain * stepS);
         if (energy.level() <= 0) endGuard();
       } else if (state === 'none') energy.step(stepS, body.grounded());
+      march(foeSide);
     },
     striking: (chain) => strikeUntil > time && fighter.chains[chain].strikes,
     attack: () => attack,
@@ -283,6 +345,10 @@ export function createControls(fighter, body, config = FIGHT_CONFIG) {
       parryUntil = -Infinity;
       guardReadyAt = -Infinity;
       parriedNow = false;
+      walkShare = 0;
+      pace = 0;
+      blockedUntil = -Infinity;
+      body.walk(0);
       energy.refill();
     },
   };

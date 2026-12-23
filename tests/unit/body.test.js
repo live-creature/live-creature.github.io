@@ -10,7 +10,7 @@ import { parseDrawing } from '../../src/creature/creature-parser.js';
 import { outlineSupports } from '../../src/creature/physics/supports.js';
 import { parseFighter } from '../../src/fight/fighter-parser.js';
 import { measureBody, seeded } from './body-measure.js';
-import { FIGHTER_DRAWINGS, drawingOf, line, oval } from './fighter-drawings.js';
+import { FIGHTER_DRAWINGS, drawingOf, line, oval } from '../../src/fight/fighter-drawings.js';
 
 const SETTINGS = CREATURE_CONFIG.body;
 const STEP_S = CREATURE_CONFIG.physics.stepMs / 1000;

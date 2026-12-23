@@ -10,6 +10,7 @@ import { logger } from '../utils/logger.js';
 import { createArena, isOut } from './arena.js';
 import { createContacts } from './contacts.js';
 import { createControls } from './controls.js';
+import { createFacing } from './facing.js';
 import { FIGHT_CONFIG } from './fight-config.js';
 import { createFighterBody } from './fighter-body.js';
 import { createHits } from './hits.js';
@@ -25,6 +26,7 @@ import { createHits } from './hits.js';
  *   act: (index: number, intent: import('./controls.js').Intent) => boolean,
  *   update: (elapsedMs: number) => number,
  *   show: (index: number, skin: ReturnType<typeof import('./fighter-skin.js').createFighterSkin>) => void,
+ *   drainFrom: (time: number) => void,
  *   reset: () => void,
  *   time: () => number,
  *   subscribe: (listener: (event: import('./hits.js').FightEvent) => void) => () => void,
@@ -34,7 +36,8 @@ import { createHits } from './hits.js';
  *   jego zawodnika o tym numerze: true, gdy zadziałał; kto wypadł, już nie steruje; update — przesuwa świat o miniony czas
  *   i zwraca liczbę wykonanych kroków; po ciosie walka na chwilę staje: czas gry wtedy nie płynie, a zamiary są
  *   przyjmowane; show — wpisuje do skóry pozę zawodnika na tę chwilę (między krokami ruch jest
- *   równy także na ekranie 144 Hz); reset — wszyscy na miejscach startu, w pozie z rysunku; time — czas świata w
+ *   równy także na ekranie 144 Hz); drainFrom — dogrywka od tej chwili świata, do resetu: życie obu
+ *   ubywa samo, bez zdarzeń, aż do nokautu (hits.js); reset — wszyscy na miejscach startu, w pozie z rysunku; time — czas świata w
  *   sekundach; subscribe — zdarzenia walki (zamrożone), zwraca wypisanie się. Słuchacze dostają je w kolejności, na
  *   końcu update, a nie w środku kroku: wolno im wtedy wołać act i reset (reset
  *   kasuje zdarzenia, które jeszcze czekają)
@@ -67,9 +70,17 @@ export function createFightWorld(fighters, config = FIGHT_CONFIG) {
     count === 2
       ? createContacts(entries[0], entries[1], { ...config.contacts, size: config.arena.fighterSize, dt: stepMs / 1000 / substeps })
       : null; // sam na arenie nie ma z kim się zderzyć
+  const facing = createFacing(entries, (index) => contacts.canTurn(index), config);
   let accumulator = 0;
   let time = 0;
   let frozen = 0; // ile kroków walka jeszcze stoi po ciosie
+  let isTouching = false; // czy w ostatnim kroku zawodnicy się dotykali
+  const touch = (chainA, chainB, speed, x, y) => {
+    isTouching = true;
+    hits.touch(chainA, chainB, speed, x, y);
+  };
+  /** Po której stronie zawodnika jest dotknięty przeciwnik; 0 — nie dotyka. */
+  const foeSide = (index) => (!isTouching ? 0 : entries[1 - index].body.centerX() >= entries[index].body.centerX() ? 1 : -1);
   let isStill = false; // od zatrzymania nie było kroku: poza jest gotowa, bez wygładzania między krokami
 
   function reset() {
@@ -78,19 +89,22 @@ export function createFightWorld(fighters, config = FIGHT_CONFIG) {
       steering[index].reset();
       out[index] = false;
     });
+    facing.reset();
     hits.reset();
     contacts?.reset();
     events.length = 0; // zdarzenia, których słuchacze jeszcze nie dostali, są z poprzedniej rundy
     accumulator = 0;
     frozen = 0;
+    isTouching = false;
     isStill = false;
   }
   reset();
 
   function step() {
     isStill = false;
+    facing.step();
     for (let i = 0; i < count; i += 1) {
-      steering[i].step();
+      steering[i].step(foeSide(i));
       const repaired = entries[i].body.prepare();
       // Zdrowe ciało nie wymaga napraw: to błąd kodu, który je ruszał, więc ma zostawić ślad (§4.1).
       if (repaired > 0) logger.warn('fight', `wartości nieskończone w ciele zawodnika ${i} — naprawione węzły: ${repaired}`);
@@ -106,7 +120,8 @@ export function createFightWorld(fighters, config = FIGHT_CONFIG) {
       for (let i = 0; i < count; i += 1) entries[i].body.finish();
     }
     time += stepMs / 1000;
-    contacts?.collect(hits.touch);
+    isTouching = false;
+    contacts?.collect(touch);
     // Zatrzymanie liczy się w krokach, a nie w klatkach, więc podział czasu na klatki nie zmienia walki.
     frozen = Math.round((1000 * hits.step(time)) / stepMs);
     isStill = frozen > 0;
@@ -165,6 +180,7 @@ export function createFightWorld(fighters, config = FIGHT_CONFIG) {
     show(index, skin) {
       entries[index].body.show(skin, isStill ? 1 : accumulator / stepMs);
     },
+    drainFrom: hits.drainFrom,
     reset,
     time: () => time,
     subscribe(listener) {

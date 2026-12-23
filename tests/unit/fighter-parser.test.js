@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createSkin } from '../../src/creature/skin.js';
 import { FIGHT_CONFIG } from '../../src/fight/fight-config.js';
 import { parseFighter, parseSketch } from '../../src/fight/fighter-parser.js';
-import { drawingOf, FIGHTER_DRAWINGS, line, LONG_NECK, oval } from './fighter-drawings.js';
+import { drawingOf, FIGHTER_DRAWINGS, line, LONG_NECK, oval } from '../../src/fight/fighter-drawings.js';
 import { measureShape } from './fighter-shape-measure.js';
 
 const { detachedArm, ...COMPLETE } = FIGHTER_DRAWINGS;

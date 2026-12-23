@@ -11,7 +11,7 @@ import { CREATURE_CONFIG } from '../../src/creature/creature-config.js';
 import { parseDrawing } from '../../src/creature/creature-parser.js';
 import { createRig } from '../../src/creature/rig.js';
 import { seeded } from './body-measure.js';
-import { FIGHTER_DRAWINGS } from './fighter-drawings.js';
+import { FIGHTER_DRAWINGS } from '../../src/fight/fighter-drawings.js';
 
 const STEP_MS = CREATURE_CONFIG.physics.stepMs;
 const STEP_S = STEP_MS / 1000;

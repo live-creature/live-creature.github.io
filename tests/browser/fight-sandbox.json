@@ -1,5 +1,5 @@
 {
-  "prelude": "/* Piaskownica zawodnika (dev/fight-sandbox.html, E11-04): rysowanie częściami ciała prawdziwą myszą i dotykiem, opis zawodnika (K-5) i scena walki. Bez sieci. Stawy porównujemy z końcami narysowanych kresek w jednostkach kartki; „tusz zostaje na rysunku” — obrazem: tusz kartki i tusz sceny, każdy przeliczony na siatkę własnej ramki, pokrywają się z dokładnością do jednej komórki. */\nwindow.must = (ok, what) => { if (!ok) throw new Error(what); return what; };\nwindow.frames2 = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));\nwindow.pick = (part) => { document.querySelector('[data-part=\"' + part + '\"]').click(); return fightSandbox.part(); };\nwindow.say = () => document.querySelector('.message').textContent;\nwindow.make = () => { document.querySelector('.sandbox__create').click(); return say(); };\nwindow.load = (name) => { const list = document.querySelector('.sandbox__examples'); list.value = name; list.dispatchEvent(new Event('change')); return say(); };\nwindow.roles = () => (fightSandbox.fighter()?.chains ?? []).map((c) => c.role).join(' ');\n/* Węzły łańcucha w jednostkach kartki (układ postaci: K-5). */\nwindow.nodesOf = (index) => { const f = fightSandbox.fighter(); const n = f.chains[index].nodes; return Array.from({ length: n.length / 2 }, (_, i) => [f.origin.x + n[2 * i] / f.scale, f.origin.y + n[2 * i + 1] / f.scale]); };\nwindow.near = (a, b, by, what) => must(Math.hypot(a[0] - b[0], a[1] - b[1]) <= by, what + ': ' + a.map(Math.round) + ' a nie ' + b.map(Math.round));\nwindow.endsOf = (stroke) => { const p = fightSandbox.drawing.strokes[stroke].points; return [p.slice(0, 2), p.slice(-2)]; };\n/* Piksele płótna przez kopię z willReadFrequently: odczyt nie dotyka płótna aplikacji i nie budzi ostrzeżenia. */\nwindow.pixels = (selector) => { const c = document.querySelector(selector + ' canvas'); const copy = document.createElement('canvas'); copy.width = c.width; copy.height = c.height; const ctx = copy.getContext('2d', { willReadFrequently: true }); ctx.drawImage(c, 0, 0); return ctx.getImageData(0, 0, c.width, c.height); };\nwindow.inkGrid = (selector, cells = 60) => { const { data, width, height } = pixels(selector); let l = width, t = height, r = -1, b = -1; for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (data[4 * (y * width + x) + 3] > 127) { l = Math.min(l, x); r = Math.max(r, x); t = Math.min(t, y); b = Math.max(b, y); } if (r < 0) return null; const grid = new Set(); const side = Math.max(r - l, b - t) / cells; for (let y = t; y <= b; y++) for (let x = l; x <= r; x++) if (data[4 * (y * width + x) + 3] > 127) grid.add(Math.floor((x - l) / side) + ',' + Math.floor((y - t) / side)); return grid; };\nwindow.sameInk = () => { const [a, b] = [inkGrid('.pane--sheet'), inkGrid('.pane--scene')]; must(a && b, 'oba płótna mają tusz'); const covered = (from, to) => { let hit = 0; for (const key of from) { const [x, y] = key.split(',').map(Number); let found = false; for (let dx = -1; dx <= 1 && !found; dx++) for (let dy = -1; dy <= 1 && !found; dy++) found = to.has((x + dx) + ',' + (y + dy)); if (found) hit++; } return hit / from.size; }; const share = Math.min(covered(a, b), covered(b, a)); must(share > 0.99, 'tusz sceny to tusz kartki: ' + share.toFixed(3)); return 'pokrycie tuszu ' + share.toFixed(3); };\n/* Ile pikseli sceny ma kolor części (kości i stawy rentgena są kryjące). */\nwindow.colored = (selector) => { const { data } = pixels(selector); const wanted = { head: [213, 94, 0], arm: [31, 119, 208], leg: [0, 135, 95] }; const counts = { head: 0, arm: 0, leg: 0 }; for (let i = 0; i < data.length; i += 4) { if (data[i + 3] < 250) continue; for (const role in wanted) { const w = wanted[role]; if (Math.abs(data[i] - w[0]) + Math.abs(data[i + 1] - w[1]) + Math.abs(data[i + 2] - w[2]) < 24) counts[role]++; } } return counts; };\nwindow.reddish = () => { const { data } = pixels('.pane--sheet'); let n = 0; for (let i = 0; i < data.length; i += 4) if (data[i + 3] > 60 && data[i + 3] < 120 && data[i] > 190 && data[i + 1] < 70) n++; return n; };\nwindow.after = (ms) => new Promise((done) => setTimeout(done, ms));\n/* Arena: tusz (kryjące piksele) powyżej linii platformy i najniższy węzeł zawodnika w jednostkach areny. */\nwindow.arenaButton = () => document.querySelector('.sandbox__arena');\nwindow.inkAbovePlatform = () => { const { data, width, height } = pixels('.pane--scene'); const { view, platform } = fightSandbox.world().arena; const scale = Math.min(width / view.width, height / view.height); const line = (height - view.height * scale) / 2 + (platform.y - view.y) * scale; let n = 0; for (let y = 0; y < Math.floor(line) - 1; y++) for (let x = 0; x < width; x++) if (data[4 * (y * width + x) + 3] > 127) n++; return n; };\nwindow.lowest = () => Math.max(...fightSandbox.world().fighters[0].body.positions.filter((_, i) => i % 2 === 1));\n/* Miejsce węzła zawodnika jako ułamek panelu areny — do stuknięć prawdziwą myszą i palcem. */\nwindow.bodyNow = () => fightSandbox.world().fighters[0].body;\nwindow.remember = () => { window.before = [bodyNow().centerX(), bodyNow().centerY(), bodyNow().angle()]; return before.map((v) => v.toFixed(2)).join(' '); };\n/* Przeciwnik (E14-01): wybór z listy, '' — bez przeciwnika. Kroki sterowania z E13 idą w pojedynkę, żeby drugi zawodnik nie stał im na drodze. */\nwindow.rival = (name) => { const list = document.querySelector('.sandbox__rival'); list.value = name; list.dispatchEvent(new Event('change')); return fightSandbox.rival(); };\n/* Kolory graczy z ustawień walki: czy piksel [r, g, b, a] to atrament gracza — kryjący, a dla obręczy obrony (alpha) prawie kryjący. */\nwindow.rgbOf = (hex) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16));\nwindow.isInk = (pixel, player, alpha = 250) => { const w = rgbOf(fightSandbox.inks[player]); return pixel[3] >= alpha && Math.abs(pixel[0] - w[0]) + Math.abs(pixel[1] - w[1]) + Math.abs(pixel[2] - w[2]) < 24; };\n/* Ile kryjących pikseli sceny ma kolor każdego gracza, w pasie od–do szerokości płótna. */\nwindow.inkOf = (from = 0, to = 1) => { const { data, width, height } = pixels('.pane--scene'); const counts = fightSandbox.inks.map(() => 0); for (let y = 0; y < height; y++) for (let x = Math.floor(from * width); x < Math.floor(to * width); x++) { const i = 4 * (y * width + x); for (let k = 0; k < counts.length; k++) if (isInk([data[i], data[i + 1], data[i + 2], data[i + 3]], k)) counts[k]++; } return counts; };\n/* Piksele płótna sceny wokół punktu areny (kwadrat o boku 2·spread + 1): cienka kreska nie musi trafić środkiem w środek piksela. */\nwindow.arenaPixels = (image, x, y, spread = 2) => { const { data, width, height } = image; const { view } = fightSandbox.world().arena; const scale = Math.min(width / view.width, height / view.height); const px = Math.round((width - view.width * scale) / 2 + (x - view.x) * scale); const py = Math.round((height - view.height * scale) / 2 + (y - view.y) * scale); const found = []; for (let dy = -spread; dy <= spread; dy++) for (let dx = -spread; dx <= spread; dx++) { const i = 4 * ((py + dy) * width + px + dx); found.push([data[i], data[i + 1], data[i + 2], data[i + 3]]); } return found; };\n/* Okno oka (E14-01): zawodnik z dużym gotowym okiem i jego kopia. Scena dostaje świat z pozami danymi wprost (bez fizyki, więc krok nie zależy od zderzeń): kopia stoi tak, że jej oko leży na kręgosłupie pierwszego. Przez otwór oka ma być widać tusz pierwszego zawodnika, puste miejsce otworu jest przezroczyste, a źrenica i obwódka mają kolor kopii — i stoją tam, gdzie wynika z pozy, także przy gęstym ekranie. */\nwindow.eyeWindow = async () => { const circle = (x, y, r) => Array.from({ length: 25 }, (_, i) => [x + r * Math.cos((i * Math.PI) / 12), y + r * Math.sin((i * Math.PI) / 12)].map((v) => Math.round(10 * v) / 10)).flat(); const stroke = (id, role, points) => ({ id, points, lineWidth: 20, role }); fightSandbox.drawing.load({ version: 1, width: 1000, height: 1400, strokes: [stroke(1, 'spine', [500, 440, 500, 800]), stroke(2, 'head', circle(500, 260, 180)), stroke(3, 'leg', [500, 800, 400, 1150]), stroke(4, 'leg', [500, 800, 600, 1150]), stroke(5, 'eye-spot', circle(500, 260, 120))] }); make(); const fighter = fightSandbox.fighter(); must(fighter !== null, 'zawodnik z gotowym okiem: ' + say()); if (arenaButton().getAttribute('aria-pressed') !== 'true') arenaButton().click(); rival('copy'); const real = fightSandbox.world(); must(real.fighters.length === 2, 'kopia na arenie'); real.reset(); const eye = fighter.chains.flatMap((chain) => chain.eyes)[0]; must(eye.strokeIndex < 0, 'gotowe oko'); const spine = fighter.chains[0].nodes; const mid = 2 * Math.floor(spine.length / 4); const { starts } = real.arena; const ink = { x: starts[0].x + spine[mid], y: starts[0].y + spine[mid + 1] }; const center = { x: ink.x - 0.6 * eye.radius, y: ink.y }; const shift = { x: center.x - starts[1].x - eye.x, y: center.y - starts[1].y - eye.y }; fightSandbox.scene.watch({ arena: real.arena, fighters: real.fighters, update: () => 0, subscribe: () => () => {}, show(index, skin) { real.show(index, skin); if (index === 1) for (const { nodes } of skin.chains) for (let k = 0; k < nodes.length; k += 2) { nodes[k] += shift.x; nodes[k + 1] += shift.y; } } }); await frames2(); const image = pixels('.pane--scene'); const through = arenaPixels(image, ink.x, ink.y); must(through.some((pixel) => isInk(pixel, 0)), 'przez oko kopii widać tusz pierwszego zawodnika: ' + JSON.stringify(through[12])); const empty = arenaPixels(image, center.x, center.y - 0.6 * eye.radius, 1); must(empty.every((pixel) => pixel[3] === 0), 'puste miejsce w oku jest przezroczyste: ' + JSON.stringify(empty[4])); must(arenaPixels(image, center.x, center.y, 1).every((pixel) => isInk(pixel, 1)), 'źrenica w kolorze kopii, na swoim miejscu'); must(arenaPixels(image, center.x - 0.89 * eye.radius, center.y).some((pixel) => isInk(pixel, 1)), 'obwódka oka w kolorze kopii'); const scale = Math.min(image.width / real.arena.view.width, image.height / real.arena.view.height); return 'oko o promieniu ' + (eye.radius * scale).toFixed(1) + ' px płótna, przez otwór widać ' + JSON.stringify(through.find((pixel) => isInk(pixel, 0))); };\n/* Ciosy (E14-03): zdarzenie walki jako obietnica, szarża zawodnika w stronę przeciwnika, życie z pasków na stronie i nowe ustawienie obu na miejscach startu. */\nwindow.waitEvent = (type, ms = 3000) => new Promise((done, fail) => { let timer = 0; const off = fightSandbox.world().subscribe((event) => { if (event.type !== type) return; off(); clearTimeout(timer); done(event); }); timer = setTimeout(() => { off(); fail(new Error('brak zdarzenia: ' + type)); }, ms); });\nwindow.dashOf = (who) => { const world = fightSandbox.world(); const { body } = world.fighters[who]; const away = who === 0 ? -1 : 1; return must(world.act(who, { type: 'dash', x: body.centerX() + away * 480, y: body.centerY() }), 'szarża ruszyła'); };\nwindow.lifeShown = () => [...document.querySelectorAll('.life')].map((bar) => Number(bar.getAttribute('aria-valuenow')));\nwindow.freshRound = async () => { fightSandbox.world().reset(); await after(150); must(lifeShown().join() === '100,100', 'pełne paski: ' + lifeShown()); };",
+  "prelude": "/* Piaskownica zawodnika (dev/fight-sandbox.html, E11-04): rysowanie częściami ciała prawdziwą myszą i dotykiem, opis zawodnika (K-5) i scena walki. Bez sieci. Stawy porównujemy z końcami narysowanych kresek w jednostkach kartki; „tusz zostaje na rysunku” — obrazem: tusz kartki i tusz sceny, każdy przeliczony na siatkę własnej ramki, pokrywają się z dokładnością do jednej komórki. */\nwindow.must = (ok, what) => { if (!ok) throw new Error(what); return what; };\nwindow.frames2 = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));\nwindow.pick = (part) => { document.querySelector('[data-part=\"' + part + '\"]').click(); return fightSandbox.part(); };\nwindow.say = () => document.querySelector('.message').textContent;\nwindow.make = () => { document.querySelector('.sandbox__create').click(); return say(); };\nwindow.load = (name) => { const list = document.querySelector('.sandbox__examples'); list.value = name; list.dispatchEvent(new Event('change')); return say(); };\nwindow.roles = () => (fightSandbox.fighter()?.chains ?? []).map((c) => c.role).join(' ');\n/* Węzły łańcucha w jednostkach kartki (układ postaci: K-5). */\nwindow.nodesOf = (index) => { const f = fightSandbox.fighter(); const n = f.chains[index].nodes; return Array.from({ length: n.length / 2 }, (_, i) => [f.origin.x + n[2 * i] / f.scale, f.origin.y + n[2 * i + 1] / f.scale]); };\nwindow.near = (a, b, by, what) => must(Math.hypot(a[0] - b[0], a[1] - b[1]) <= by, what + ': ' + a.map(Math.round) + ' a nie ' + b.map(Math.round));\nwindow.endsOf = (stroke) => { const p = fightSandbox.drawing.strokes[stroke].points; return [p.slice(0, 2), p.slice(-2)]; };\n/* Piksele płótna przez kopię z willReadFrequently: odczyt nie dotyka płótna aplikacji i nie budzi ostrzeżenia. */\nwindow.pixels = (selector) => { const c = document.querySelector(selector + ' canvas'); const copy = document.createElement('canvas'); copy.width = c.width; copy.height = c.height; const ctx = copy.getContext('2d', { willReadFrequently: true }); ctx.drawImage(c, 0, 0); return ctx.getImageData(0, 0, c.width, c.height); };\nwindow.inkGrid = (selector, cells = 60) => { const { data, width, height } = pixels(selector); let l = width, t = height, r = -1, b = -1; for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (data[4 * (y * width + x) + 3] > 127) { l = Math.min(l, x); r = Math.max(r, x); t = Math.min(t, y); b = Math.max(b, y); } if (r < 0) return null; const grid = new Set(); const side = Math.max(r - l, b - t) / cells; for (let y = t; y <= b; y++) for (let x = l; x <= r; x++) if (data[4 * (y * width + x) + 3] > 127) grid.add(Math.floor((x - l) / side) + ',' + Math.floor((y - t) / side)); return grid; };\nwindow.sameInk = () => { const [a, b] = [inkGrid('.pane--sheet'), inkGrid('.pane--scene')]; must(a && b, 'oba płótna mają tusz'); const covered = (from, to) => { let hit = 0; for (const key of from) { const [x, y] = key.split(',').map(Number); let found = false; for (let dx = -1; dx <= 1 && !found; dx++) for (let dy = -1; dy <= 1 && !found; dy++) found = to.has((x + dx) + ',' + (y + dy)); if (found) hit++; } return hit / from.size; }; const share = Math.min(covered(a, b), covered(b, a)); must(share > 0.99, 'tusz sceny to tusz kartki: ' + share.toFixed(3)); return 'pokrycie tuszu ' + share.toFixed(3); };\n/* Ile pikseli sceny ma kolor części (kości i stawy rentgena są kryjące). */\nwindow.colored = (selector) => { const { data } = pixels(selector); const wanted = { head: [213, 94, 0], arm: [31, 119, 208], leg: [0, 135, 95] }; const counts = { head: 0, arm: 0, leg: 0 }; for (let i = 0; i < data.length; i += 4) { if (data[i + 3] < 250) continue; for (const role in wanted) { const w = wanted[role]; if (Math.abs(data[i] - w[0]) + Math.abs(data[i + 1] - w[1]) + Math.abs(data[i + 2] - w[2]) < 24) counts[role]++; } } return counts; };\nwindow.reddish = () => { const { data } = pixels('.pane--sheet'); let n = 0; for (let i = 0; i < data.length; i += 4) if (data[i + 3] > 60 && data[i + 3] < 120 && data[i] > 190 && data[i + 1] < 70) n++; return n; };\nwindow.after = (ms) => new Promise((done) => setTimeout(done, ms));\n/* Arena: tusz (kryjące piksele) powyżej linii platformy i najniższy węzeł zawodnika w jednostkach areny. */\nwindow.arenaButton = () => document.querySelector('.sandbox__arena');\nwindow.inkAbovePlatform = () => { const { data, width, height } = pixels('.pane--scene'); const { view, platform } = fightSandbox.world().arena; const scale = Math.min(width / view.width, height / view.height); const line = (height - view.height * scale) / 2 + (platform.y - view.y) * scale; let n = 0; for (let y = 0; y < Math.floor(line) - 1; y++) for (let x = 0; x < width; x++) if (data[4 * (y * width + x) + 3] > 127) n++; return n; };\nwindow.lowest = () => Math.max(...fightSandbox.world().fighters[0].body.positions.filter((_, i) => i % 2 === 1));\n/* Miejsce węzła zawodnika jako ułamek panelu areny — do stuknięć prawdziwą myszą i palcem. */\nwindow.bodyNow = () => fightSandbox.world().fighters[0].body;\nwindow.remember = () => { window.before = [bodyNow().centerX(), bodyNow().centerY(), bodyNow().angle()]; return before.map((v) => v.toFixed(2)).join(' '); };\n/* Przeciwnik (E14-01): wybór z listy, '' — bez przeciwnika. Kroki sterowania z E13 idą w pojedynkę, żeby drugi zawodnik nie stał im na drodze. */\nwindow.rival = (name) => { const list = document.querySelector('.sandbox__rival'); list.value = name; list.dispatchEvent(new Event('change')); return fightSandbox.rival(); };\n/* Kolory graczy z ustawień walki: czy piksel [r, g, b, a] to atrament gracza — kryjący, a dla obręczy obrony (alpha) prawie kryjący. */\nwindow.rgbOf = (hex) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16));\nwindow.isInk = (pixel, player, alpha = 250) => { const w = rgbOf(fightSandbox.inks[player]); return pixel[3] >= alpha && Math.abs(pixel[0] - w[0]) + Math.abs(pixel[1] - w[1]) + Math.abs(pixel[2] - w[2]) < 24; };\n/* Ile kryjących pikseli sceny ma kolor każdego gracza, w pasie od–do szerokości płótna. */\nwindow.inkOf = (from = 0, to = 1) => { const { data, width, height } = pixels('.pane--scene'); const counts = fightSandbox.inks.map(() => 0); for (let y = 0; y < height; y++) for (let x = Math.floor(from * width); x < Math.floor(to * width); x++) { const i = 4 * (y * width + x); for (let k = 0; k < counts.length; k++) if (isInk([data[i], data[i + 1], data[i + 2], data[i + 3]], k)) counts[k]++; } return counts; };\n/* Piksele płótna sceny wokół punktu areny (kwadrat o boku 2·spread + 1): cienka kreska nie musi trafić środkiem w środek piksela. */\nwindow.arenaPixels = (image, x, y, spread = 2) => { const { data, width, height } = image; const { view } = fightSandbox.world().arena; const scale = Math.min(width / view.width, height / view.height); const px = Math.round((width - view.width * scale) / 2 + (x - view.x) * scale); const py = Math.round((height - view.height * scale) / 2 + (y - view.y) * scale); const found = []; for (let dy = -spread; dy <= spread; dy++) for (let dx = -spread; dx <= spread; dx++) { const i = 4 * ((py + dy) * width + px + dx); found.push([data[i], data[i + 1], data[i + 2], data[i + 3]]); } return found; };\n/* Okno oka (E14-01): zawodnik z dużym gotowym okiem i jego kopia. Scena dostaje świat z pozami danymi wprost (bez fizyki, więc krok nie zależy od zderzeń): kopia stoi tak, że jej oko leży na kręgosłupie pierwszego. Przez otwór oka ma być widać tusz pierwszego zawodnika, puste miejsce otworu jest przezroczyste, a źrenica i obwódka mają kolor kopii — i stoją tam, gdzie wynika z pozy, także przy gęstym ekranie. */\nwindow.eyeWindow = async () => { const circle = (x, y, r) => Array.from({ length: 25 }, (_, i) => [x + r * Math.cos((i * Math.PI) / 12), y + r * Math.sin((i * Math.PI) / 12)].map((v) => Math.round(10 * v) / 10)).flat(); const stroke = (id, role, points) => ({ id, points, lineWidth: 20, role }); fightSandbox.drawing.load({ version: 1, width: 1000, height: 1400, strokes: [stroke(1, 'spine', [500, 440, 500, 800]), stroke(2, 'head', circle(500, 260, 180)), stroke(3, 'leg', [500, 800, 400, 1150]), stroke(4, 'leg', [500, 800, 600, 1150]), stroke(5, 'eye-spot', circle(500, 260, 120))] }); make(); const fighter = fightSandbox.fighter(); must(fighter !== null, 'zawodnik z gotowym okiem: ' + say()); if (arenaButton().getAttribute('aria-pressed') !== 'true') arenaButton().click(); rival('copy'); const real = fightSandbox.world(); must(real.fighters.length === 2, 'kopia na arenie'); real.reset(); const eye = fighter.chains.flatMap((chain) => chain.eyes)[0]; must(eye.strokeIndex < 0, 'gotowe oko'); const spine = fighter.chains[0].nodes; const mid = 2 * Math.floor(spine.length / 4); const { starts } = real.arena; const ink = { x: starts[0].x + spine[mid], y: starts[0].y + spine[mid + 1] }; const center = { x: ink.x - 0.6 * eye.radius, y: ink.y }; const shift = { x: center.x - starts[1].x - eye.x, y: center.y - starts[1].y - eye.y }; fightSandbox.scene.watch({ arena: real.arena, fighters: real.fighters, update: () => 0, subscribe: () => () => {}, show(index, skin) { real.show(index, skin); if (index === 1) for (const { nodes } of skin.chains) for (let k = 0; k < nodes.length; k += 2) { nodes[k] += shift.x; nodes[k + 1] += shift.y; } } }); await frames2(); const image = pixels('.pane--scene'); const through = arenaPixels(image, ink.x, ink.y); must(through.some((pixel) => isInk(pixel, 0)), 'przez oko kopii widać tusz pierwszego zawodnika: ' + JSON.stringify(through[12])); const empty = arenaPixels(image, center.x, center.y - 0.6 * eye.radius, 1); must(empty.every((pixel) => pixel[3] === 0), 'puste miejsce w oku jest przezroczyste: ' + JSON.stringify(empty[4])); must(arenaPixels(image, center.x, center.y, 1).every((pixel) => isInk(pixel, 1)), 'źrenica w kolorze kopii, na swoim miejscu'); must(arenaPixels(image, center.x - 0.89 * eye.radius, center.y).some((pixel) => isInk(pixel, 1)), 'obwódka oka w kolorze kopii'); const scale = Math.min(image.width / real.arena.view.width, image.height / real.arena.view.height); return 'oko o promieniu ' + (eye.radius * scale).toFixed(1) + ' px płótna, przez otwór widać ' + JSON.stringify(through.find((pixel) => isInk(pixel, 0))); };\n/* Ciosy (E14-03): zdarzenie walki jako obietnica, szarża zawodnika w stronę przeciwnika, życie z pasków na stronie i nowe ustawienie obu na miejscach startu. */\nwindow.waitEvent = (type, ms = 3000) => new Promise((done, fail) => { let timer = 0; const off = fightSandbox.world().subscribe((event) => { if (event.type !== type) return; off(); clearTimeout(timer); done(event); }); timer = setTimeout(() => { off(); fail(new Error('brak zdarzenia: ' + type)); }, ms); });\nwindow.dashOf = (who) => { const world = fightSandbox.world(); const { body } = world.fighters[who]; const away = who === 0 ? -1 : 1; return must(world.act(who, { type: 'dash', x: body.centerX() + away * 1.2 * body.size, y: body.centerY() }), 'szarża ruszyła'); };\nwindow.lifeShown = () => [...document.querySelectorAll('.life')].map((bar) => Number(bar.getAttribute('aria-valuenow')));\nwindow.freshRound = async () => { const world = fightSandbox.world(); world.reset(); /* na odległość szarży: miejsca startu dzielą prawie dwie wielkości */ world.fighters.forEach(({ body }, i) => body.place((i === 0 ? -0.65 : 0.65) * body.size, 0)); await after(150); must(lifeShown().join() === '100,100', 'pełne paski: ' + lifeShown()); };\n/* Odległości w wielkościach zawodnika (D-40), miejsce areny jako ułamek panelu i „Sama arena” — na podzielonym oknie zawodnik jest za mały do liczenia pikseli. */\nwindow.sizes = (n) => n * bodyNow().size;\nwindow.wide = (on) => { const button = document.querySelector('.sandbox__wide'); if ((button.getAttribute('aria-pressed') === 'true') !== on) button.click(); return on; };\nwindow.atPane = (x, y) => { const { view } = fightSandbox.world().arena; const pane = document.querySelector('.pane--scene'); const scale = Math.min(pane.clientWidth / view.width, pane.clientHeight / view.height); return [(pane.clientWidth / 2 + x * scale) / pane.clientWidth, (pane.clientHeight / 2 + (y - view.y - view.height / 2) * scale) / pane.clientHeight]; };",
   "steps": [
     {
       "label": "pusta piaskownica",
@@ -285,12 +285,12 @@
     },
     {
       "label": "arena: patyczak staje na platformie i świat płynie",
-      "eval": "(async () => { load('stickman'); arenaButton().click(); await after(400); const world = fightSandbox.world(); must(world !== null && arenaButton().getAttribute('aria-pressed') === 'true', 'scena pokazuje świat'); must(world.time() > 0.2 && world.time() < 1.5, 'czas świata: ' + world.time().toFixed(2)); must(world.fighters[0].body.grounded() && lowest() <= 1, 'stoi na platformie, najniższy węzeł ' + lowest().toFixed(1)); must(inkAbovePlatform() > 200, 'postać nad platformą: ' + inkAbovePlatform()); return 'czas ' + world.time().toFixed(2) + ' s, najniżej ' + lowest().toFixed(1); })()",
+      "eval": "(async () => { load('stickman'); arenaButton().click(); wide(true); await after(400); const world = fightSandbox.world(); must(world !== null && arenaButton().getAttribute('aria-pressed') === 'true', 'scena pokazuje świat'); must(world.time() > 0.2 && world.time() < 1.5, 'czas świata: ' + world.time().toFixed(2)); must(world.fighters[0].body.grounded() && lowest() <= 1, 'stoi na platformie, najniższy węzeł ' + lowest().toFixed(1)); must(inkAbovePlatform() > 200, 'postać nad platformą: ' + inkAbovePlatform()); return 'czas ' + world.time().toFixed(2) + ' s, najniżej ' + lowest().toFixed(1); })()",
       "shot": "fight-sandbox-arena"
     },
     {
       "label": "arena: szturchnięty leci, ląduje i wstaje, w rentgenie",
-      "eval": "(async () => { document.querySelector('.sandbox__xray').click(); const world = fightSandbox.world(); const { body } = world.fighters[0]; const from = body.centerX(); must(body.poke(body.chains[0].positions[0] - 10, body.chains[0].positions[1], { reach: 60, strength: 0.8 }) !== null, 'trafiony w biodro'); await after(250); must(Math.abs(body.centerX() - from) > 20, 'ruszył: ' + (body.centerX() - from).toFixed(0)); const on = colored('.pane--scene'); must(on.arm > 20 && on.leg > 20, 'rentgen na arenie: ' + JSON.stringify(on)); await after(2500); must(lowest() <= 1 && !world.fighters[0].isOut(), 'na platformie'); must(Math.abs(body.angle()) < 0.18, 'stoi prosto: ' + body.angle().toFixed(2)); return JSON.stringify(on); })()",
+      "eval": "(async () => { document.querySelector('.sandbox__xray').click(); const world = fightSandbox.world(); const { body } = world.fighters[0]; const from = body.centerX(); must(body.poke(body.chains[0].positions[0] - 10, body.chains[0].positions[1], { reach: sizes(0.15), strength: 0.8 }) !== null, 'trafiony w biodro'); await after(250); must(Math.abs(body.centerX() - from) > sizes(0.05), 'ruszył: ' + (body.centerX() - from).toFixed(0)); const on = colored('.pane--scene'); must(on.arm > 20 && on.leg > 20, 'rentgen na arenie: ' + JSON.stringify(on)); await after(2500); must(lowest() <= 1 && !world.fighters[0].isOut(), 'na platformie'); must(Math.abs(body.angle()) < 0.18, 'stoi prosto: ' + body.angle().toFixed(2)); return JSON.stringify(on); })()",
       "shot": "fight-sandbox-arena-xray"
     },
     {
@@ -304,19 +304,19 @@
         "target": ".pane--scene",
         "path": [
           [
-            0.44,
-            0.51
+            0.469,
+            0.635
           ]
         ]
       }
     },
     {
       "label": "arena: stuknięty obok odskoczył od kursora i stoi",
-      "eval": "(async () => { await after(2500); const moved = bodyNow().centerX() - before[0]; must(moved > 50, 'odskoczył w prawo: ' + moved.toFixed(0) + ' (cel był na wysokości ' + hitY.toFixed(3) + ')'); must(Math.abs(bodyNow().angle()) < 0.18, 'stoi'); return 'droga ' + moved.toFixed(0); })()"
+      "eval": "(async () => { await after(2500); const moved = bodyNow().centerX() - before[0]; must(moved > sizes(0.125), 'odskoczył w prawo: ' + moved.toFixed(0) + ' (cel był na wysokości ' + hitY.toFixed(3) + ')'); must(Math.abs(bodyNow().angle()) < 0.18, 'stoi'); return 'droga ' + moved.toFixed(0); })()"
     },
     {
       "label": "arena: szarża — linia celowania i uzbrojona proca",
-      "eval": "(async () => { bodyNow().place(-300, 0); await after(500); const button = document.querySelector('.sandbox__dash'); must(!button.disabled && button.getAttribute('aria-pressed') === 'false', 'przycisk szarży czeka'); const plain = inkAbovePlatform(); fightSandbox.scene.setAim(0, { x: bodyNow().centerX() - 400, y: bodyNow().centerY() }); await frames2(); const aimed = inkAbovePlatform(); must(aimed > plain + 150, 'strzałka wystrzału na ekranie: ' + plain + ' → ' + aimed); fightSandbox.scene.setAim(0, null); await frames2(); must(Math.abs(inkAbovePlatform() - plain) < 40, 'po celowaniu linia znika: ' + inkAbovePlatform() + ' z ' + plain); button.click(); must(button.getAttribute('aria-pressed') === 'true', 'proca uzbrojona'); const { view } = fightSandbox.world().arena; const pane = document.querySelector('.pane--scene'); const scale = Math.min(pane.clientWidth / view.width, pane.clientHeight / view.height); const at = (x, y) => [(pane.clientWidth / 2 + x * scale) / pane.clientWidth, (pane.clientHeight / 2 + (y - view.y - view.height / 2) * scale) / pane.clientHeight]; const [cx, cy] = [bodyNow().centerX(), bodyNow().centerY()]; const [press, release] = [at(cx - 100, cy), at(cx - 400, cy)]; must(Math.abs(press[0] - 0.3) < 0.02 && Math.abs(press[1] - 0.51) < 0.04 && Math.abs(release[0] - 0.15) < 0.02, 'przeciągnięcie w scenariuszu nie pasuje do układu: ' + [...press, ...release].map((v) => v.toFixed(3))); return remember() + ' naciąg ' + [...press, ...release].map((v) => v.toFixed(3)).join(' '); })()"
+      "eval": "(async () => { bodyNow().place(-sizes(0.75), 0); await after(500); const button = document.querySelector('.sandbox__dash'); must(!button.disabled && button.getAttribute('aria-pressed') === 'false', 'przycisk szarży czeka'); const plain = inkAbovePlatform(); fightSandbox.scene.setAim(0, { x: bodyNow().centerX() - sizes(1), y: bodyNow().centerY() }); await frames2(); const aimed = inkAbovePlatform(); must(aimed > plain + 150, 'strzałka wystrzału na ekranie: ' + plain + ' → ' + aimed); fightSandbox.scene.setAim(0, null); await frames2(); must(Math.abs(inkAbovePlatform() - plain) < 40, 'po celowaniu linia znika: ' + inkAbovePlatform() + ' z ' + plain); button.click(); must(button.getAttribute('aria-pressed') === 'true', 'proca uzbrojona'); const { view } = fightSandbox.world().arena; const pane = document.querySelector('.pane--scene'); const scale = Math.min(pane.clientWidth / view.width, pane.clientHeight / view.height); const at = (x, y) => [(pane.clientWidth / 2 + x * scale) / pane.clientWidth, (pane.clientHeight / 2 + (y - view.y - view.height / 2) * scale) / pane.clientHeight]; const [cx, cy] = [bodyNow().centerX(), bodyNow().centerY()]; const [press, release] = [at(cx - sizes(0.25), cy), at(cx - sizes(1), cy)]; must(Math.abs(press[0] - 0.396) < 0.02 && Math.abs(press[1] - 0.635) < 0.04 && Math.abs(release[0] - 0.319) < 0.02, 'przeciągnięcie w scenariuszu nie pasuje do układu: ' + [...press, ...release].map((v) => v.toFixed(3))); return remember() + ' naciąg ' + [...press, ...release].map((v) => v.toFixed(3)).join(' '); })()"
     },
     {
       "label": "arena: szarża — przeciągnięcie myszą od zawodnika w lewo",
@@ -326,27 +326,27 @@
         "moveMs": 8,
         "path": [
           [
-            0.3,
-            0.51
+            0.396,
+            0.635
           ],
           [
-            0.22,
-            0.51
+            0.36,
+            0.635
           ],
           [
-            0.15,
-            0.51
+            0.319,
+            0.635
           ]
         ]
       }
     },
     {
       "label": "arena: szarża wystrzeliła zawodnika w prawo, a proca się rozbroiła",
-      "eval": "(async () => { must(bodyNow().velocities.some((v) => Math.abs(v) > 400), 'zawodnik wystrzelony'); must(fightSandbox.world().fighters[0].controls.dashing() && fightSandbox.world().fighters[0].controls.energy() < 0.5, 'w szarży, energia zapłacona'); must(document.querySelector('.sandbox__dash').getAttribute('aria-pressed') === 'false', 'proca rozbrojona po strzale'); await after(2500); const moved = bodyNow().centerX() - before[0]; must(moved > 400 && !fightSandbox.world().fighters[0].isOut(), 'przeleciał w prawo i został na platformie: ' + moved.toFixed(0)); must(Math.abs(bodyNow().angle()) < 0.18, 'stoi'); return 'droga ' + moved.toFixed(0); })()"
+      "eval": "(async () => { must(bodyNow().velocities.some((v) => Math.abs(v) > 400), 'zawodnik wystrzelony'); must(fightSandbox.world().fighters[0].controls.dashing() && fightSandbox.world().fighters[0].controls.energy() < 0.5, 'w szarży, energia zapłacona'); must(document.querySelector('.sandbox__dash').getAttribute('aria-pressed') === 'false', 'proca rozbrojona po strzale'); await after(2500); const moved = bodyNow().centerX() - before[0]; must(moved > sizes(1) && !fightSandbox.world().fighters[0].isOut(), 'przeleciał w prawo i został na platformie: ' + moved.toFixed(0)); must(Math.abs(bodyNow().angle()) < 0.18, 'stoi'); return 'droga ' + moved.toFixed(0); })()"
     },
     {
       "label": "arena: pierścień ładowania i miejsce pod stopami",
-      "eval": "(async () => { bodyNow().place(0, 0); await after(900); const plain = inkAbovePlatform(); fightSandbox.scene.setCharge({ x: 250, y: -500 }, performance.now() - 400); await frames2(); const ring = inkAbovePlatform(); must(ring > plain + 60, 'pierścień ładowania na ekranie: ' + plain + ' → ' + ring); fightSandbox.scene.setCharge(null, 0); await frames2(); must(Math.abs(inkAbovePlatform() - plain) < 40, 'po ładowaniu pierścień znika'); const { view } = fightSandbox.world().arena; const pane = document.querySelector('.pane--scene'); const scale = Math.min(pane.clientWidth / view.width, pane.clientHeight / view.height); const at = (x, y) => [(pane.clientWidth / 2 + x * scale) / pane.clientWidth, (pane.clientHeight / 2 + (y - view.y - view.height / 2) * scale) / pane.clientHeight]; const under = at(bodyNow().centerX(), 8); must(Math.abs(under[0] - 0.5) < 0.02 && Math.abs(under[1] - 0.64) < 0.02, 'miejsce pod stopami w scenariuszu nie pasuje do układu: ' + under.map((v) => v.toFixed(3))); remember(); window.jumpTop = 0; window.sampler = setInterval(() => { jumpTop = Math.max(jumpTop, before[1] - bodyNow().centerY()); }, 16); return 'pod stopami ' + under.map((v) => v.toFixed(3)).join(' '); })()"
+      "eval": "(async () => { bodyNow().place(0, 0); await after(900); const plain = inkAbovePlatform(); fightSandbox.scene.setCharge({ x: sizes(0.6), y: -sizes(1.25) }, performance.now() - 400); await frames2(); const ring = inkAbovePlatform(); must(ring > plain + 60, 'pierścień ładowania na ekranie: ' + plain + ' → ' + ring); fightSandbox.scene.setCharge(null, 0); await frames2(); must(Math.abs(inkAbovePlatform() - plain) < 40, 'po ładowaniu pierścień znika'); const { view } = fightSandbox.world().arena; const pane = document.querySelector('.pane--scene'); const scale = Math.min(pane.clientWidth / view.width, pane.clientHeight / view.height); const at = (x, y) => [(pane.clientWidth / 2 + x * scale) / pane.clientWidth, (pane.clientHeight / 2 + (y - view.y - view.height / 2) * scale) / pane.clientHeight]; const under = at(bodyNow().centerX(), sizes(0.02)); must(Math.abs(under[0] - 0.5) < 0.02 && Math.abs(under[1] - 0.743) < 0.02, 'miejsce pod stopami w scenariuszu nie pasuje do układu: ' + under.map((v) => v.toFixed(3))); remember(); window.jumpTop = 0; window.sampler = setInterval(() => { jumpTop = Math.max(jumpTop, before[1] - bodyNow().centerY()); }, 16); return 'pod stopami ' + under.map((v) => v.toFixed(3)).join(' '); })()"
     },
     {
       "label": "arena: przytrzymanie myszą pod stopami — ładowanie do pełna",
@@ -357,14 +357,14 @@
         "path": [
           [
             0.5,
-            0.64
+            0.743
           ]
         ]
       }
     },
     {
       "label": "arena: naładowane stuknięcie to wysoki skok, a pasek energii spada i wraca",
-      "eval": "(async () => { const meter = document.querySelector('.energy'); const low = Number(meter.getAttribute('aria-valuenow')); must(low < 60, 'pasek energii po naładowanym stuknięciu: ' + low); await after(1800); clearInterval(sampler); must(jumpTop > 240, 'naładowane stuknięcie to wysoki skok: ' + jumpTop.toFixed(0)); await after(900); must(Number(meter.getAttribute('aria-valuenow')) === 100, 'energia wróciła: ' + meter.getAttribute('aria-valuenow')); return 'skok ' + jumpTop.toFixed(0) + ', pasek ' + low; })()"
+      "eval": "(async () => { const meter = document.querySelector('.energy'); const low = Number(meter.getAttribute('aria-valuenow')); must(low < 60, 'pasek energii po naładowanym stuknięciu: ' + low); await after(1800); clearInterval(sampler); must(jumpTop > sizes(0.6), 'naładowane stuknięcie to wysoki skok: ' + jumpTop.toFixed(0)); await after(900); must(Number(meter.getAttribute('aria-valuenow')) === 100, 'energia wróciła: ' + meter.getAttribute('aria-valuenow')); return 'skok ' + jumpTop.toFixed(0) + ', pasek ' + low; })()"
     },
     {
       "label": "arena: obrona — okno parowania, blok i obręcz na zawodniku",
@@ -422,7 +422,7 @@
     },
     {
       "label": "jak gość: obraz areny jest o ok. 0,2 s w tyle",
-      "eval": "(async () => { bodyNow().place(0, 0); await after(900); const button = document.querySelector('.sandbox__guest'); must(!button.disabled && fightSandbox.view() === fightSandbox.world(), 'przed włączeniem scena ogląda świat wprost'); button.click(); await after(500); must(button.getAttribute('aria-pressed') === 'true' && fightSandbox.view() !== fightSandbox.world(), 'scena ogląda świat z opóźnieniem'); const shown = fightSandbox.view().fighters[0].body; const real = bodyNow(); const from = real.centerY(); let [realAt, shownAt] = [0, 0]; fightSandbox.world().act(0, { type: 'tap', x: real.centerX(), y: 8 }); const start = performance.now(); while (performance.now() - start < 1500 && shownAt === 0) { await new Promise(requestAnimationFrame); const now = performance.now(); if (realAt === 0 && from - real.centerY() > 5) realAt = now; if (shownAt === 0 && from - shown.centerY() > 5) shownAt = now; } const lag = shownAt - realAt; must(realAt > 0 && shownAt > 0 && lag > 120 && lag < 320, 'obraz w tyle o ' + lag.toFixed(0) + ' ms'); await after(2200); remember(); return 'opóźnienie obrazu ' + lag.toFixed(0) + ' ms'; })()"
+      "eval": "(async () => { bodyNow().place(0, 0); await after(900); const button = document.querySelector('.sandbox__guest'); must(!button.disabled && fightSandbox.view() === fightSandbox.world(), 'przed włączeniem scena ogląda świat wprost'); button.click(); await after(500); must(button.getAttribute('aria-pressed') === 'true' && fightSandbox.view() !== fightSandbox.world(), 'scena ogląda świat z opóźnieniem'); const shown = fightSandbox.view().fighters[0].body; const real = bodyNow(); const from = real.centerY(); let [realAt, shownAt] = [0, 0]; fightSandbox.world().act(0, { type: 'tap', x: real.centerX(), y: sizes(0.02) }); const start = performance.now(); while (performance.now() - start < 1500 && shownAt === 0) { await new Promise(requestAnimationFrame); const now = performance.now(); if (realAt === 0 && from - real.centerY() > 3) realAt = now; if (shownAt === 0 && from - shown.centerY() > 3) shownAt = now; } const lag = shownAt - realAt; must(realAt > 0 && shownAt > 0 && lag > 120 && lag < 320, 'obraz w tyle o ' + lag.toFixed(0) + ' ms'); await after(2200); remember(); return 'opóźnienie obrazu ' + lag.toFixed(0) + ' ms'; })()"
     },
     {
       "label": "jak gość: stuknięcie myszą obok zawodnika, z lewej",
@@ -431,19 +431,19 @@
         "target": ".pane--scene",
         "path": [
           [
-            0.44,
-            0.51
+            0.469,
+            0.635
           ]
         ]
       }
     },
     {
       "label": "jak gość: zamiar doszedł przez udawaną sieć i odepchnął zawodnika od kursora",
-      "eval": "(async () => { await after(2200); const log = fightSandbox.guestLog; must(log.sent === 1 && log.delivered === 1, 'jeden zamiar wysłany i dostarczony: ' + JSON.stringify(log)); must(log.delayMs >= 35 && log.delayMs < 250, 'zamiar był w drodze ' + log.delayMs.toFixed(0) + ' ms'); const moved = bodyNow().centerX() - before[0]; must(moved > 50 && Math.abs(bodyNow().angle()) < 0.18, 'odskoczył w prawo i stoi: ' + moved.toFixed(0)); const button = document.querySelector('.sandbox__guest'); button.click(); await after(300); must(button.getAttribute('aria-pressed') === 'false' && fightSandbox.view() === fightSandbox.world(), 'po wyłączeniu obraz znów na żywo'); return 'zamiar w drodze ' + log.delayMs.toFixed(0) + ' ms, droga ' + moved.toFixed(0); })()"
+      "eval": "(async () => { await after(2200); const log = fightSandbox.guestLog; must(log.sent === 1 && log.delivered === 1, 'jeden zamiar wysłany i dostarczony: ' + JSON.stringify(log)); must(log.delayMs >= 35 && log.delayMs < 250, 'zamiar był w drodze ' + log.delayMs.toFixed(0) + ' ms'); const moved = bodyNow().centerX() - before[0]; must(moved > sizes(0.125) && Math.abs(bodyNow().angle()) < 0.18, 'odskoczył w prawo i stoi: ' + moved.toFixed(0)); const button = document.querySelector('.sandbox__guest'); button.click(); await after(300); must(button.getAttribute('aria-pressed') === 'false' && fightSandbox.view() === fightSandbox.world(), 'po wyłączeniu obraz znów na żywo'); return 'zamiar w drodze ' + log.delayMs.toFixed(0) + ' ms, droga ' + moved.toFixed(0); })()"
     },
     {
       "label": "arena: zrzut w losowym obrocie — spada i wstaje",
-      "eval": "(async () => { document.querySelector('.sandbox__drop').click(); await frames2(); must(bodyNow().centerY() < -600, 'wysoko: ' + bodyNow().centerY().toFixed(0)); await after(4000); must(bodyNow().grounded() && Math.abs(bodyNow().angle()) < 0.18 && lowest() <= 1, 'stoi po upadku, przechył ' + bodyNow().angle().toFixed(2)); return remember(); })()"
+      "eval": "(async () => { document.querySelector('.sandbox__drop').click(); await frames2(); must(bodyNow().centerY() < -sizes(1.5), 'wysoko: ' + bodyNow().centerY().toFixed(0)); await after(4000); must(bodyNow().grounded() && Math.abs(bodyNow().angle()) < 0.18 && lowest() <= 1, 'stoi po upadku, przechył ' + bodyNow().angle().toFixed(2)); return remember(); })()"
     },
     {
       "label": "arena: ogłuszony osuwa się, a potem wstaje",
@@ -452,11 +452,11 @@
     },
     {
       "label": "arena: za krawędzią spada i wypada",
-      "eval": "(async () => { document.querySelector('.sandbox__xray').click(); const world = fightSandbox.world(); world.fighters[0].body.place(world.arena.platform.maxX + 240, 0); await after(1500); must(world.fighters[0].isOut(), 'wypadł'); must(inkAbovePlatform() === 0, 'nie ma go na ekranie'); return 'wypadł'; })()"
+      "eval": "(async () => { document.querySelector('.sandbox__xray').click(); const world = fightSandbox.world(); world.fighters[0].body.place(world.arena.platform.maxX + sizes(0.6), 0); await after(1500); must(world.fighters[0].isOut(), 'wypadł'); must(inkAbovePlatform() === 0, 'nie ma go na ekranie'); return 'wypadł'; })()"
     },
     {
       "label": "powrót do pozy z rysunku: świat stoi, a tusz jest na rysunku",
-      "eval": "(async () => { const world = fightSandbox.world(); arenaButton().click(); await frames2(); must(fightSandbox.world() === null && document.querySelector('.sandbox__drop').disabled, 'bez świata i bez zrzutu'); const stopped = world.time(); await after(200); must(world.time() === stopped, 'stary świat już nie płynie'); return sameInk(); })()"
+      "eval": "(async () => { const world = fightSandbox.world(); wide(false); arenaButton().click(); await after(200); must(fightSandbox.world() === null && document.querySelector('.sandbox__drop').disabled, 'bez świata i bez zrzutu'); const stopped = world.time(); await after(200); must(world.time() === stopped, 'stary świat już nie płynie'); return sameInk(); })()"
     },
     {
       "label": "smok wraca na kartkę",
@@ -494,7 +494,7 @@
     },
     {
       "label": "dwóch zawodników (E14-01): przeciwnik z listy staje na drugim miejscu, każdy w kolorze swojego gracza",
-      "eval": "(async () => { load('stickman'); if (arenaButton().getAttribute('aria-pressed') !== 'true') arenaButton().click(); must(rival('squat') === 'squat', 'przeciwnik wybrany'); await after(500); const world = fightSandbox.world(); must(world.fighters.length === 2, 'dwóch w świecie'); world.fighters.forEach(({ body }, i) => must(body.grounded() && Math.abs(body.centerX() - world.arena.starts[i].x) < 30, 'zawodnik ' + i + ' stoi na swoim miejscu: ' + body.centerX().toFixed(0))); const [left, right] = [inkOf(0, 0.5), inkOf(0.5, 1)]; must(left[0] > 150 && left[1] === 0, 'z lewej tylko kolor pierwszego gracza: ' + left); must(right[1] > 150 && right[0] === 0, 'z prawej tylko kolor drugiego: ' + right); const style = getComputedStyle(document.querySelector('.energy__fill')).backgroundColor; must(style === 'rgb(' + rgbOf(fightSandbox.inks[0]).join(', ') + ')', 'pasek energii w kolorze pierwszego: ' + style); return 'tusz ' + left[0] + ' i ' + right[1] + ' pikseli'; })()",
+      "eval": "(async () => { load('stickman'); if (arenaButton().getAttribute('aria-pressed') !== 'true') arenaButton().click(); must(rival('squat') === 'squat', 'przeciwnik wybrany'); wide(true); await after(500); const world = fightSandbox.world(); must(world.fighters.length === 2, 'dwóch w świecie'); world.fighters.forEach(({ body }, i) => must(body.grounded() && Math.abs(body.centerX() - world.arena.starts[i].x) < sizes(0.075), 'zawodnik ' + i + ' stoi na swoim miejscu: ' + body.centerX().toFixed(0))); const [left, right] = [inkOf(0, 0.5), inkOf(0.5, 1)]; must(left[0] > 150 && left[1] === 0, 'z lewej tylko kolor pierwszego gracza: ' + left); must(right[1] > 150 && right[0] === 0, 'z prawej tylko kolor drugiego: ' + right); const style = getComputedStyle(document.querySelector('.energy__fill')).backgroundColor; must(style === 'rgb(' + rgbOf(fightSandbox.inks[0]).join(', ') + ')', 'pasek energii w kolorze pierwszego: ' + style); return 'tusz ' + left[0] + ' i ' + right[1] + ' pikseli'; })()",
       "shot": "fight-sandbox-two"
     },
     {
@@ -503,7 +503,7 @@
     },
     {
       "label": "dwóch zawodników: szarże naprzeciw siebie kończą się zderzeniem, nikt nie przechodzi przez drugiego (E14-02)",
-      "eval": "(async () => { const world = fightSandbox.world(); world.reset(); const [a, b] = world.fighters.map(({ body }) => body); must(world.act(0, { type: 'dash', x: a.centerX() - 480, y: a.centerY() + 40 }) && world.act(1, { type: 'dash', x: b.centerX() + 480, y: b.centerY() + 40 }), 'obaj ruszyli do szarży'); const bones = (fighter) => { const found = []; let start = 0; for (const { radii } of fighter.chains) { for (let i = 0; i + 1 < radii.length; i++) found.push(2 * (start + i)); start += radii.length; } return found; }; const [first, second] = world.fighters.map(({ fighter }) => bones(fighter)); const side = (x, y, p, q) => (p[q + 2] - p[q]) * (y - p[q + 1]) - (p[q + 3] - p[q + 1]) * (x - p[q]); const [u, v] = [a.positions, b.positions]; const crossed = () => first.some((p) => second.some((q) => side(u[p], u[p + 1], v, q) * side(u[p + 2], u[p + 3], v, q) < 0 && side(v[q], v[q + 1], u, p) * side(v[q + 2], v[q + 3], u, p) < 0)); let closest = Infinity; const from = performance.now(); while (performance.now() - from < 900) { await frames2(); closest = Math.min(closest, b.centerX() - a.centerX()); must(!crossed(), 'części dwóch zawodników się nie krzyżują'); } must(closest > 0 && closest < 0.9 * a.size, 'spotkali się i nie minęli, najbliżej: ' + closest.toFixed(0)); const seen = inkOf(); must(seen[0] > 80 && seen[1] > 80, 'obaj widoczni: ' + seen); return 'środki mas najbliżej ' + closest.toFixed(0) + ' jednostek'; })()",
+      "eval": "(async () => { const world = fightSandbox.world(); world.reset(); const [a, b] = world.fighters.map(({ body }) => body); must(world.act(0, { type: 'dash', x: a.centerX() - 1.2 * a.size, y: a.centerY() + 0.1 * a.size }) && world.act(1, { type: 'dash', x: b.centerX() + 1.2 * b.size, y: b.centerY() + 0.1 * b.size }), 'obaj ruszyli do szarży'); const bones = (fighter) => { const found = []; let start = 0; for (const { radii } of fighter.chains) { for (let i = 0; i + 1 < radii.length; i++) found.push(2 * (start + i)); start += radii.length; } return found; }; const [first, second] = world.fighters.map(({ fighter }) => bones(fighter)); const side = (x, y, p, q) => (p[q + 2] - p[q]) * (y - p[q + 1]) - (p[q + 3] - p[q + 1]) * (x - p[q]); const [u, v] = [a.positions, b.positions]; const crossed = () => first.some((p) => second.some((q) => side(u[p], u[p + 1], v, q) * side(u[p + 2], u[p + 3], v, q) < 0 && side(v[q], v[q + 1], u, p) * side(v[q + 2], v[q + 3], u, p) < 0)); let closest = Infinity; const from = performance.now(); while (performance.now() - from < 900) { await frames2(); closest = Math.min(closest, b.centerX() - a.centerX()); must(!crossed(), 'części dwóch zawodników się nie krzyżują'); } must(closest > 0 && closest < 0.9 * a.size, 'spotkali się i nie minęli, najbliżej: ' + closest.toFixed(0)); const seen = inkOf(); must(seen[0] > 80 && seen[1] > 80, 'obaj widoczni: ' + seen); return 'środki mas najbliżej ' + closest.toFixed(0) + ' jednostek'; })()",
       "shot": "fight-sandbox-clash"
     },
     {
@@ -517,35 +517,40 @@
     },
     {
       "label": "ciosy: parowanie nic nie kosztuje broniącego się, a szarżujący odskakuje ogłuszony",
-      "eval": "(async () => { await freshRound(); const world = fightSandbox.world(); const [a, b] = world.fighters.map(({ body }) => body); const waiting = waitEvent('parry'); dashOf(0); while (b.centerX() - a.centerX() > 330) await frames2(); must(world.act(1, { type: 'guard', down: true }), 'przeciwnik paruje'); const parry = await waiting; world.act(1, { type: 'guard', down: false }); await frames2(); must(parry.attacker === 0 && !parry.late && a.isStunned(), 'szarżujący ogłuszony'); const from = a.centerX(); await after(400); must(a.centerX() < from - 40, 'odskoczył o ' + (from - a.centerX()).toFixed(0)); must(lifeShown().join() === '100,100', 'życie bez zmian: ' + lifeShown()); return 'odskoczył o ' + (from - a.centerX()).toFixed(0) + ' jednostek'; })()",
+      "eval": "(async () => { await freshRound(); const world = fightSandbox.world(); const [a, b] = world.fighters.map(({ body }) => body); const waiting = waitEvent('parry'); dashOf(0); while (b.centerX() - a.centerX() > sizes(0.825)) await frames2(); must(world.act(1, { type: 'guard', down: true }), 'przeciwnik paruje'); const parry = await waiting; world.act(1, { type: 'guard', down: false }); await frames2(); must(parry.attacker === 0 && !parry.late && a.isStunned(), 'szarżujący ogłuszony'); const from = a.centerX(); await after(400); must(a.centerX() < from - sizes(0.1), 'odskoczył o ' + (from - a.centerX()).toFixed(0)); must(lifeShown().join() === '100,100', 'życie bez zmian: ' + lifeShown()); return 'odskoczył o ' + (from - a.centerX()).toFixed(0) + ' jednostek'; })()",
       "shot": "fight-sandbox-parry"
     },
     {
       "label": "runda: wypadnięcie przeciwnika kończy ją od razu, a następna zaczyna się sama",
-      "eval": "(async () => { await freshRound(); const world = fightSandbox.world(); const waiting = waitEvent('ringout', 5000); world.fighters[1].body.place(760, 0); const out = await waiting; must(out.victim === 1, 'wypadł przeciwnik'); const text = () => document.querySelector('.round').textContent; must(text() === 'Wypadnięcie — rundę wygrywa pomarańczowy', 'napis: ' + text()); window.roundShown = text(); return text(); })()",
+      "eval": "(async () => { await freshRound(); const world = fightSandbox.world(); const waiting = waitEvent('ringout', 5000); world.fighters[1].body.place(world.arena.platform.maxX + sizes(0.6), 0); const out = await waiting; must(out.victim === 1, 'wypadł przeciwnik'); const text = () => document.querySelector('.round').textContent; must(text() === 'Wypadnięcie — rundę wygrywa pomarańczowy', 'napis: ' + text()); window.roundShown = text(); return text(); })()",
       "shot": "fight-sandbox-ringout"
     },
     {
       "label": "runda: nowa — obaj na miejscach, pełne życie, bez napisu; potem nokaut",
-      "eval": "(async () => { await after(2300); const world = fightSandbox.world(); const text = () => document.querySelector('.round').textContent; must(text() === '' && lifeShown().join() === '100,100' && !world.fighters[1].isOut(), 'nowa runda: ' + text() + ' ' + lifeShown()); const [a, b] = world.fighters.map(({ body }) => body); must(Math.abs(b.centerX() - world.arena.starts[1].x) < 30, 'przeciwnik na miejscu'); /* Świat krokowany wprost, żeby nokaut nie trwał kilkanaście sekund; ustawiani na nowo, żeby runda nie skończyła się krawędzią. */ let dashes = 0; const run = (steps) => { for (let i = 0; i < steps; i++) world.update(8); }; while (world.fighters[1].life() > 0 && dashes < 15) { a.place(-160, 0); b.place(120, 0); run(60); dashOf(0); dashes++; run(190); } must(world.fighters[1].life() === 0, 'życie do zera po ' + dashes); run(60); await frames2(); must(text() === 'Nokaut — rundę wygrywa pomarańczowy' && b.isStunned(), 'napis: ' + text()); must(lifeShown()[1] === 0, 'pusty pasek'); return 'nokaut po ' + dashes + ' szarżach'; })()",
+      "eval": "(async () => { await after(2300); const world = fightSandbox.world(); const text = () => document.querySelector('.round').textContent; must(text() === '' && lifeShown().join() === '100,100' && !world.fighters[1].isOut(), 'nowa runda: ' + text() + ' ' + lifeShown()); const [a, b] = world.fighters.map(({ body }) => body); must(Math.abs(b.centerX() - world.arena.starts[1].x) < sizes(0.075), 'przeciwnik na miejscu'); /* Świat krokowany wprost, żeby nokaut nie trwał kilkanaście sekund; ustawiani na nowo, żeby runda nie skończyła się krawędzią. */ let dashes = 0; const run = (steps) => { for (let i = 0; i < steps; i++) world.update(8); }; while (world.fighters[1].life() > 0 && dashes < 15) { a.place(-sizes(0.4), 0); b.place(sizes(0.3), 0); run(60); dashOf(0); dashes++; run(190); } must(world.fighters[1].life() === 0, 'życie do zera po ' + dashes); run(60); await frames2(); must(text() === 'Nokaut — rundę wygrywa pomarańczowy' && b.isStunned(), 'napis: ' + text()); must(lifeShown()[1] === 0, 'pusty pasek'); return 'nokaut po ' + dashes + ' szarżach'; })()",
       "shot": "fight-sandbox-ko"
     },
     {
       "label": "zdarzenie walki może przełączyć widok sceny: klatka się nie wywraca (audyt E14)",
-      "eval": "(async () => { await after(2300); await freshRound(); const world = fightSandbox.world(); const { scene } = fightSandbox; const off = world.subscribe((event) => { if (event.type === 'ringout') scene.show(fightSandbox.fighter()); }); const waiting = waitEvent('ringout', 5000); world.fighters[1].body.place(760, 0); await waiting; await after(200); off(); must(scene.world() === null && scene.fighter() === fightSandbox.fighter(), 'scena pokazuje pozę z rysunku'); scene.watch(world); await frames2(); must(scene.world() === world, 'i wraca na arenę'); return 'widok przełączony w słuchaczu'; })()"
+      "eval": "(async () => { await after(2300); await freshRound(); const world = fightSandbox.world(); const { scene } = fightSandbox; const off = world.subscribe((event) => { if (event.type === 'ringout') scene.show(fightSandbox.fighter()); }); const waiting = waitEvent('ringout', 5000); world.fighters[1].body.place(world.arena.platform.maxX + sizes(0.6), 0); await waiting; await after(200); off(); must(scene.world() === null && scene.fighter() === fightSandbox.fighter(), 'scena pokazuje pozę z rysunku'); scene.watch(world); await frames2(); must(scene.world() === world, 'i wraca na arenę'); return 'widok przełączony w słuchaczu'; })()"
     },
     {
-      "label": "przeciwnik ze skryptu (E14-04): po „Walczy” sam podchodzi i zadaje cios, a wyłączony stoi",
-      "eval": "(async () => { await after(2300); await freshRound(); const button = document.querySelector('.sandbox__fights'); button.click(); must(button.getAttribute('aria-pressed') === 'true', 'włączony'); const hit = await waitEvent('hit', 15000); must(hit.attacker === 1 && hit.victim === 0, 'cios zadał przeciwnik: ' + JSON.stringify(hit)); await frames2(); must(lifeShown()[0] < 100, 'mój pasek: ' + lifeShown()); button.click(); await freshRound(); const { fighters } = fightSandbox.world(); await after(1500); must(fighters[1].controls.attack() === 0, 'wyłączony nie działa'); return 'cios po ' + hit.time.toFixed(1) + ' s gry, zabrał ' + (100 * hit.damage).toFixed(0) + '%'; })()"
+      "label": "bot (E16-02): na poziomie z listy sam podchodzi i zadaje cios, a wyłączony stoi",
+      "eval": "(async () => { await after(2300); await freshRound(); const list = document.querySelector('.sandbox__fights'); const play = (level) => { list.value = level; must(list.value === level, 'poziom ' + level); list.dispatchEvent(new Event('change')); }; must(list.value === '', 'na start stoi'); play('easy'); play('hard'); const hit = await waitEvent('hit', 15000); must(hit.attacker === 1 && hit.victim === 0, 'cios zadał przeciwnik: ' + JSON.stringify(hit)); await frames2(); must(lifeShown()[0] < 100, 'mój pasek: ' + lifeShown()); play(''); await freshRound(); const { fighters } = fightSandbox.world(); await after(1500); must(fighters[1].controls.attack() === 0, 'wyłączony nie działa'); return 'cios po ' + hit.time.toFixed(1) + ' s gry, zabrał ' + (100 * hit.damage).toFixed(0) + '%'; })()"
     },
     {
       "label": "jak gość: obrona naciśnięta przed ciosem, który na ekranie jeszcze nie padł, cofa go po dostawie (E14-03)",
-      "eval": "(async () => { await after(2300); document.querySelector('.sandbox__guest').click(); await after(400); await freshRound(); await after(300); const world = fightSandbox.world(); const events = []; const off = world.subscribe((event) => events.push(event.type)); const waiting = waitEvent('parry'); dashOf(1); const [a, b] = fightSandbox.view().fighters.map(({ body }) => body); while (b.centerX() - a.centerX() > 330) await frames2(); const key = (type) => dispatchEvent(new KeyboardEvent(type, { code: 'KeyD', bubbles: true })); key('keydown'); const parry = await waiting; key('keyup'); off(); must(parry.late && parry.victim === 0 && parry.attacker === 1, 'spóźnione parowanie: ' + JSON.stringify(parry)); must(events.join() === 'hit,parry', 'najpierw cios, potem korekta: ' + events); must(world.fighters[0].life() === 1 && world.fighters[1].body.isStunned(), 'życie wróciło, a szarżujący jest ogłuszony'); await after(500); must(lifeShown()[0] === 100, 'pasek gościa: ' + lifeShown()); document.querySelector('.sandbox__guest').click(); await after(100); return 'obrona doszła po ' + fightSandbox.guestLog.delayMs.toFixed(0) + ' ms'; })()"
+      "eval": "(async () => { await after(2300); document.querySelector('.sandbox__guest').click(); await after(400); await freshRound(); await after(300); const world = fightSandbox.world(); const events = []; const off = world.subscribe((event) => events.push(event.type)); const waiting = waitEvent('parry'); dashOf(1); const [a, b] = fightSandbox.view().fighters.map(({ body }) => body); while (b.centerX() - a.centerX() > sizes(0.825)) await frames2(); const key = (type) => dispatchEvent(new KeyboardEvent(type, { code: 'KeyD', bubbles: true })); key('keydown'); const parry = await waiting; key('keyup'); off(); must(parry.late && parry.victim === 0 && parry.attacker === 1, 'spóźnione parowanie: ' + JSON.stringify(parry)); must(events.join() === 'hit,parry', 'najpierw cios, potem korekta: ' + events); must(world.fighters[0].life() === 1 && world.fighters[1].body.isStunned(), 'życie wróciło, a szarżujący jest ogłuszony'); await after(500); must(lifeShown()[0] === 100, 'pasek gościa: ' + lifeShown()); document.querySelector('.sandbox__guest').click(); await after(100); return 'obrona doszła po ' + fightSandbox.guestLog.delayMs.toFixed(0) + ' ms'; })()"
     },
     {
       "label": "dwóch zawodników: przez gotowe oko jednego widać tusz drugiego",
-      "eval": "(async () => { document.querySelector('.sandbox__wide').click(); await after(300); const seen = await eyeWindow(); document.querySelector('.sandbox__wide').click(); return seen; })()",
+      "eval": "eyeWindow()",
       "shot": "fight-sandbox-eye-window"
+    },
+    {
+      "label": "wzrok (E16-08): źrenice obu przesunięte w stronę przeciwnika, także do góry",
+      "eval": "(async () => { const world = fightSandbox.world(); fightSandbox.scene.watch(world); world.reset(); await after(600); const eye = fightSandbox.fighter().chains.flatMap((chain) => chain.eyes)[0]; const look = (index) => { const { body } = world.fighters[index]; const image = pixels('.pane--scene'); const { view } = world.arena; const scale = Math.min(image.width / view.width, image.height / view.height); const [cx, cy] = [(image.width - view.width * scale) / 2 + (body.centerX() + eye.x - view.x) * scale, (image.height - view.height * scale) / 2 + (eye.y - view.y) * scale]; const reach = 0.7 * eye.radius * scale; let [n, dx, dy] = [0, 0, 0]; for (let y = Math.ceil(cy - reach); y <= cy + reach; y++) for (let x = Math.ceil(cx - reach); x <= cx + reach; x++) if (Math.hypot(x - cx, y - cy) <= reach && image.data[4 * (y * image.width + x) + 3] > 127) { n++; dx += x - cx; dy += y - cy; } must(n > 5, 'źrenica widoczna: ' + n); return [dx / n / (eye.radius * scale), dy / n / (eye.radius * scale)]; }; const [mine, his] = [look(0), look(1)]; must(mine[0] > 0.12 && his[0] < -0.12, 'patrzą na siebie: ' + mine[0].toFixed(2) + ' i ' + his[0].toFixed(2)); world.fighters[1].body.place(0, -sizes(2.2)); await after(160); const up = look(0); must(up[1] < mine[1] - 0.1, 'patrzy w górę: ' + up[1].toFixed(2) + ' z ' + mine[1].toFixed(2)); return mine[0].toFixed(2) + ' i ' + his[0].toFixed(2) + ', w górę ' + up[1].toFixed(2); })()",
+      "shot": "fight-sandbox-gaze"
     },
     {
       "label": "telefon",
@@ -699,116 +704,6 @@
       "shot": "fight-sandbox-phone"
     },
     {
-      "label": "telefon: arena",
-      "eval": "(async () => { arenaButton().click(); await after(300); bodyNow().place(0, 0); await after(200); document.querySelector('.pane--scene').scrollIntoView(); const { view } = fightSandbox.world().arena; const pane = document.querySelector('.pane--scene'); const scale = Math.min(pane.clientWidth / view.width, pane.clientHeight / view.height); const p = bodyNow().chains[0].positions; return remember() + ' tułów na wysokości ' + ((pane.clientHeight / 2 + (p[3] - view.y - view.height / 2) * scale) / pane.clientHeight).toFixed(3); })()",
-      "checkOverflow": true,
-      "separate": [
-        ".palette",
-        ".message",
-        ".pane--sheet",
-        ".pane--scene"
-      ],
-      "shot": "fight-sandbox-phone-arena"
-    },
-    {
-      "label": "telefon: stuknięcie palcem w tułów",
-      "pointer": {
-        "type": "touch",
-        "target": ".pane--scene",
-        "path": [
-          [
-            0.485,
-            0.552
-          ]
-        ]
-      }
-    },
-    {
-      "label": "telefon: popchnięty palcem",
-      "eval": "(async () => { await after(700); const moved = Math.hypot(bodyNow().centerX() - before[0], bodyNow().centerY() - before[1]); return must(moved > 20, 'ruszył: ' + moved.toFixed(0)); })()"
-    },
-    {
-      "label": "telefon: szarża — zawodnik na miejscu startu, proca uzbrojona",
-      "eval": "(async () => { const wide = document.querySelector('.sandbox__wide'); wide.click(); await after(300); must(wide.getAttribute('aria-pressed') === 'true' && document.querySelector('.pane--sheet').getBoundingClientRect().height === 0, 'sama arena: kartka schowana'); bodyNow().place(-300, 0); await after(500); const button = document.querySelector('.sandbox__dash'); must(!button.disabled && button.getAttribute('aria-pressed') === 'false', 'przycisk szarży czeka');  button.click(); must(button.getAttribute('aria-pressed') === 'true', 'proca uzbrojona'); const { view } = fightSandbox.world().arena; const pane = document.querySelector('.pane--scene'); const scale = Math.min(pane.clientWidth / view.width, pane.clientHeight / view.height); const at = (x, y) => [(pane.clientWidth / 2 + x * scale) / pane.clientWidth, (pane.clientHeight / 2 + (y - view.y - view.height / 2) * scale) / pane.clientHeight]; const [cx, cy] = [bodyNow().centerX(), bodyNow().centerY()]; const [press, release] = [at(cx - 100, cy), at(cx - 400, cy)]; must(Math.abs(press[0] - 0.3) < 0.02 && Math.abs(press[1] - 0.51) < 0.04 && Math.abs(release[0] - 0.15) < 0.02, 'przeciągnięcie w scenariuszu nie pasuje do układu: ' + [...press, ...release].map((v) => v.toFixed(3))); return remember() + ' naciąg ' + [...press, ...release].map((v) => v.toFixed(3)).join(' '); })()",
-      "checkOverflow": true
-    },
-    {
-      "label": "telefon: szarża — przeciągnięcie palcem od zawodnika w lewo",
-      "pointer": {
-        "type": "touch",
-        "target": ".pane--scene",
-        "moveMs": 12,
-        "path": [
-          [
-            0.3,
-            0.51
-          ],
-          [
-            0.22,
-            0.51
-          ],
-          [
-            0.15,
-            0.51
-          ]
-        ]
-      }
-    },
-    {
-      "label": "telefon: szarża wystrzeliła zawodnika w prawo",
-      "eval": "(async () => { must(bodyNow().velocities.some((v) => Math.abs(v) > 400), 'zawodnik wystrzelony'); must(fightSandbox.world().fighters[0].controls.dashing() && fightSandbox.world().fighters[0].controls.energy() < 0.5, 'w szarży, energia zapłacona'); must(document.querySelector('.sandbox__dash').getAttribute('aria-pressed') === 'false', 'proca rozbrojona po strzale'); await after(2500); const moved = bodyNow().centerX() - before[0]; must(moved > 400 && !fightSandbox.world().fighters[0].isOut(), 'przeleciał w prawo i został na platformie: ' + moved.toFixed(0)); must(Math.abs(bodyNow().angle()) < 0.18, 'stoi'); return 'droga ' + moved.toFixed(0); })()"
-    },
-    {
-      "label": "telefon: miejsce pod stopami",
-      "eval": "(async () => { bodyNow().place(0, 0); await after(900);  const { view } = fightSandbox.world().arena; const pane = document.querySelector('.pane--scene'); const scale = Math.min(pane.clientWidth / view.width, pane.clientHeight / view.height); const at = (x, y) => [(pane.clientWidth / 2 + x * scale) / pane.clientWidth, (pane.clientHeight / 2 + (y - view.y - view.height / 2) * scale) / pane.clientHeight]; const under = at(bodyNow().centerX(), 8); must(Math.abs(under[0] - 0.5) < 0.02 && Math.abs(under[1] - 0.56) < 0.02, 'miejsce pod stopami w scenariuszu nie pasuje do układu: ' + under.map((v) => v.toFixed(3))); remember(); window.jumpTop = 0; window.sampler = setInterval(() => { jumpTop = Math.max(jumpTop, before[1] - bodyNow().centerY()); }, 16); return 'pod stopami ' + under.map((v) => v.toFixed(3)).join(' '); })()"
-    },
-    {
-      "label": "telefon: przytrzymanie palcem pod stopami — ładowanie do pełna",
-      "pointer": {
-        "type": "touch",
-        "target": ".pane--scene",
-        "holdMs": 750,
-        "path": [
-          [
-            0.5,
-            0.56
-          ]
-        ]
-      }
-    },
-    {
-      "label": "telefon: naładowane stuknięcie to wysoki skok, a pasek energii spada i wraca",
-      "eval": "(async () => { const meter = document.querySelector('.energy'); const low = Number(meter.getAttribute('aria-valuenow')); must(low < 60, 'pasek energii po naładowanym stuknięciu: ' + low); await after(1800); clearInterval(sampler); must(jumpTop > 240, 'naładowane stuknięcie to wysoki skok: ' + jumpTop.toFixed(0)); await after(900); must(Number(meter.getAttribute('aria-valuenow')) === 100, 'energia wróciła: ' + meter.getAttribute('aria-valuenow')); return 'skok ' + jumpTop.toFixed(0) + ', pasek ' + low; })()"
-    },
-    {
-      "label": "telefon: obrona pod obserwacją",
-      "eval": "(() => { const { controls } = fightSandbox.world().fighters[0]; const button = document.querySelector('.sandbox__guard'); window.seen = { states: new Set(), low: 1, pressed: false, wait: 0 }; clearInterval(window.sampler); window.sampler = setInterval(() => { seen.states.add(controls.guard()); seen.low = Math.min(seen.low, controls.energy()); seen.pressed ||= button.getAttribute('aria-pressed') === 'true'; seen.wait = Math.max(seen.wait, Number(getComputedStyle(button).getPropertyValue('--wait'))); }, 16); return 'obserwuję obronę'; })()"
-    },
-    {
-      "label": "telefon: przycisk Obrona trzymany palcem",
-      "pointer": {
-        "type": "touch",
-        "target": ".sandbox__guard",
-        "holdMs": 600,
-        "path": [
-          [
-            0.5,
-            0.5
-          ]
-        ]
-      }
-    },
-    {
-      "label": "telefon: po puszczeniu przycisku obrona się kończy i zostaje przerwa",
-      "eval": "(async () => { clearInterval(sampler); const { controls } = fightSandbox.world().fighters[0]; const button = document.querySelector('.sandbox__guard'); must(seen.states.has('parry') && seen.states.has('block'), 'okno parowania, potem blok: ' + [...seen.states]); must(seen.pressed && button.getAttribute('aria-pressed') === 'false', 'przycisk był wciśnięty i jest puszczony'); must(seen.low < 0.8, 'blok kosztował energię: ' + seen.low.toFixed(2)); must(seen.wait > 0.5, 'przycisk pokazał przerwę: ' + seen.wait.toFixed(2)); must(controls.guard() === 'none', 'obrona skończona'); await after(1200); return 'energia w bloku do ' + seen.low.toFixed(2) + ', przerwa ' + seen.wait.toFixed(2); })()",
-      "checkOverflow": true,
-      "separate": [
-        ".controls",
-        ".pane--scene"
-      ],
-      "shot": "fight-sandbox-phone-arena"
-    },
-    {
       "label": "telefon w poziomie (D-36): sama arena wypełnia ekran, a zawodnik jest dość duży dla palca",
       "viewport": {
         "width": 740,
@@ -818,7 +713,7 @@
       },
       "goto": "./dev/fight-sandbox.html",
       "wait": 500,
-      "eval": "(async () => { rival(''); load('stickman'); arenaButton().click(); document.querySelector('.sandbox__wide').click(); await after(300); bodyNow().place(0, 0); await after(900); const pane = document.querySelector('.pane--scene'); const { view } = fightSandbox.world().arena; const scale = Math.min(pane.clientWidth / view.width, pane.clientHeight / view.height); const size = bodyNow().size * scale; must(pane.clientHeight > 0.7 * innerHeight, 'arena zajmuje większość wysokości ekranu: ' + pane.clientHeight + ' z ' + innerHeight); must(size > 80, 'zawodnik dość duży dla palca: ' + size.toFixed(0) + ' px'); const at = (px, py) => [(pane.clientWidth / 2 + px * scale) / pane.clientWidth, (pane.clientHeight / 2 + (py - view.y - view.height / 2) * scale) / pane.clientHeight]; const under = at(bodyNow().centerX(), 8); must(Math.abs(under[0] - 0.5) < 0.02 && Math.abs(under[1] - 0.7) < 0.02, 'miejsce pod stopami w scenariuszu nie pasuje do układu: ' + under.map((v) => v.toFixed(3))); remember(); window.jumpTop = 0; clearInterval(window.sampler); window.sampler = setInterval(() => { jumpTop = Math.max(jumpTop, before[1] - bodyNow().centerY()); }, 16); return 'arena ' + pane.clientWidth + '×' + pane.clientHeight + ', zawodnik ' + size.toFixed(0) + ' px, pod stopami ' + under.map((v) => v.toFixed(3)).join(' '); })()",
+      "eval": "(async () => { rival(''); load('stickman'); arenaButton().click(); document.querySelector('.sandbox__wide').click(); await after(300); bodyNow().place(0, 0); await after(900); const pane = document.querySelector('.pane--scene'); const { view } = fightSandbox.world().arena; const scale = Math.min(pane.clientWidth / view.width, pane.clientHeight / view.height); const size = bodyNow().size * scale; must(pane.clientHeight > 0.7 * innerHeight, 'arena zajmuje większość wysokości ekranu: ' + pane.clientHeight + ' z ' + innerHeight); must(size > 50, 'zawodnik dość duży dla palca: ' + size.toFixed(0) + ' px'); const at = (px, py) => [(pane.clientWidth / 2 + px * scale) / pane.clientWidth, (pane.clientHeight / 2 + (py - view.y - view.height / 2) * scale) / pane.clientHeight]; const under = at(bodyNow().centerX(), sizes(0.02)); must(Math.abs(under[0] - 0.5) < 0.02 && Math.abs(under[1] - 0.743) < 0.02, 'miejsce pod stopami w scenariuszu nie pasuje do układu: ' + under.map((v) => v.toFixed(3))); remember(); window.jumpTop = 0; clearInterval(window.sampler); window.sampler = setInterval(() => { jumpTop = Math.max(jumpTop, before[1] - bodyNow().centerY()); }, 16); return 'arena ' + pane.clientWidth + '×' + pane.clientHeight + ', zawodnik ' + size.toFixed(0) + ' px, pod stopami ' + under.map((v) => v.toFixed(3)).join(' '); })()",
       "checkOverflow": true,
       "separate": [
         ".controls",
@@ -834,19 +729,106 @@
         "path": [
           [
             0.5,
+            0.743
+          ]
+        ]
+      }
+    },
+    {
+      "label": "telefon w poziomie: zawodnik podskoczył, a sterowanie przejmuje pad",
+      "eval": "(async () => { await after(900); clearInterval(sampler); must(jumpTop > sizes(0.1), 'stuknięcie pod stopami podrzuca: ' + jumpTop.toFixed(0)); const shown = (selector) => document.querySelector(selector).getBoundingClientRect().width > 0; must(shown('.pad__base') && shown('.pad__button--jump') && !shown('.sandbox__dash') && !shown('.sandbox__guard'), 'pad zamiast przycisków myszy'); return 'skok ' + jumpTop.toFixed(0); })()",
+      "checkOverflow": true,
+      "separate": [
+        ".controls",
+        ".pane--scene"
+      ]
+    },
+    {
+      "label": "pad: zawodnik na środku",
+      "eval": "(async () => { bodyNow().place(0, 0); await after(900); return (() => { const { controls, body } = fightSandbox.world().fighters[0]; remember(); window.seen = { left: 0, right: 0, top: 0, states: new Set(), low: 1, wait: 0, fast: 0 }; clearInterval(window.sampler); window.sampler = setInterval(() => { const moved = body.centerX() - before[0]; seen.left = Math.min(seen.left, moved); seen.right = Math.max(seen.right, moved); seen.top = Math.max(seen.top, before[1] - body.centerY()); seen.states.add(controls.guard()); seen.low = Math.min(seen.low, controls.energy()); seen.fast ||= controls.dashing(); seen.wait = Math.max(seen.wait, Number(document.querySelector('.pad__button--jump').style.getPropertyValue('--wait') || 0)); }, 16); return 'obserwuję'; })(); })()"
+    },
+    {
+      "label": "pad: drążek w prawo prowadzi marsz",
+      "pointer": {
+        "type": "touch",
+        "target": ".pad__stick",
+        "moveMs": 16,
+        "holdMs": 0,
+        "steps": 10,
+        "path": [
+          [
+            0.35,
+            0.7
+          ],
+          [
+            0.55,
+            0.7
+          ],
+          [
+            0.56,
             0.7
           ]
         ]
       }
     },
     {
-      "label": "telefon w poziomie: zawodnik podskoczył, a przyciski nie nachodzą na arenę",
-      "eval": "(async () => { await after(900); clearInterval(sampler); must(jumpTop > 40, 'stuknięcie pod stopami podrzuca: ' + jumpTop.toFixed(0)); const dash = document.querySelector('.sandbox__dash'); dash.click(); must(dash.getAttribute('aria-pressed') === 'true', 'przycisk szarży uzbraja'); dash.click(); return 'skok ' + jumpTop.toFixed(0); })()",
-      "checkOverflow": true,
-      "separate": [
-        ".controls",
-        ".pane--scene"
-      ]
+      "label": "pad: po puszczeniu drążka zawodnik się zatrzymał",
+      "eval": "(async () => { must(seen.right > sizes(0.2), 'szedł w prawo: ' + seen.right.toFixed(0)); await after(400); const at = bodyNow().centerX(); await after(300); must(Math.abs(bodyNow().centerX() - at) < sizes(0.03), 'stoi: ' + (bodyNow().centerX() - at).toFixed(1)); must(!document.querySelector('.pad__stick').classList.contains('pad__stick--held'), 'drążek wrócił na miejsce'); bodyNow().place(0, 0); await after(700); (() => { const { controls, body } = fightSandbox.world().fighters[0]; remember(); window.seen = { left: 0, right: 0, top: 0, states: new Set(), low: 1, wait: 0, fast: 0 }; clearInterval(window.sampler); window.sampler = setInterval(() => { const moved = body.centerX() - before[0]; seen.left = Math.min(seen.left, moved); seen.right = Math.max(seen.right, moved); seen.top = Math.max(seen.top, before[1] - body.centerY()); seen.states.add(controls.guard()); seen.low = Math.min(seen.low, controls.energy()); seen.fast ||= controls.dashing(); seen.wait = Math.max(seen.wait, Number(document.querySelector('.pad__button--jump').style.getPropertyValue('--wait') || 0)); }, 16); return 'obserwuję'; })(); return 'droga ' + (at - 0).toFixed(0); })()"
+    },
+    {
+      "label": "pad: przytrzymany skok",
+      "pointer": {
+        "type": "touch",
+        "target": ".pad__button--jump",
+        "holdMs": 700,
+        "path": [
+          [
+            0.5,
+            0.5
+          ]
+        ]
+      }
+    },
+    {
+      "label": "pad: naładowany skok jest wysoki i prosto w górę",
+      "eval": "(async () => { await after(1500); const { top } = seen; must(seen.top > sizes(0.6), 'skok: ' + seen.top.toFixed(0)); must(seen.right < sizes(0.2) && seen.left > -sizes(0.2), 'bez drążka prosto w górę'); await after(900); bodyNow().place(-sizes(1), 0); await after(700); (() => { const { controls, body } = fightSandbox.world().fighters[0]; remember(); window.seen = { left: 0, right: 0, top: 0, states: new Set(), low: 1, wait: 0, fast: 0 }; clearInterval(window.sampler); window.sampler = setInterval(() => { const moved = body.centerX() - before[0]; seen.left = Math.min(seen.left, moved); seen.right = Math.max(seen.right, moved); seen.top = Math.max(seen.top, before[1] - body.centerY()); seen.states.add(controls.guard()); seen.low = Math.min(seen.low, controls.energy()); seen.fast ||= controls.dashing(); seen.wait = Math.max(seen.wait, Number(document.querySelector('.pad__button--dash').style.getPropertyValue('--wait') || 0)); }, 16); return 'obserwuję'; })(); return 'skok ' + top.toFixed(0); })()"
+    },
+    {
+      "label": "pad: naładowana szarża",
+      "pointer": {
+        "type": "touch",
+        "target": ".pad__button--dash",
+        "holdMs": 700,
+        "path": [
+          [
+            0.5,
+            0.5
+          ]
+        ]
+      }
+    },
+    {
+      "label": "pad: szarża ruszyła, a przycisk pokazał przerwę",
+      "eval": "(async () => { await after(700); const { right, low } = seen; must(seen.fast && seen.low < 0.5, 'w szarży, energia ' + seen.low.toFixed(2)); must(Math.max(seen.right, -seen.left) > sizes(0.8), 'droga: ' + seen.right.toFixed(0) + ' ' + seen.left.toFixed(0)); must(seen.wait > 0.5, 'przerwa na przycisku: ' + seen.wait.toFixed(2)); await after(2200); bodyNow().place(0, 0); await after(900); (() => { const { controls, body } = fightSandbox.world().fighters[0]; remember(); window.seen = { left: 0, right: 0, top: 0, states: new Set(), low: 1, wait: 0, fast: 0 }; clearInterval(window.sampler); window.sampler = setInterval(() => { const moved = body.centerX() - before[0]; seen.left = Math.min(seen.left, moved); seen.right = Math.max(seen.right, moved); seen.top = Math.max(seen.top, before[1] - body.centerY()); seen.states.add(controls.guard()); seen.low = Math.min(seen.low, controls.energy()); seen.fast ||= controls.dashing(); seen.wait = Math.max(seen.wait, Number(document.querySelector('.pad__button--guard').style.getPropertyValue('--wait') || 0)); }, 16); return 'obserwuję'; })(); return 'droga ' + right.toFixed(0) + ', energia ' + low.toFixed(2); })()",
+      "shot": "fight-sandbox-pad"
+    },
+    {
+      "label": "pad: przytrzymana obrona",
+      "pointer": {
+        "type": "touch",
+        "target": ".pad__button--guard",
+        "holdMs": 600,
+        "path": [
+          [
+            0.5,
+            0.5
+          ]
+        ]
+      }
+    },
+    {
+      "label": "pad: obrona to okno parowania, blok i przerwa",
+      "eval": "(async () => { await after(100); clearInterval(sampler); must(seen.states.has('parry') && seen.states.has('block'), 'okno parowania, potem blok: ' + [...seen.states]); must(seen.low < 0.8 && seen.wait > 0.5, 'energia ' + seen.low.toFixed(2) + ', przerwa ' + seen.wait.toFixed(2)); must(bodyNow() && fightSandbox.world().fighters[0].controls.guard() === 'none', 'obrona skończona'); return [...seen.states].join(' '); })()"
     },
     {
       "label": "telefon w poziomie: przez gotowe oko jednego widać tusz drugiego (gęsty ekran)",

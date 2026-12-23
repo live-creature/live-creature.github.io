@@ -4,8 +4,9 @@
 
 /**
  * @param {{ size: number, chains: ReadonlyArray<object> }} description opis, z którego powstało ciało (body.js)
- * @param {{ positions: Float64Array, velocities: Float64Array, masses: Float64Array,
- *   chains: ReadonlyArray<{ count: number, positions: Float64Array }> }} body
+ * @param {{ positions: Float64Array, velocities: Float64Array, masses: Float64Array, facing?: () => number,
+ *   chains: ReadonlyArray<{ count: number, positions: Float64Array }> }} body odwrócone (E16-06) mierzy się względem odbitej
+ *   pozy z rysunku
  * @param {number} [floor] wysokość podłoża
  */
 export function measureBody({ size, chains }, body, floor = 0) {
@@ -23,6 +24,7 @@ export function measureBody({ size, chains }, body, floor = 0) {
     return [x, y];
   };
   const [restX, restY] = center(rest);
+  const side = () => body.facing?.() ?? 1;
 
   return {
     /** Środek masy [x, y]. */
@@ -32,7 +34,7 @@ export function measureBody({ size, chains }, body, floor = 0) {
       const [x, y] = center(positions);
       let [along, across] = [0, 0];
       masses.forEach((value, i) => {
-        const [ax, ay, bx, by] = [rest[2 * i] - restX, rest[2 * i + 1] - restY, positions[2 * i] - x, positions[2 * i + 1] - y];
+        const [ax, ay, bx, by] = [side() * (rest[2 * i] - restX), rest[2 * i + 1] - restY, positions[2 * i] - x, positions[2 * i + 1] - y];
         along += value * (ax * bx + ay * by);
         across += value * (ax * by - ay * bx);
       });
@@ -40,7 +42,7 @@ export function measureBody({ size, chains }, body, floor = 0) {
       const [cos, sin] = [along / length, across / length];
       let worst = 0;
       masses.forEach((_, i) => {
-        const [ax, ay] = [rest[2 * i] - restX, rest[2 * i + 1] - restY];
+        const [ax, ay] = [side() * (rest[2 * i] - restX), rest[2 * i + 1] - restY];
         worst = Math.max(worst, Math.hypot(x + cos * ax - sin * ay - positions[2 * i], y + sin * ax + cos * ay - positions[2 * i + 1]));
       });
       return worst / size;
@@ -63,9 +65,10 @@ export function measureBody({ size, chains }, body, floor = 0) {
             const i = Math.min(chain.masses.length - 2, Math.floor(s * (chain.masses.length - 1)));
             const f = s * (chain.masses.length - 1) - i;
             const [dx, dy] = [p[2 * i + 2] - p[2 * i], p[2 * i + 3] - p[2 * i + 1]];
-            lowest = Math.max(lowest, p[2 * i + 1] + f * dy + (d * dx) / Math.hypot(dx, dy) + radius);
+            lowest = Math.max(lowest, p[2 * i + 1] + f * dy + (side() * d * dx) / Math.hypot(dx, dy) + radius);
           }
-        } else chain.radii.forEach((radius, i) => (lowest = Math.max(lowest, p[2 * i + 1] + radius)));
+        }
+        chain.radii?.forEach((radius, i) => (lowest = Math.max(lowest, p[2 * i + 1] + radius)));
       });
       return (lowest - floor) / size;
     },
@@ -107,7 +110,7 @@ export function measureBody({ size, chains }, body, floor = 0) {
         const [dx, dy, px, py] = place(positions);
         const [drawn, now] = [Math.hypot(rx, ry), Math.hypot(dx, dy)];
         const along = (qx * rx + qy * ry) / drawn ** 2;
-        const across = (qy * rx - qx * ry) / drawn;
+        const across = (side() * (qy * rx - qx * ry)) / drawn;
         worst = Math.max(worst, Math.hypot(along * dx - (across * dy) / now - px, along * dy + (across * dx) / now - py));
       });
       return worst / size;

@@ -16,10 +16,12 @@
  *   goals: Float64Array,
  *   aim: () => void,
  *   pull: (tone: number) => void,
+ *   mirror: () => void,
  *   angle: () => number,
  * }} goals — miejsca węzłów w dopasowanej pozie [x0, y0, …], pisze je aim(); aim — dopasowuje pozę do bieżących
  *   węzłów; pull — przesuwa węzły w stronę goals; tone — napięcie mięśni 0…1 (wspólny
- *   mnożnik wszystkich części, więc siły dalej się znoszą); angle — obrót pozy z ostatniego aim() w radianach, −π…π
+ *   mnożnik wszystkich części, więc siły dalej się znoszą); mirror — odtąd pozą jest lustrzane odbicie dotychczasowej
+ *   w poziomie, razem z jej obrotem: węzły odbija wołający; angle — obrót pozy z ostatniego aim() w radianach, −π…π
  *   (0 — jak na rysunku)
  */
 export function createPoseMatch({ positions, masses }, { stiffnessHz, dt }) {
@@ -91,5 +93,10 @@ export function createPoseMatch({ positions, masses }, { stiffnessHz, dt }) {
     }
   }
 
-  return { goals, aim, pull, angle: () => Math.atan2(sin, cos) };
+  function mirror() {
+    for (let i = 0; i < 2 * count; i += 2) rest[i] = -rest[i];
+    sin = -sin;
+  }
+
+  return { goals, aim, pull, mirror, angle: () => Math.atan2(sin, cos) };
 }

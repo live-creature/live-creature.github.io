@@ -10,14 +10,15 @@
      stronę (E13-03); „Obrona” (klawisz D) trzymana to najpierw okno parowania, potem blok (E13-04). Gesty zamienia na
      zamiary ten sam moduł co w grze (ui/fight-input.js, E13-05), a scena pokazuje pierścień ładowania przy palcu,
      linię celowania i obręcz obrony; pasek obok przycisków to energia. „Sama arena” zostawia na ekranie tylko
-     sterowanie i arenę — na telefonie, w poziomie (D-36), jest wtedy dość duża, żeby sterować palcem. „Jak gość”
+     sterowanie i arenę; na telefonie, w poziomie (D-36), pojawia się wtedy pad na dwa kciuki (ui/fight-pad.js, E16-08):
+     z lewej drążek marszu, z prawej skok, szarża i obrona. „Jak gość”
      (R-10) udaje sieć, żeby stroić sterowanie także z opóźnieniem: obraz areny jest o 0,2 s w tyle, a zamiary dochodzą
      po 40–100 ms i trafiają w miejsce, w którym gracz widział zawodnika. To tylko odczucie opóźnienia — prawdziwe
      lustro walki u gościa powstaje w E17-03. Lista „Przeciwnik” (E14-01) stawia na arenie drugiego zawodnika — rysunek
      testowy albo kopię własnego — w kolorze drugiego gracza; zawodnicy się zderzają, a sterujesz zawsze pierwszym, pomarańczowym. Ciosy (E14-03) zabierają życie z pasków u dołu areny; nokaut albo wypadnięcie
-     kończy rundę, a następna zaczyna się sama. „Walczy” (E14-04) ożywia przeciwnika: gra nim prosty skrypt z testów
-     (tests/unit/script-player.js), więc da się stoczyć próbną walkę — prawdziwy bot powstaje w E16-02. „Zrzuć” upuszcza z wysokości w losowym obrocie, a „Ogłusz” na chwilę odbiera mu siły (E12-04). Kto wypadnie bez przeciwnika, wraca po „Zrzuć”. Lista „Wczytaj rysunek” ma rysunki testowe
-     zawodników (tests/unit/fighter-drawings.js) — można je też poprawiać i dorysowywać.
+     kończy rundę, a następna zaczyna się sama. Lista „stoi” obok „Jak gość” ożywia przeciwnika:
+     gra nim bot (fight/bot.js, E16-02) na wybranym poziomie, więc da się stoczyć próbną walkę. „Zrzuć” upuszcza z wysokości w losowym obrocie, a „Ogłusz” na chwilę odbiera mu siły (E12-04). Kto wypadnie bez przeciwnika, wraca po „Zrzuć”. Lista „Wczytaj rysunek” ma rysunki testowe
+     zawodników (src/fight/fighter-drawings.js) — można je też poprawiać i dorysowywać.
      Strona rozwojowa: nie jest częścią aplikacji, więc ma własne style i polskie napisy, bez słownika z i18n/. -->
 <html lang="pl">
 <head>
@@ -25,6 +26,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Live Creature — piaskownica zawodnika</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M6 20c0-7 4.5-13 10-13s10 6 10 13c0 4-3 6-10 6S6 24 6 20z' fill='%23d55e00'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="../styles/arena.css" />
   <style>
     :root { --ink: #1b1d22; --paper: #f4efe6; } /* atrament i papier jak w aplikacji (base.css) */
     * { box-sizing: border-box; }
@@ -35,10 +37,12 @@
     /* Obie listy mieszczą się w jednym wierszu także na telefonie w pionie (360 px): osobny wiersz na listę przeciwnika
        zabierał arenie połowę wysokości. Wąska lista ucina napis, a rozwinięta pokazuje go w całości. */
     header select { flex: 1 1 110px; min-width: 0; max-width: 300px; }
-    button[aria-pressed='true']:is(.sandbox__xray, .sandbox__arena, .sandbox__wide, .sandbox__guest, .sandbox__dash, .sandbox__guard, .sandbox__fights) { background: var(--ink); color: var(--paper); }
+    button[aria-pressed='true']:is(.sandbox__xray, .sandbox__arena, .sandbox__wide, .sandbox__guest, .sandbox__dash, .sandbox__guard) { background: var(--ink); color: var(--paper); }
     /* Sterowanie zawodnikiem: przyciski tuż nad areną, pod kciukiem, i pasek energii. */
     .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 6px; }
     .controls button { position: relative; overflow: hidden; padding: 10px 16px; }
+    /* Lista zamiast przycisku i osobnej listy: trzeci rząd na telefonie zabierałby wysokość arenie. */
+    .controls select { width: 86px; padding: 10px 6px; }
     /* Przerwa po szarży i po obronie: pasek na dole przycisku kurczy się do zera, gdy działanie jest znowu gotowe. */
     .controls button::after { content: ''; position: absolute; left: 0; bottom: 0; height: 4px; width: calc(var(--wait, 0) * 100%);
                               background: #a3150c; }
@@ -55,6 +59,12 @@
     /* Sama arena: bez nagłówka, komunikatu, tytułu i kartki — zostaje sterowanie i arena na cały ekran. */
     .sandbox--wide main { grid-template-columns: 1fr; grid-template-rows: 1fr; padding-top: 8px; }
     .sandbox--wide :is(header, .message, .scene__title, main > section:first-child) { display: none; }
+    /* Pad telefonu na arenie, w miejsce przycisków sterowania. Mysz go nie ma (D-39). */
+    .pad { display: none; }
+    @media (pointer: coarse) {
+      .sandbox--wide .pad { display: block; }
+      .sandbox--wide .controls :is(.sandbox__dash, .sandbox__guard) { display: none; }
+    }
     .palette { display: flex; flex-wrap: wrap; gap: 4px; }
     .palette__part { display: inline-flex; align-items: center; gap: 6px; border: 2px solid transparent; border-radius: 8px;
                      background: var(--paper); cursor: pointer; }
@@ -106,10 +116,23 @@
         <button class="sandbox__guard" type="button" aria-pressed="false" disabled>Obrona (D)</button>
         <div class="energy" role="meter" aria-label="Energia" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><div class="energy__fill"></div></div>
         <button class="sandbox__guest" type="button" aria-pressed="false" disabled>Jak gość</button>
-        <button class="sandbox__fights" type="button" aria-pressed="false" title="Przeciwnik gra sam">Walczy</button>
+        <select class="sandbox__fights" aria-label="Jak gra przeciwnik" title="Jak gra przeciwnik">
+          <option value="">stoi</option>
+          <option value="easy">łatwy</option>
+          <option value="normal">średni</option>
+          <option value="hard">trudny</option>
+        </select>
         <button class="sandbox__wide" type="button" aria-pressed="false">Sama arena</button>
       </div>
       <div class="pane pane--scene" role="img" aria-label="Zawodnik"></div>
+      <div class="pad pad--touch">
+        <div class="pad__stick"><div class="pad__base"><div class="pad__knob"></div></div></div>
+        <div class="pad__buttons">
+          <button class="pad__button pad__button--guard" type="button">Obrona</button>
+          <button class="pad__button pad__button--dash" type="button">Szarża</button>
+          <button class="pad__button pad__button--jump" type="button">Skok</button>
+        </div>
+      </div>
       <p class="round" role="status"></p>
       <div class="lives" hidden>
         <div class="life" role="meter" aria-label="Życie: pomarańczowy" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><div class="life__fill"></div></div>
@@ -119,11 +142,11 @@
   </main>
   <script type="module">
     import { APP_CONFIG } from '../src/config/app-config.js';
-    import { CREATURE_CONFIG } from '../src/creature/creature-config.js';
     import { applySheetTransform, createCanvas, drawStroke, drawStrokes } from '../src/drawing/canvas.js';
     import { createHistory } from '../src/drawing/history.js';
     import { attachPointerInput } from '../src/drawing/input.js';
     import { createDrawing, sheetFrame } from '../src/drawing/strokes.js';
+    import { createBot } from '../src/fight/bot.js';
     import { tapPower } from '../src/fight/controls.js';
     import { FIGHT_CONFIG } from '../src/fight/fight-config.js';
     import { createFightScene } from '../src/fight/fight-scene.js';
@@ -131,8 +154,8 @@
     import { parseFighter } from '../src/fight/fighter-parser.js';
     import { createFighterSkin } from '../src/fight/fighter-skin.js';
     import { attachFightInput } from '../src/ui/fight-input.js';
-    import { FIGHTER_DRAWINGS } from '../tests/unit/fighter-drawings.js';
-    import { createScriptPlayer } from '../tests/unit/script-player.js';
+    import { attachFightPad } from '../src/ui/fight-pad.js';
+    import { FIGHTER_DRAWINGS } from '../src/fight/fighter-drawings.js';
 
     const find = (selector) => document.querySelector(selector);
     const sheetPane = find('.pane--sheet');
@@ -222,6 +245,7 @@
     const scene = createFightScene(find('.pane--scene'), {
       onFrame() {
         moveRival();
+        pad.update(performance.now());
         showState();
       },
     });
@@ -343,13 +367,16 @@
       // ślad ciała i chwila pokazanej pozy (seenAt, E17).
       const seen = scene.world().fighters[0].body;
       // Obrona niesie chwilę, którą gracz widział: „host” cofnie cios, który przyszedł, zanim się o niej dowiedział.
-      const message = intent.type === 'guard' ? { ...intent, seenAt: scene.world().time() } : { ...intent, x: intent.x - seen.centerX(), y: intent.y - seen.centerY() };
+      const message =
+        intent.type === 'guard' ? { ...intent, seenAt: scene.world().time() }
+        : intent.type === 'walk' ? intent
+        : { ...intent, x: intent.x - seen.centerX(), y: intent.y - seen.centerY() };
       const target = world;
       guestLog.sent += 1;
       viaNetwork(message, (copy, delayMs) => {
         if (world !== target) return; // świat zmieniono, zanim zamiar doszedł
         const { body } = world.fighters[0];
-        world.act(0, copy.type === 'guard' ? copy : { ...copy, x: body.centerX() + copy.x, y: body.centerY() + copy.y });
+        world.act(0, copy.type === 'guard' || copy.type === 'walk' ? copy : { ...copy, x: body.centerX() + copy.x, y: body.centerY() + copy.y });
         guestLog.delivered += 1;
         guestLog.delayMs = delayMs;
       });
@@ -374,6 +401,8 @@
         one.bar.setAttribute('aria-valuenow', String(Math.round(100 * one.shown)));
       });
     };
+    const padButtons = { jump: find('.pad__button--jump'), dash: find('.pad__button--dash'), guard: find('.pad__button--guard') };
+    padButtons.jump.parentElement.style.setProperty('--charge-s', `${FIGHT_CONFIG.controls.tap.chargeS}s`);
     const shownState = { energy: -1, percent: -1, dashWait: -1, guardWait: -1 };
     const showState = () => {
       showLives();
@@ -386,6 +415,8 @@
       if (percent !== shownState.percent) energyBar.setAttribute('aria-valuenow', String(percent));
       if (dashWait !== shownState.dashWait) dashButton.style.setProperty('--wait', String(dashWait));
       if (guardWait !== shownState.guardWait) guardButton.style.setProperty('--wait', String(guardWait));
+      if (dashWait !== shownState.dashWait) padButtons.dash.style.setProperty('--wait', String(dashWait));
+      if (guardWait !== shownState.guardWait) padButtons.guard.style.setProperty('--wait', String(guardWait));
       Object.assign(shownState, { energy, percent, dashWait, guardWait });
     };
 
@@ -400,6 +431,23 @@
       dashButton,
       guardButton,
     });
+    // Pad telefonu (E16-08): gdzie jest zawodnik, mówi scena, więc „jak gość” celuje od pokazanego, a nie od prawdziwego.
+    const pad = attachFightPad(
+      { stick: find('.pad__stick'), base: find('.pad__base'), jumpButton: padButtons.jump, dashButton: padButtons.dash, guardButton: padButtons.guard },
+      {
+        self() {
+          const fighters = scene.world()?.fighters;
+          if (!fighters) return null;
+          const { body } = fighters[0];
+          const foe = fighters[1]?.body ?? null;
+          return { x: body.centerX(), y: body.centerY(), size: body.size, foeSide: foe === null || foe.centerX() >= body.centerX() ? 1 : -1 };
+        },
+        send,
+        tapPower,
+        pull: { min: FIGHT_CONFIG.controls.dash.minPull, max: FIGHT_CONFIG.controls.dash.maxPull },
+        onAim: (point) => scene.setAim(0, point),
+      },
+    );
     // Koniec rundy (D-26): kto pierwszy przegra, ten przegrywa rundę, a przegrani w tej samej chwili remisują. Nowa runda
     // zaczyna się sama. To tylko próba w piaskownicy — mecz do trzech wygranych liczy E16.
     const ROUND_PAUSE_MS = 2000;
@@ -428,23 +476,18 @@
         world.reset();
       }, ROUND_PAUSE_MS);
     };
-    // Przeciwnik ze skryptu (E14-04) działa na zegarze świata, jeden raz na krok, więc na każdym ekranie gra tak samo.
-    // Między rundami odpoczywa: zwycięzca nie skacze nad pokonanym.
-    const fightsButton = find('.sandbox__fights');
-    const STEP_S = CREATURE_CONFIG.physics.stepMs / 1000;
+    // Bot liczy czas zegarem świata, więc na każdym ekranie gra tak samo. Między rundami odpoczywa: zwycięzca nie skacze
+    // nad pokonanym.
+    const fightsList = find('.sandbox__fights');
     let rivalPlayer = null;
-    let rivalTime = 0;
     const wakeRival = () => {
-      const fights = fightsButton.getAttribute('aria-pressed') === 'true' && world !== null && world.fighters.length > 1;
-      rivalPlayer = fights ? createScriptPlayer(world, 1) : null;
-      rivalTime = world?.time() ?? 0;
+      const level = fightsList.value;
+      rivalPlayer = level !== '' && world !== null && world.fighters.length > 1 ? createBot(world, 1, { level }) : null;
     };
     function moveRival() {
-      if (rivalPlayer === null) return;
-      for (; rivalTime < world.time(); rivalTime += STEP_S) if (ended === null) rivalPlayer.step();
+      if (ended === null) rivalPlayer?.step();
     }
-    fightsButton.addEventListener('click', () => {
-      fightsButton.setAttribute('aria-pressed', String(fightsButton.getAttribute('aria-pressed') !== 'true'));
+    fightsList.addEventListener('change', () => {
       if (rivalPlayer !== null) world.act(1, { type: 'guard', down: false }); // wyłączony w trakcie obrony nie zostaje w niej na zawsze
       wakeRival();
     });

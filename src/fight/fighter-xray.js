@@ -5,6 +5,10 @@
 
 import { APP_CONFIG } from '../config/app-config.js';
 
+// Ogon i skrzydła mają tylko gotowi zawodnicy, więc w palecie gracza nie ma dla nich koloru.
+const EXTRA_COLORS = Object.freeze({ tail: '#8a5a00', wing: '#7a4fd0' });
+const colorOf = (role) => APP_CONFIG.fighterPartColors[role] ?? EXTRA_COLORS[role];
+
 /**
  * @param {CanvasRenderingContext2D} ctx
  * @param {import('./fighter-parser.js').Fighter} fighter opis zawodnika (K-5): role, promienie i wielkość
@@ -25,14 +29,14 @@ export function drawXray(ctx, fighter, chains, look) {
   for (let i = 0; i < chains.length && look.radiusAlpha > 0; i += 1) {
     const { role, radii } = fighter.chains[i];
     const { nodes } = chains[i];
-    ctx.fillStyle = APP_CONFIG.fighterPartColors[role];
+    ctx.fillStyle = colorOf(role);
     ctx.globalAlpha = look.radiusAlpha;
     for (let k = 0; k < radii.length; k += 1) fillCircle(ctx, nodes[2 * k], nodes[2 * k + 1], radii[k]);
   }
   ctx.globalAlpha = 1;
   for (let i = 0; i < chains.length; i += 1) {
     const { nodes } = chains[i];
-    const color = APP_CONFIG.fighterPartColors[fighter.chains[i].role];
+    const color = colorOf(fighter.chains[i].role);
     ctx.strokeStyle = color;
     ctx.fillStyle = color;
     ctx.beginPath();

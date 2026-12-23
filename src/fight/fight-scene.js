@@ -12,12 +12,15 @@
 // być widać, gdzie trafił.
 // Postacie rysuje skóra zawodnika (fighter-skin.js) rendererem stworka, więc kreski i oczy wyglądają jak w Zabawie.
 // Na arenie każdy zawodnik ma kolor swojego gracza (E14-01), a w tym kolorze także obręcz obrony i linię celowania.
+// Oczy śledzą przeciwnika (D-39) tym samym wzrokiem co w Zabawie (gaze.js); ogłuszony i sam na arenie rozgląda się bez celu.
+// Liczy je scena, a nie świat, bo to sam wygląd: u gościa wynikną z pokazanych póz, bez wysyłania.
 // Gotowe oko to otwór w tuszu: renderer wycina go z tego, co już jest na płótnie — na arenie byłby to także tusz
 // drugiego zawodnika i platforma. Zawodnik z gotowymi oczami rysuje się więc na własnej warstwie (płótno pomocnicze),
 // a na płótno sceny trafia gotowy wycinek z jego ramką tuszu: otwór wycina tylko jego tusz i widać przez niego to,
 // co jest za nim. Renderer zostaje wspólny z Zabawą, a zawodnik bez gotowych oczu rysuje się wprost, bez warstwy.
 // Scena nic nie wie o kartce ani o zasadach walki — pokazuje to, co świat ogłosił. Jeden z modułów Pojedynku z prawem do DOM (§3.6).
 
+import { createGaze } from '../creature/animation/gaze.js';
 import { createCreatureRenderer } from '../creature/render/creature-renderer.js';
 import { applySheetTransform, createCanvas, sceneToSheet, sheetScale } from '../drawing/canvas.js';
 import { dashVelocity, tapPower } from './controls.js';
@@ -59,8 +62,8 @@ export function createFightScene(container, { config = FIGHT_CONFIG, onFrame = (
   // Kolory graczy jako gotowe style dla renderera — raz, nie w klatce.
   const inks = config.scene.fighterInks.map((color) => ({ color }));
   /**
-   * @type {Array<{ fighter: object, skin: object, renderer: object, ink: { color: string }, holes: boolean }>}
-   *   postacie na scenie; ink — styl atramentu tej postaci, holes — ma gotowe oczy, czyli otwory w tuszu
+   * @type {Array<{ fighter: object, skin: object, renderer: object, ink: { color: string }, holes: boolean, gaze: object }>}
+   *   postacie na scenie; ink — styl atramentu tej postaci, holes — ma gotowe oczy, czyli otwory w tuszu, gaze — wzrok
    */
   let actors = [];
   let layer = null; // płótno pomocnicze zawodnika z gotowymi oczami; powstaje, gdy pierwszy raz jest potrzebne
@@ -300,7 +303,19 @@ export function createFightScene(container, { config = FIGHT_CONFIG, onFrame = (
 
   function actorOf(fighter, skin, ink) {
     const renderer = createCreatureRenderer({ ...frame, strokes: skin.strokes, style: ink, eyes: skin.eyes, frame });
-    return { fighter, skin, renderer, ink, holes: skin.eyes.some((eye) => eye.strokeIndex < 0) };
+    return { fighter, skin, renderer, ink, holes: skin.eyes.some((eye) => eye.strokeIndex < 0), gaze: createGaze(config.gaze) };
+  }
+
+  /** Oczy zawodnika za przeciwnikiem: od środka ciała do środka ciała, więc patrzą w górę za tym, kto skacze. */
+  function watchFoe(index, seconds) {
+    const { gaze, skin, fighter } = actors[index];
+    if (skin.eyes.length === 0) return;
+    const { body } = world.fighters[index];
+    const foe = actors.length > 1 && !body.isStunned() ? world.fighters[1 - index].body : null;
+    const awayX = foe === null ? 0 : (foe.centerX() - body.centerX()) / fighter.size;
+    const awayY = foe === null ? 0 : (foe.centerY() - body.centerY()) / fighter.size;
+    gaze.update(seconds, 0, 0, foe !== null, awayX, awayY);
+    skin.look(gaze.x, gaze.y);
   }
 
   function runFrame(time) {
@@ -314,6 +329,7 @@ export function createFightScene(container, { config = FIGHT_CONFIG, onFrame = (
     for (let i = 0; i < actors.length; i += 1) {
       world.show(i, actors[i].skin);
       actors[i].skin.pose();
+      watchFoe(i, elapsed / 1000);
     }
     canvas.redraw();
     onFrame();
@@ -350,7 +366,7 @@ export function createFightScene(container, { config = FIGHT_CONFIG, onFrame = (
       clear();
       world = next;
       frame = world.arena.view;
-      actors = world.fighters.map(({ fighter }, i) => actorOf(fighter, createFighterSkin(fighter), inks[i % inks.length]));
+      actors = world.fighters.map(({ fighter }, i) => actorOf(fighter, createFighterSkin(fighter, { minLine: fighter.name === undefined ? config.scene.minLine : 0 }), inks[i % inks.length]));
       stopListening = world.subscribe(markImpact);
       frameRequest = requestAnimationFrame(runFrame);
     },

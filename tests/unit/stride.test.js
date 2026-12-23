@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { parseDrawing } from '../../src/creature/creature-parser.js';
 import { createRig } from '../../src/creature/rig.js';
 import { CREATURE_CONFIG } from '../../src/creature/creature-config.js';
-import { FIGHTER_DRAWINGS } from './fighter-drawings.js';
+import { FIGHTER_DRAWINGS } from '../../src/fight/fighter-drawings.js';
 
 const STEP_MS = CREATURE_CONFIG.physics.stepMs;
 const SETTINGS = CREATURE_CONFIG.stride;

@@ -4,7 +4,7 @@ import { APP_CONFIG } from '../../src/config/app-config.js';
 import { createHistory } from '../../src/drawing/history.js';
 import { createInkPen, isInk, strokeInk } from '../../src/drawing/ink.js';
 import { createDrawing } from '../../src/drawing/strokes.js';
-import { FIGHTER_DRAWINGS, LONG_NECK } from './fighter-drawings.js';
+import { FIGHTER_DRAWINGS, LONG_NECK } from '../../src/fight/fighter-drawings.js';
 
 const { maxStrokes, penLineWidths } = APP_CONFIG.drawing;
 const LIMIT = 1000;

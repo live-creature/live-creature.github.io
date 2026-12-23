@@ -143,6 +143,9 @@ export function createGround({ positions, velocities, masses, previous, widths }
       return true;
     }
     if (i < supportCount) {
+      // Punkt wysoko nad platformą — a w skoku takie są wszystkie — odpada bez liczenia drogi.
+      place(i, positions);
+      if (placedY + radius[i] + options.releaseGap < platform.y) return false;
       place(i, previous);
       const earlierX = placedX;
       const earlierY = placedY;

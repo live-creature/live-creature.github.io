@@ -317,3 +317,195 @@ html:has(.host--lobby) body {
   overscroll-behavior: none;
   touch-action: pan-x pan-y;
 }
+
+/* --- Mecz z botem (E16-06, E16-07): przycisk pod pokojem i okno wyboru (ui/bot-setup-ui.js). --- */
+.lobby__bot--panel {
+  width: 100%;
+}
+
+.lobby .lobby__tools .lobby__bot--tools {
+  display: none;
+}
+
+@media (orientation: portrait) and (max-width: 600px) {
+  .lobby__bot--panel {
+    display: none;
+  }
+
+  .lobby .lobby__tools :is(.fighter__ready, .lobby__bot--tools) {
+    display: inline-flex;
+    flex: 1 0 40%;
+    max-width: 16rem;
+  }
+}
+
+.bot-setup {
+  width: min(100% - 2 * var(--space-3), 640px);
+  max-height: calc(100dvh - 2 * var(--space-3));
+  overflow: hidden;
+}
+
+.bot-setup[open] {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+}
+
+/* Przewijają się tylko karty: „Fight” widać zawsze. */
+.bot-setup__body {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: var(--space-3);
+  min-height: 0;
+  padding: var(--space-4);
+}
+
+.bot-setup__groups {
+  display: grid;
+  gap: var(--space-4);
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.bot-setup .confirm__actions {
+  margin-top: 0;
+}
+
+/* Karty wyboru (ui/choice-cards.js). */
+.choice {
+  position: relative;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.choice__label {
+  margin-bottom: var(--space-2);
+  padding: 0;
+  color: var(--text-dim);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.choice__cards {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: var(--space-2);
+}
+
+.choice__card {
+  position: relative;
+  display: grid;
+  align-content: center;
+  min-width: 0;
+  min-height: 40px;
+  padding: 3px;
+  border: 2px solid var(--border-strong);
+  border-radius: var(--radius-small);
+  background: var(--surface-raised);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-align: center;
+  cursor: pointer;
+}
+
+.choice__card:hover {
+  background: var(--surface-hover);
+}
+
+.choice__card:has(:checked) {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 22%, var(--surface));
+}
+
+.choice__card:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.choice__card:has(:disabled) {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* Pole radio zostaje pod kartą: klawiatura i czytnik ekranu go widzą, a oko — kartę. */
+.choice__input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.choice__picture {
+  position: relative; /* płótno wypełnia obrazek, a nie całą kartę */
+  display: block;
+  height: clamp(56px, 16dvh, 104px);
+  border-radius: 6px;
+  background: var(--paper);
+  pointer-events: none;
+}
+
+.choice__name {
+  overflow: hidden;
+  padding: 2px 0;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.choice__note {
+  margin-top: var(--space-1);
+  color: var(--text-dim);
+  font-size: 0.8125rem;
+}
+
+/* Telefon w poziomie: obie grupy zawodników obok siebie, a przyciski obok tytułu, bo jedno pod drugim nie mieści się na
+   wysokość. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .bot-setup {
+    width: min(100% - 2 * var(--space-3), 860px);
+  }
+
+  .bot-setup__body {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: var(--space-2);
+    align-items: center;
+    padding: var(--space-2) var(--space-3) var(--space-3);
+  }
+
+  .bot-setup .confirm__actions {
+    grid-area: 1 / 2;
+  }
+
+  .bot-setup .confirm__actions .button {
+    min-height: 40px;
+  }
+
+  .bot-setup__groups {
+    grid-column: 1 / -1;
+    align-self: stretch;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2) var(--space-4);
+  }
+
+  .bot-setup__groups .choice:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .choice__label {
+    margin-bottom: var(--space-1);
+  }
+
+  /* W wierszu nazwy grupy: wnętrze fieldset zaczyna się dopiero pod nią. */
+  .choice__note {
+    position: absolute;
+    right: 0;
+    bottom: 100%;
+    margin: 0 0 var(--space-1);
+  }
+}

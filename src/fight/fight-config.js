@@ -1,5 +1,6 @@
 // Wszystkie parametry Pojedynku w jednym miejscu (§3.6, §4.5) — logika w fight/ nie trzyma liczb w kodzie.
-// Grupy rosną razem z etapami: rozpoznanie części rysunku (E11), ciało i arena (E12), sterowanie (E13), ciosy (E14).
+// Grupy rosną razem z etapami: rozpoznanie części rysunku (E11), ciało i arena (E12), sterowanie (E13), ciosy (E14),
+// mecz i bot (E16).
 // Parametry wspólnego silnika Zabawy są osobno, w creature/creature-config.js.
 
 export const FIGHT_CONFIG = Object.freeze({
@@ -114,7 +115,8 @@ export const FIGHT_CONFIG = Object.freeze({
   motion: Object.freeze({
     // Jak szybko część wraca do pozy z rysunku (Hz): kręgosłup sztywniej, reszta luźniej, więc dobija za ciałem.
     // Kończyny przy 2,5 bujały się po szturchnięciu za długo (pomiar E12-03).
-    stiffnessHz: Object.freeze({ spine: 4, head: 3.5, arm: 3.5, leg: 3.5 }),
+    // Ogon i skrzydło mają tylko gotowi zawodnicy (D-35).
+    stiffnessHz: Object.freeze({ spine: 4, head: 3.5, arm: 3.5, leg: 3.5, tail: 3, wing: 3 }),
     // Po ogłuszeniu siła wraca do mięśni przez tyle sekund: skok od razu do pełnej podrywał postać z ziemi.
     wakeS: 0.3,
     // Parametry ciała inne niż wspólne (creature-config.js, grupa body). Tu stroi się zawodnika (E13), żeby nie zmienić
@@ -123,7 +125,25 @@ export const FIGHT_CONFIG = Object.freeze({
     // Stuknięcie gracza celuje przez środek masy (controls.js), więc obrotu ma dawać mało: przy 0,2 zawodnik po skoku
     // z miejsca lądował przechylony o 13–35° i tracił czas na wstawanie (pomiar E13-01), przy 0,1 — o 7–18° przy
     // najmocniejszym stuknięciu.
-    body: Object.freeze({ pokeLift: 0.3, pokeSide: 0.75, pokeSpin: 0.1 }),
+    body: Object.freeze({ pokeLift: 0.3, pokeSide: 0.75, pokeSpin: 0.1, gravity: 5 }),
+    // Zawodnik ze skrzydłami (D-35). Mniejsza grawitacja: opada wolniej, więc każdy ruch niesie go dalej i dłużej — bot
+    // liczy to w tym samym stosunku. Prostuje się wolniej: rozpięte skrzydła to długie ramiona, a przy zwykłej prędkości
+    // hydra leżąca na plecach toczyła się po nich dalej i spadała z platformy (2 z 36 obrotów, pomiar E16-05).
+    wings: Object.freeze({ gravity: 4, balanceSpin: 3 }),
+  }),
+  // Zwrot do przeciwnika (facing.js, E16-06). Długości w wielkościach postaci.
+  turn: Object.freeze({
+    // Przeciwnik musi być o tyle po drugiej stronie środka ciała: gdy stoją w jednym miejscu, nikt się nie obraca.
+    gap: 0.15,
+    // Przerwa między zwrotami i czas obrotu na ekranie (s): fizyka odwraca ciało od razu, a widać krótki obrót.
+    waitS: 0.35,
+    showS: 0.18,
+    // Kto nie ma miejsca na zwrot, próbuje znowu po tylu sekundach: sprawdzenie porównuje wszystkie części dwóch ciał.
+    retryS: 0.05,
+    // Mocniej przechylony (rad) najpierw wstaje: odbicie leżącego przerzuciłoby go na drugi bok.
+    maxTilt: 0.5,
+    // Narysowana postać patrzy w lewo, gdy jej oczy są przesunięte od środka głowy w lewo o tyle szerokości głowy.
+    eyeShift: 0.08,
   }),
   // Zderzenia zawodników (contacts.js, E14-02). Długości i prędkości w wielkościach postaci.
   contacts: Object.freeze({
@@ -142,6 +162,9 @@ export const FIGHT_CONFIG = Object.freeze({
     reach: 0.02,
     // Styk bliższy niż tyle jest mierzony w każdym przebiegu po stykach, dalszy tylko w pierwszym.
     nearGap: 0.0025,
+    // Zawodnik odwraca się (facing.js), gdy odbite ciało wejdzie w przeciwnika najwyżej tak głęboko jak w zwykłym
+    // zderzeniu: bez tego wchodziło w niego do 10% (pomiar E16-06).
+    turnDepth: 0.005,
   }),
   // Sterowanie (controls.js, E13): zamiary gracza zamienione na ruch jego zawodnika. Długości w wielkościach postaci,
   // czasy w sekundach. Wartości wstępne z pomiaru E13-01 na sześciu zawodnikach; odczucie stroi się w piaskownicy.
@@ -162,11 +185,11 @@ export const FIGHT_CONFIG = Object.freeze({
     strikeShare: 0.5,
     tap: Object.freeze({
       // Stuknięcie działa, gdy palec jest w zawodniku albo najwyżej tyle od jego sylwetki: na telefonie postać ma
-      // ok. 120 pikseli, a palec zasłania jej trzecią część — trzeba móc stuknąć obok.
+      // ok. 75 pikseli (D-40), a palec zasłania jej połowę — trzeba móc stuknąć obok.
       reach: 0.5,
       // Siła jako mnożnik zwykłego szturchnięcia (pokeSpeed): krótkie stuknięcie i przytrzymane przez chargeS. Od dołu
       // to skok na 0,25–0,9 wielkości postaci, a z boku sus na 0,3–1,1 — pełne ładowanie nie przenosi przez całą
-      // platformę (3 wielkości); przy 1,7 sus z boku kończył się za krawędzią.
+      // platformę (4 wielkości); przy 1,7 sus z boku kończył się za krawędzią.
       minStrength: 0.8,
       maxStrength: 1.5,
       chargeS: 0.6,
@@ -180,16 +203,19 @@ export const FIGHT_CONFIG = Object.freeze({
       // Tyle po stuknięciu ręce i nogi są „uderzające” (hits.js) — mniej więcej czas susa do przeciwnika.
       strikeS: 0.5,
     }),
+    // Marsz (E16-08, D-39): prędkość przy pełnym wychyleniu drążka i to, jak szybko do niej dochodzi (wielkości/s
+    // i wielkości/s²); blockS — tyle po dotknięciu przeciwnika idący w jego stronę jeszcze stoi.
+    walk: Object.freeze({ speed: 1.5, accel: 8, blockS: 0.15 }),
     // Szarża (E13-03): proca zaczepiona na zawodniku. Naciąg to odległość palca od środka masy, a całe ciało dostaje
     // dokładnie prędkość wystrzału w przeciwną stronę — nie dodaje się ona do tej, którą miało.
     dash: Object.freeze({
       // Naciąg krótszy niż minPull to rezygnacja (palec puszczony przy zawodniku), a od maxPull siła jest pełna:
-      // na telefonie to przeciągnięcie o ok. 120 pikseli.
+      // na telefonie to przeciągnięcie o ok. 90 pikseli.
       minPull: 0.3,
       maxPull: 1.2,
       // Prędkość wystrzału (wielkości/s) przy najkrótszym i pełnym naciągu. Po platformie to 1,1–1,8 wielkości postaci
-      // — od zasięgu naładowanego stuknięcia do odległości z zapasem między miejscami startu (1,5) — a w górę najwyżej
-      // 0,9, czyli w kadrze. Przy 3,8 szarża z miejsca startu kończyła się za drugą krawędzią (pomiar E13-03).
+      // — od zasięgu naładowanego stuknięcia prawie do przeciwnika na miejscu startu (1,9) — a w górę najwyżej 0,9,
+      // czyli w kadrze. Przy 3,8 szarża z miejsca startu kończyła się za drugą krawędzią (pomiar E13-03).
       minSpeed: 2.4,
       maxSpeed: 3,
       // Stojący zawodnik nie wbija się w platformę: leci co najmniej takim łukiem (jak przy stuknięciu, pokeLift),
@@ -249,6 +275,66 @@ export const FIGHT_CONFIG = Object.freeze({
     // Parowanie: atakujący odskakuje z tą prędkością, ogłuszony na tyle sekund, a walka staje na chwilę.
     parry: Object.freeze({ push: 1.5, stunS: 1, pauseS: 0.1 }),
   }),
+  // Mecz (match.js, E16-01, D-26). Czasy w sekundach.
+  match: Object.freeze({
+    // Do ilu wygranych rund; remis nie daje punktu nikomu.
+    winsNeeded: 3,
+    // Odliczanie przed każdą rundą: zawodnicy już stoją na arenie, ale jeszcze nie sterują.
+    countdownS: 3,
+    // Limit rundy, a po nim dogrywka (wybór użytkownika 2026-12-23). Rundy zawodników ze skryptu trwają w medianie 7 s,
+    // najdłuższa z 240 — 16 s (pomiar E16-01), a człowiek gra wolniej: zwykła walka ma się zmieścić z zapasem.
+    roundS: 60,
+    // Tyle życia (część pełnego) ubywa w dogrywce obu zawodnikom na sekundę: pełne starcza na 20 s, więc runda trwa
+    // najwyżej ok. 80 s, a sekunda czekania kosztuje mniej więcej tyle, co lekki cios.
+    overtimeDrain: 0.05,
+    // Tyle widać wynik rundy, zanim zacznie się następna albo skończy mecz.
+    resultS: 2.5,
+  }),
+  // Bot (bot.js, E16-02, D-28). Długości w wielkościach postaci, czasy w sekundach.
+  bot: Object.freeze({
+    // Jak daleko niesie stuknięcie od krótkiego do pełnego i szarża od najkrótszego do pełnego naciągu (pomiar E16-02 na
+    // siedmiu postaciach: 0,26–0,27 i 1,05–1,11; szarża: E13-03). Po strojeniu sterowania zmierz na nowo — pilnuje tego
+    // bot.test.js.
+    tapTravel: Object.freeze([0.27, 1.09]),
+    dashTravel: Object.freeze([1.1, 1.8]),
+    // O tyle dalej, niż wynosi przerwa między ciałami, bot celuje: ciosy trafiają prawie zawsze, gdy droga jest dłuższa
+    // od przerwy o 0,2–0,3.
+    hitDepth: 0.25,
+    // Na jaką część kosztu ruchu bot czeka, zanim go zrobi: słabsze działanie i tak nie jest ciosem.
+    patience: 0.8,
+    // Zapas do krawędzi przy wyborze miejsca lądowania.
+    edge: 0.15,
+    // Tyle bot odskakuje, od przeciwnika stojącego przy krawędzi albo po tylu ruchach z rzędu bez trafienia, żeby nabrać
+    // rozpędu do następnego ciosu.
+    misses: 3,
+    runUp: 0.6,
+    // Ile w górę na jednostkę w bok bot się odbija — losowo z tego przedziału, żeby nie skakał zawsze tak samo.
+    lift: Object.freeze([0.1, 0.6]),
+    // Tyle trwa naciągnięcie procy: gracz też nie strzela od razu.
+    dashAimS: 0.25,
+    // Tyle bot trzyma obronę: okno parowania, a po nim krótki blok.
+    guardHoldS: 0.4,
+    // Dłużej niż tyle bez podłoża nie trwa żaden skok: bot leży wtedy na przeciwniku i ma się ruszyć.
+    airS: 1,
+    // Odstęp kolejnych prób powrotu na platformę.
+    rescueS: 0.3,
+    // Ze środkiem ciała niżej niż tyle nad platformą powrót jest stromy, bo z boku jest już jej ściana.
+    rescueDepth: 0.3,
+    // Od takiej prędkości w dół (wielkości/s) bot za krawędzią naprawdę spada, a nie stoi na niej jedną nogą.
+    fallSpeed: 0.5,
+    // Poziomy trudności: thinkS — przerwa między ruchami; reactionS — po jakim czasie odpowiada na cudzy atak
+    // i na wypadnięcie za krawędź; guardShare — na jaką część ataków próbuje się obronić; readShare — jak często wstrzymuje
+    // cios w czyjąś obronę; dashShare — jak często wybiera szarżę, gdy ma ją gotową; error — błąd oceny odległości i chwili
+    // ciosu (0,3 to ±30%).
+    // O sile decyduje prawie samo tempo: wszystko inne naraz zmienia udział wygranych rund o kilka punktów. Odskakiwanie
+    // poza zasięg po ciosie, ładowanie z bliska i celowanie w miejsce, w którym przeciwnik dopiero będzie, nie dawały
+    // przewagi (pomiary E16-02, po 150–400 rund), więc ich tu nie ma.
+    levels: Object.freeze({
+      easy: Object.freeze({ thinkS: Object.freeze([1, 2]), reactionS: 0.45, guardShare: 0.1, readShare: 0, dashShare: 0.15, error: 0.5 }),
+      normal: Object.freeze({ thinkS: Object.freeze([0.5, 1.2]), reactionS: 0.3, guardShare: 0.35, readShare: 0.5, dashShare: 0.35, error: 0.25 }),
+      hard: Object.freeze({ thinkS: Object.freeze([0.1, 0.3]), reactionS: 0.2, guardShare: 0.7, readShare: 0.9, dashShare: 0.6, error: 0.08 }),
+    }),
+  }),
   scene: Object.freeze({
     // Atrament postaci, gdy kontener sceny nie ma zmiennej CSS --ink — jak w scenie stworka.
     fallbackInk: '#1b1d22',
@@ -262,6 +348,10 @@ export const FIGHT_CONFIG = Object.freeze({
     layerPadPx: 2,
     // Wolne miejsce wokół postaci w podglądzie pozy z rysunku, w wielkościach postaci.
     margin: 0.12,
+    // Najcieńsza kreska zawodnika na arenie, w jednostkach areny (D-40: postać jest mała, a kreska maleje razem z nią).
+    // Na telefonie w poziomie to około dwóch pikseli ekranu; w podglądzie pozy kreska ma grubość z rysunku. Gotowy zawodnik
+    // ma grubości dobrane do swojej wielkości już w danych: pogrubiony gęsty rysunek zlałby się w plamę.
+    minLine: 6,
     // Krycie tuszu pod rentgenem: rysunek zostaje widoczny, a szkielet jest na wierzchu.
     inkUnderXray: 0.3,
     // Platforma w kolorze atramentu: wypełnienie i linia góry (grubość w jednostkach areny).
@@ -283,6 +373,19 @@ export const FIGHT_CONFIG = Object.freeze({
     // parowania jest gruba i mocna — trwa ułamek sekundy, więc ma być widać, że się otworzyło — a w bloku cieńsza.
     guard: Object.freeze({ radius: 0.6, parryLine: 14, parryAlpha: 0.9, blockLine: 8, blockAlpha: 0.55 }),
   }),
+  // Wzrok zawodników (fight-scene.js, E16-08): moduł wspólny z Zabawą (gaze.js) i te same liczby. Długości w wielkościach
+  // postaci: przeciwnik dalej niż targetReachAxes to pełne wychylenie źrenic.
+  gaze: Object.freeze({
+    responseS: 0.07,
+    glanceMinGapS: 1.5,
+    glanceMaxGapS: 5,
+    glanceMinReach: 0.45,
+    glanceMinHoldS: 0.4,
+    glanceMaxHoldS: 1.4,
+    followMinSpeedAxes: 0.2,
+    followFullSpeedAxes: 1.2,
+    targetReachAxes: 0.5,
+  }),
   // Rentgen (fighter-xray.js, E11-04): wymiary w wielkościach postaci, żeby szkielet był czytelny w każdej skali.
   xray: Object.freeze({
     bone: 0.012,
@@ -300,19 +403,21 @@ export const FIGHT_CONFIG = Object.freeze({
     boneAlpha: 0.55,
   }),
   arena: Object.freeze({
-    // Wielkość każdej postaci w jednostkach areny: przekątna ramki całego tuszu.
-    fighterSize: 400,
-    // Platforma (E12-02): trzy wielkości postaci — dość miejsca na odskok, a krawędź zawsze jest blisko. Zawodnicy
-    // stają po obu stronach środka, w równej odległości od siebie i od krawędzi. Wartości wstępne: wyważa je E18.
-    platformHalfWidth: 600,
-    startOffset: 300,
-    // Kadr kamery: jedna wielkość postaci za każdą krawędzią, u góry postać z podskokiem, na dole tyle, żeby było widać
-    // spadanie. Proporcje są bliskie ekranowi w poziomie.
+    // Wielkość standardowej postaci w jednostkach areny: przekątna ramki całego tuszu. To jedna piąta wysokości kadru,
+    // więc na telefonie w poziomie postać ma ok. 75 pikseli (D-40).
+    fighterSize: 230,
+    // Platforma (E12-02): cztery wielkości postaci. Przy tej szerokości krawędź kończy co czwartą rundę botów, a przy
+    // dawnej (1200 jednostek) mała postać prawie nie wypadała (D-26; pomiar E16-08 na 300 rundach). Zawodnicy stają po obu
+    // stronach środka: 440 jednostek od siebie i 240 od krawędzi. Wartości wstępne: wyważa je E18.
+    platformHalfWidth: 460,
+    startOffset: 220,
+    // Kadr kamery: dwie wielkości postaci za każdą krawędzią, u góry miejsce na skok największego zawodnika, na dole tyle,
+    // żeby było widać spadanie. Proporcje są bliskie ekranowi w poziomie.
     viewSide: 1000,
-    viewAbove: 800,
-    viewBelow: 350,
+    viewAbove: 850,
+    viewBelow: 300,
     // Granica wypadnięcia leży o tyle za kadrem (pół postaci): wypada dopiero ten, kogo nie widać już w kadrze.
-    outMargin: 200,
+    outMargin: 115,
   }),
   world: Object.freeze({
     // Największy uwzględniany skok czasu między klatkami (§4.4), jak w Zabawie.

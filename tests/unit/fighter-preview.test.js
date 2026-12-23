@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { APP_CONFIG } from '../../src/config/app-config.js';
 import { FIGHT_CONFIG } from '../../src/fight/fight-config.js';
 import { previewFighter } from '../../src/fight/fighter-preview.js';
-import { drawingOf, FIGHTER_DRAWINGS, line, oval } from './fighter-drawings.js';
+import { drawingOf, FIGHTER_DRAWINGS, line, oval } from '../../src/fight/fighter-drawings.js';
 
 const HEAD = ['head', oval(500, 260, 85)];
 const SPINE = ['spine', line(500, 345, 500, 760)];

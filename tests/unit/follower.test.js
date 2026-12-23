@@ -9,7 +9,7 @@ import { BEHAVIORS } from '../../src/creature/animation/behaviors/registry.js';
 import { CREATURE_CONFIG } from '../../src/creature/creature-config.js';
 import { parseDrawing } from '../../src/creature/creature-parser.js';
 import { createRig } from '../../src/creature/rig.js';
-import { FIGHTER_DRAWINGS } from './fighter-drawings.js';
+import { FIGHTER_DRAWINGS } from '../../src/fight/fighter-drawings.js';
 
 const STEP_MS = CREATURE_CONFIG.physics.stepMs;
 const { reachAxes, startAxes } = CREATURE_CONFIG.follower;

@@ -456,8 +456,12 @@
       "eval": "(async () => { const before = await picture('h1'); frame('h1').contentWindow.history.back(); await waitUntil(() => docOf('h1')?.querySelector('.start__mode--duel'), 'ekranu startowego', 5000); expect('kod w pamięci karty', sessionStorage.getItem(KEYS.room), null); docOf('h1').querySelector('.start__mode--duel').click(); await waitUntil(() => state('h1') === 'waiting' && roomCodeOf('h1') && docOf('h1').querySelector('.room__qr svg'), 'nowego pokoju', 15000); if (roomCodeOf('h1') === code) throw new Error('ten sam kod pokoju'); await advice('h1', 'No eyes yet. Want to add some?'); locked('h1', false); if ((await picture('h1')) !== before) throw new Error('kartka hosta inna w nowym pokoju'); return code + ' → ' + roomCodeOf('h1'); })()"
     },
     {
-      "label": "gość z linku do nowego pokoju zaczyna od pustej kartki",
-      "eval": "(async () => { frame('g1').remove(); addFrame('g1', linkOf('h1'), 'right:16px;width:360px;height:640px'); await waitUntil(() => sheetOf('g1'), 'kartki gościa'); await connected(); expect('podpowiedź', docOf('g1').querySelector('.fighter__hint').hidden, false); expect('tusz', ink('g1'), 100); return 'pusta kartka gościa w pokoju ' + roomCodeOf('h1'); })()"
+      "label": "host czeka na gościa, grając z botem; gość z linku zaczyna od pustej kartki, a walka trwa dalej",
+      "eval": "(async () => { frame('g1').remove(); const h = docOf('h1'); [...h.querySelectorAll('.lobby__bot')].find((b) => b.offsetWidth > 0).click(); await waitUntil(() => h.querySelector('.bot-setup[open]'), 'okna wyboru'); h.querySelector('.bot-setup input[value=panda]').click(); h.querySelector('.bot-setup .button--primary').click(); await waitUntil(() => h.querySelector('.fight__scene canvas'), 'areny'); addFrame('g1', linkOf('h1'), 'right:16px;width:360px;height:640px'); await waitUntil(() => sheetOf('g1'), 'kartki gościa'); await connected(); expect('podpowiedź', docOf('g1').querySelector('.fighter__hint').hidden, false); expect('tusz', ink('g1'), 100); await opponent('g1', 'Opponent is drawing'); if (!h.querySelector('.fight')) throw new Error('gość przerwał walkę'); expect('poczekalnia pod areną', h.querySelector('.host--lobby').inert, true); return 'pusta kartka gościa w pokoju ' + roomCodeOf('h1') + ', u hosta: ' + h.querySelector('.fight__message').textContent; })()"
+    },
+    {
+      "label": "host wychodzi z walki: poczekalnia pokazuje gościa, który przyszedł w jej trakcie",
+      "eval": "(async () => { const h = docOf('h1'); h.querySelector('.fight__exit').click(); await waitUntil(() => h.querySelector('.fight .confirm[open]'), 'pytania o wyjście'); h.querySelector('.fight .confirm .button--danger').click(); await waitUntil(() => !h.querySelector('.fight'), 'końca walki'); expect('poczekalnia czynna', h.querySelector('.host--lobby').inert, false); await opponent('h1', 'Opponent is drawing'); return statusText('h1'); })()"
     }
   ]
 }

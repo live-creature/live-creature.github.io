@@ -8,15 +8,16 @@ import { createContacts } from '../../src/fight/contacts.js';
 import { createFighterBody } from '../../src/fight/fighter-body.js';
 import { parseFighter } from '../../src/fight/fighter-parser.js';
 import { measureBody } from './body-measure.js';
-import { FIGHTER_DRAWINGS } from './fighter-drawings.js';
+import { FIGHTER_DRAWINGS } from '../../src/fight/fighter-drawings.js';
 import { measureOverlap } from './overlap-measure.js';
 
-const { motion } = FIGHT_CONFIG;
-const WEIGHTLESS = { ...FIGHT_CONFIG, motion: { ...motion, body: { ...motion.body, gravity: 0 } } };
-const SIZE = FIGHT_CONFIG.arena.fighterSize;
+const { motion, arena } = FIGHT_CONFIG;
+// Postać ma tu zawsze 400 jednostek, niezależnie od wielkości w grze: pręty i odległości w testach są z nią dobrane.
+const SIZE = 400;
+const WEIGHTLESS = { ...FIGHT_CONFIG, arena: { ...arena, fighterSize: SIZE }, motion: { ...motion, body: { ...motion.body, gravity: 0 } } };
 const DASH = FIGHT_CONFIG.controls.dash.maxSpeed * SIZE;
 const { stickman, squat, dragon } = Object.fromEntries(
-  ['stickman', 'squat', 'dragon'].map((name) => [name, parseFighter(FIGHTER_DRAWINGS[name]).fighter]),
+  ['stickman', 'squat', 'dragon'].map((name) => [name, parseFighter(FIGHTER_DRAWINGS[name], WEIGHTLESS).fighter]),
 );
 
 /** Zawodnik z samego kręgosłupa: prosty pręt od (x0, y0) do (x1, y1). */
@@ -318,4 +319,33 @@ test('wartość nieskończona w jednym ciele nie przechodzi na drugie', () => {
   a.velocities[9] = Infinity;
   run(20);
   for (const body of [a, b]) assert.ok([...body.positions, ...body.velocities].every(Number.isFinite));
+});
+
+test('miejsce na zwrot (E16-06): odbite ciało nie może skrzyżować się z drugim', () => {
+  // Pręt z długim ramieniem po lewej; drugi pręt stoi po prawej — tam, gdzie trafiłoby odbite ramię, albo dalej.
+  const spine = rod(0, -100, 0, 100);
+  const armed = { ...spine, chains: [spine.chains[0], { ...rod(0, 0, -150, 0).chains[0], role: 'arm', parent: 0, joint: { s: 0.5, d: 0 } }] };
+  for (const [distance, expected] of [[80, false], [260, true], [-300, true]]) {
+    const { a, b, contacts } = meet(armed, spine);
+    b.place(a.centerX() + distance, 10);
+    assert.equal(contacts.canTurn(0), expected, `odstęp ${distance}`);
+    assert.equal(contacts.canTurn(1), true, 'prosty pręt odbija się w miejscu');
+  }
+});
+
+test('skrzydło (E16-05) się nie zderza: drugie ciało przechodzi przez nie bez śladu', () => {
+  const spine = rod(0, -100, 0, 100);
+  const winged = (role) => ({ ...spine, chains: [spine.chains[0], { ...rod(0, 0, 200, 0).chains[0], role, parent: 0, joint: { s: 0.5, d: 0 } }] });
+  const speeds = ['wing', 'arm'].map((role) => {
+    const { a, b, contacts, run } = meet(winged(role), rod(0, -40, 0, 40));
+    // Od góry w połowę długości tej części.
+    b.place(a.centerX() + 120, -200);
+    b.launch(0, 3 * SIZE);
+    run(30);
+    let touches = 0;
+    contacts.collect(() => (touches += 1));
+    assert.equal(touches > 0, role === 'arm', role);
+    return b.masses.reduce((sum, mass, i) => sum + mass * b.velocities[2 * i + 1], 0) / b.masses.reduce((x, y) => x + y, 0);
+  });
+  assert.ok(Math.abs(speeds[0] - 3 * SIZE) < 1 && speeds[1] < 2.5 * SIZE, `prędkości ${speeds}`);
 });

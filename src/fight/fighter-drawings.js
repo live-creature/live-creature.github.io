@@ -1,5 +1,5 @@
-// Rysunki testowe zawodników (E11-02) — migawki K-1 z rolami, wspólne dla testów części, opisu i skóry oraz dla
-// piaskownicy zawodnika (E11-04). Kreski mają gęstość i drobne drżenie ręki, jak narysowane palcem; drżenie jest
+// Rysunki zawodników (E11-02) — migawki K-1 z rolami. Częścią z nich gra bot (modes/bot-fight.js, E16-07), więc zmiana
+// rysunku zmienia przeciwnika w grze; wszystkie służą testom i piaskownicy zawodnika (E11-04). Kreski mają gęstość i drobne drżenie ręki, jak narysowane palcem; drżenie jest
 // stałe, więc testy są powtarzalne. Plik nie jest testem (nazwa bez `.test`).
 
 const SPACING = 9;

@@ -9,7 +9,7 @@ import { parseDrawing } from '../../src/creature/creature-parser.js';
 import { createEnergy } from '../../src/creature/physics/energy.js';
 import { outlineSupports } from '../../src/creature/physics/supports.js';
 import { parseFighter } from '../../src/fight/fighter-parser.js';
-import { FIGHTER_DRAWINGS } from './fighter-drawings.js';
+import { FIGHTER_DRAWINGS } from '../../src/fight/fighter-drawings.js';
 
 const OPTIONS = Object.freeze({ pushCost: 0.4, groundRate: 0.5, airRate: 0.1, weakPush: 0.2 });
 const near = (value, expected) => assert.ok(Math.abs(value - expected) < 1e-9, `${value}, oczekiwane ${expected}`);

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createInkProfile, inkReach } from '../../src/fight/ink-profile.js';
-import { line, oval } from './fighter-drawings.js';
+import { line, oval } from '../../src/fight/fighter-drawings.js';
 
 const WIDTH = 9.5;
 const HALF = WIDTH / 2;

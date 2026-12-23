@@ -35,8 +35,8 @@ import { createRigidMotion } from './physics/rigid-motion.js';
  *   strokes?: ReadonlyArray<{ lineWidth: number, pins: ReadonlyArray<number> }>,
  * }} BodyChain
  *   nodes — węzły w pozie z rysunku [x0, y0, …], co najmniej dwa; masses — masa każdego węzła (> 0); stiffnessHz —
- *   jak szybko część wraca do pozy; podparcie to koła węzłów (radii) albo punkty obrysu (supports, jak w
- *   supports.js), część bez obu nie dotyka podłoża; guards — punkty, które zatrzymują ściany i sufit pokoju, ale nie
+ *   jak szybko część wraca do pozy; podparcie to koła węzłów (radii) i punkty obrysu (supports, jak w
+ *   supports.js: samo, a w skrzydle zawodnika obok kół), część bez obu nie dotyka podłoża; guards — punkty, które zatrzymują ściany i sufit pokoju, ale nie
  *   podłoga (gotowe oczy obok tuszu); maxBend — największe zgięcie między sąsiednimi odcinkami prostego łańcucha (radiany),
  *   bez niego — dowolne; parent — numer wcześniejszego łańcucha, z którego ten wyrasta,
  *   i joint.s — miejsce na nim 0…1; bez parent łańcuch jest swobodny; axis i strokes — oś i tusz części, jak
@@ -71,6 +71,8 @@ import { createRigidMotion } from './physics/rigid-motion.js';
  *   setGround: (platform: { y: number, minX?: number, maxX?: number } | null) => void,
  *   setRoom: (minX: number, minY: number, maxX: number, maxY: number) => void,
  *   place: (x: number, y: number, angle?: number) => void,
+ *   turn: () => void,
+ *   facing: () => number,
  *   setTone: (tone: number) => void,
  *   walk: (speed: number) => void,
  *   lean: (angle: number, turning?: number) => void,
@@ -97,7 +99,11 @@ import { createRigidMotion } from './physics/rigid-motion.js';
  *   dotknięta część), sway — kołysanie stojącego ciała nad stopami (domyślnie 0), aim — kierunek długości 1 zamiast kierunku od
  *   palca do osi części; setGround — platforma: góra (oś y w dół) i ściany, bez nich podłoga bez końca, null — bez podłoża, tak jest na starcie; setRoom — pokój zamiast platformy: podłoga na
  *   maxY, sufit i ściany (wolno zmieniać wymiary w każdej klatce); place — stawia ciało w pozie z rysunku, przesuniętej o
- *   (x, y) i obróconej o angle radianów wokół środka masy, bez prędkości; setTone — napięcie mięśni 0…1 (na starcie 1): przy 1 ciało trzyma pozę i równowagę,
+ *   (x, y) i obróconej o angle radianów wokół środka masy, bez prędkości i w tę stronę, w którą ciało teraz patrzy;
+ *   turn — odwraca ciało (E16-06): od razu staje się swoim lustrzanym odbiciem względem pionu przez środek masy, razem
+ *   z ruchem węzłów i pozą, do której wraca, a lot całego ciała i wysokość każdego punktu nad podłożem zostają; wołane
+ *   między krokami; facing — 1: jak na rysunku, −1: odbite; odbitemu ciału odsunięcia od osi zmieniają stronę, więc
+ *   jego widths są ujemne — kto je pisze i odwraca ciało, zachowuje ich znak; setTone — napięcie mięśni 0…1 (na starcie 1): przy 1 ciało trzyma pozę i równowagę,
  *   a leżące wstaje, przy 0 jest wiotkie jak szmaciana lalka; walk — prędkość marszu po podłożu w prawo (jednostki/s, ujemna — w lewo),
  *   zostaje do zmiany; lean — przechył, który trzyma równowaga (radiany względem rysunku, na starcie 0), i prędkość jego
  *   zmiany (rad/s), gdy zmienia się płynnie, jak w tańcu; flex — zmiana prędkości węzłów, która ma tylko odkształcić ciało: pęd i obrót, które przy tym
@@ -138,9 +144,8 @@ export function createBody({ size, chains: described }, changes = {}, config = C
       return { from: start + from, to: start + from + 1, along, across: d, radius };
     };
     if (chain.guards) guards.push(...chain.guards.map(pin));
-    if (chain.supports) {
-      supports.push(...chain.supports.map(pin));
-    } else if (chain.radii) {
+    if (chain.supports) supports.push(...chain.supports.map(pin));
+    if (chain.radii) {
       for (let i = 0; i < length; i += 1) {
         supports.push({ from: start + i, to: start + i, along: 0, across: 0, radius: chain.radii[i] });
         if (i > 0) bones.push({ from: start + i - 1, to: start + i, radiusFrom: chain.radii[i - 1], radiusTo: chain.radii[i] });
@@ -199,6 +204,7 @@ export function createBody({ size, chains: described }, changes = {}, config = C
     dt,
   });
   let tone = 1;
+  let side = 1; // −1: ciało odbite w lustrze (turn)
   let leanAngle = 0;
   let leanTurning = 0;
   /** Zmiana prędkości bez ruchu całego ciała (opis: flex). */
@@ -342,7 +348,7 @@ export function createBody({ size, chains: described }, changes = {}, config = C
       const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
       const [centerX, centerY] = [motion.x, motion.y];
       for (let i = 0; i < 2 * count; i += 2) {
-        const [rx, ry] = [drawn[i] - centerX, drawn[i + 1] - centerY];
+        const [rx, ry] = [side * (drawn[i] - centerX), drawn[i + 1] - centerY];
         positions[i] = centerX + x + cos * rx - sin * ry;
         positions[i + 1] = centerY + y + sin * rx + cos * ry;
       }
@@ -352,6 +358,23 @@ export function createBody({ size, chains: described }, changes = {}, config = C
       ground.release();
       rocking.stop();
     },
+    turn() {
+      motion.measure();
+      const { x, velocityX } = motion;
+      for (let i = 0; i < 2 * count; i += 2) {
+        positions[i] = 2 * x - positions[i];
+        previous[i] = 2 * x - previous[i];
+        velocities[i] = 2 * velocityX - velocities[i];
+      }
+      for (let i = 0; i < count; i += 1) widths[i] = -widths[i];
+      pose.mirror();
+      links.mirror();
+      rocking.stop();
+      leanAngle = -leanAngle;
+      leanTurning = -leanTurning;
+      side = -side;
+    },
+    facing: () => side,
     setTone(value) {
       tone = value > 0 ? Math.min(1, value) : 0;
     },

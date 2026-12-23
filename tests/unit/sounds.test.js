@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createAudioManager } from '../../src/audio/audio-manager.js';
-import { SILENCE, animateVoice, playAnimate } from '../../src/audio/sounds.js';
+import { SILENCE, animateVoice, fightVoice, playAnimate, playFight } from '../../src/audio/sounds.js';
 import { APP_CONFIG } from '../../src/config/app-config.js';
 import { FakeContext, FakeGain } from './fake-web-audio.js';
 
-const { maxVoices, retriggerS, animate } = APP_CONFIG.audio;
+const { maxVoices, retriggerS, animate, fight } = APP_CONFIG.audio;
 const VOICE_PEAK = 1 / maxVoices;
 // Krok próbkowania obwiedni: dużo krótszy niż najkrótszy atak tonu, więc szczyt nie umknie między próbkami.
 const STEP_S = 0.0005;
@@ -96,6 +96,42 @@ test('ożywienie brzmi tak samo o każdej porze: cały plan dźwięku przesunię
       });
     }
   });
+});
+
+test('dźwięki walki (E16-04): krótkie, w granicach głosu, od ciszy do ciszy, bez dwóch takich samych', () => {
+  assert.deepEqual(Object.keys(fight), ['tap', 'dash', 'hit', 'parry', 'ko', 'ringout', 'count', 'go']);
+  for (const name of Object.keys(fight)) {
+    for (const strength of [0, 0.5, 1]) {
+      const { output, end, tones } = render(fightVoice(name, strength), 2);
+      assert.ok(end > 2 && end <= 3, `${name} trwa ${end - 2} s`);
+      assert.equal(end, Math.max(...tones.map(({ oscillator }) => oscillator.stopAt)));
+      for (const { oscillator, envelope } of tones) {
+        assert.deepEqual(envelope.outputs, [output]);
+        assert.equal(envelope.gain.valueAt(oscillator.startAt), 0, name);
+        assert.ok(envelope.gain.valueAt(oscillator.stopAt) <= SILENCE * (1 + 1e-9), name);
+      }
+      const peak = loudest(tones, 2, end);
+      assert.ok(peak <= VOICE_PEAK && peak >= 0.1 * VOICE_PEAK, `${name}: szczyt ${peak}`);
+    }
+  }
+  assert.equal(new Set(Object.values(fight).map((tones) => JSON.stringify(tones))).size, Object.keys(fight).length);
+  assert.throws(() => fightVoice('toString'), TypeError);
+});
+
+test('cios brzmi według siły: mocniejszy jest głośniejszy i niższy, a siła spoza zakresu jest przycinana', () => {
+  const [weak, strong, beyond] = [0.1, 1, 7].map((strength) => render(fightVoice('hit', strength)));
+  assert.ok(loudest(weak.tones, 0, weak.end) < 0.6 * loudest(strong.tones, 0, strong.end));
+  assert.ok(weak.tones[0].oscillator.frequency.valueAt(0) > 1.2 * strong.tones[0].oscillator.frequency.valueAt(0));
+  assert.equal(loudest(beyond.tones, 0, beyond.end), loudest(strong.tones, 0, strong.end));
+});
+
+test('playFight: ruchy obu zawodników brzmią naraz, a powtórka tego samego ruchu przepada', () => {
+  const context = new FakeContext();
+  const audio = createAudioManager({ createContext: () => context, activation: () => true, log: { error: assert.fail, warn: assert.fail, info() {} } });
+  audio.unlock();
+  assert.deepEqual([playFight(audio, 'tap', { from: 0 }), playFight(audio, 'tap', { from: 1 }), playFight(audio, 'tap', { from: 0 }), playFight(audio, 'hit', { strength: 0.5 })], [true, true, false, true]);
+  audio.setMuted(true);
+  assert.equal(playFight(audio, 'ko'), false);
 });
 
 test('playAnimate: seria OŻYW w jednej chwili to jeden dźwięk, a OŻYW po przerwie zaczyna go od nowa', () => {

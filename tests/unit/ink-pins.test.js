@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createSkin } from '../../src/creature/skin.js';
 import { coverPoints, createPinner } from '../../src/fight/ink-pins.js';
-import { line, oval } from './fighter-drawings.js';
+import { line, oval } from '../../src/fight/fighter-drawings.js';
 
 const BENT = [100, 100, 200, 100, 280, 160, 290, 260, 240, 340]; // zgięta ręka: pięć węzłów po łuku
 const AXIS = { dirX: 1, dirY: 0 };

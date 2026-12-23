@@ -7,7 +7,7 @@ import { FIGHT_CONFIG } from '../../src/fight/fight-config.js';
 import { createFighterBody } from '../../src/fight/fighter-body.js';
 import { parseFighter } from '../../src/fight/fighter-parser.js';
 import { createFighterSkin } from '../../src/fight/fighter-skin.js';
-import { FIGHTER_DRAWINGS } from './fighter-drawings.js';
+import { FIGHTER_DRAWINGS } from '../../src/fight/fighter-drawings.js';
 
 const fighters = Object.entries(FIGHTER_DRAWINGS)
   .map(([name, drawing]) => [name, parseFighter(drawing).fighter])
@@ -51,7 +51,7 @@ test('sztywność z roli: luźna ręka wraca do pozy wolniej niż sztywna', () =
   const arm = fighter.chains.findIndex(({ role }) => role === 'arm');
   const after = [1, 6].map((hz) => {
     const { stiffnessHz } = FIGHT_CONFIG.motion;
-    const body = createFighterBody(fighter, { ...FIGHT_CONFIG, motion: { stiffnessHz: { ...stiffnessHz, arm: hz } } });
+    const body = createFighterBody(fighter, { ...FIGHT_CONFIG, motion: { ...FIGHT_CONFIG.motion, stiffnessHz: { ...stiffnessHz, arm: hz } } });
     const { positions } = body.chains[arm];
     const home = positions.at(-1);
     positions[positions.length - 1] = home - 60;

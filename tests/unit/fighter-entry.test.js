@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { APP_CONFIG } from '../../src/config/app-config.js';
 import { strokeInk } from '../../src/drawing/ink.js';
 import { canFight } from '../../src/fight/fighter-entry.js';
-import { drawingOf, FIGHTER_DRAWINGS, line, oval } from './fighter-drawings.js';
+import { drawingOf, FIGHTER_DRAWINGS, line, oval } from '../../src/fight/fighter-drawings.js';
 
 const { fighterInkLimit } = APP_CONFIG;
 const HEAD = ['head', oval(500, 260, 85)];

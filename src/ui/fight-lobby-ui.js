@@ -46,9 +46,10 @@ function createLobbyStatus(role) {
 
 /**
  * Poczekalnia hosta: panel pokoju jak w Zabawie (tytuł trybu, stan, komunikat, kod, QR i link), a obok kartka, na której
- * host rysuje swojego zawodnika.
+ * host rysuje swojego zawodnika. Pod pokojem jest wejście do meczu z botem: na gościa można poczekać, grając.
  * @param {HTMLElement} container
- * @param {FighterOptions} options
+ * @param {{ onFightBot: () => Promise<void> } & FighterOptions} options onFightBot — „Fight a bot”; do końca obietnicy
+ *   przycisk nie działa drugi raz
  * @returns {{
  *   setStatus: (state: string, label?: string) => void,
  *   setRoom: (room: { code: string, link: string } | null) => void,
@@ -57,11 +58,14 @@ function createLobbyStatus(role) {
  *   hideNotice: () => void,
  *   focus: () => void,
  *   showLobby: ReturnType<typeof createFighterSheet>['showLobby'],
+ *   setCovered: (covered: boolean) => void,
+ *   showBotFailed: () => void,
  *   destroy: () => void,
  * }} jak w widoku hosta Zabawy (host-ui.js): setRoomVisible(false) chowa kod, QR i link, gdy pokoju nie ma;
- *   showLobby — własna gotowość i stan przeciwnika
+ *   showLobby — własna gotowość i stan przeciwnika; setCovered — poczekalnię zakrywa arena, więc nie łapie fokusu ani
+ *   klawiszy, a po odsłonięciu fokus wraca na „Fight a bot”; showBotFailed — mecz z botem się nie wczytał
  */
-export function createLobbyHostView(container, options) {
+export function createLobbyHostView(container, { onFightBot, ...options }) {
   const view = document.createElement('section');
   view.className = 'host host--lobby';
   view.setAttribute('aria-label', t('host.view'));
@@ -82,7 +86,16 @@ export function createLobbyHostView(container, options) {
     </div>`;
   const notice = createNotice();
   const roomPanel = createRoomPanel();
-  view.querySelector('.host__panel').append(notice.element, roomPanel.element);
+  // Wejście do meczu z botem ma dwa miejsca, a style pokazują jedno: pod pokojem albo — na telefonie w pionie, gdzie panel
+  // jest niski i się przewija — obok „Gotowy”.
+  const botButtons = ['lobby__bot lobby__bot--panel', 'lobby__bot lobby__bot--tools'].map((className) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = `button ${className}`;
+    button.textContent = t('bot.title');
+    return button;
+  });
+  view.querySelector('.host__panel').append(notice.element, roomPanel.element, botButtons[0]);
   const status = createLobbyStatus('host');
   view.querySelector('.host__status').append(status.element);
   container.append(view);
@@ -93,6 +106,21 @@ export function createLobbyHostView(container, options) {
     tools: view.querySelector('.lobby__tools'),
     ...options,
   });
+  view.querySelector('.lobby__tools').append(botButtons[1]);
+  const setBotDisabled = (disabled) => {
+    for (const button of botButtons) button.disabled = disabled;
+  };
+  const openBot = async () => {
+    setBotDisabled(true);
+    try {
+      await onFightBot();
+    } finally {
+      setBotDisabled(false);
+      for (const button of botButtons) button.focus(); // schowany fokusu nie przyjmie
+    }
+  };
+  // Drugi palec może właśnie rysować: walczy postać ze skończoną kreską.
+  for (const button of botButtons) button.addEventListener('click', () => fighter.whenFree('bot', openBot));
 
   return {
     setStatus: status.set,
@@ -109,6 +137,10 @@ export function createLobbyHostView(container, options) {
       status.showOpponent(state.opponent);
       fighter.showLobby(state);
     },
+    setCovered: (covered) => {
+      view.inert = covered;
+    },
+    showBotFailed: () => notice.show({ title: t('notice.mode-load.title'), text: t('notice.mode-load.text') }),
     destroy() {
       fighter.destroy();
       roomPanel.destroy();

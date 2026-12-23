@@ -1,0 +1,169 @@
+{
+  "prelude": "/* Mecz lokalny Pojedynku (E16-07, T11): host wybiera zawodnika i gra z botem do końca meczu, bez sieci — serwer sygnalizacji jest w tym scenariuszu zablokowany, więc poczekalnia pokazuje błąd pokoju, a bot i tak działa. Gracz stoi albo klika prawdziwą myszą, więc wynik nie jest z góry znany: scenariusz pilnuje przebiegu, a nie tego, kto wygra. */\nwindow.q = (s) => document.querySelector(s);\nwindow.waitUntil = (check, what, ms = 12000) => new Promise((done, fail) => { const start = Date.now(); const tick = () => { let ok = false; try { ok = check(); } catch {} if (ok) done(Date.now() - start); else if (Date.now() - start > ms) fail(new Error('nie doczekałem się: ' + what)); else setTimeout(tick, 50); }; tick(); });\nwindow.expect = (name, got, want) => { if (got !== want) throw new Error(name + ': ' + JSON.stringify(got) + ' zamiast ' + JSON.stringify(want)); };\nwindow.must = (ok, what) => { if (!ok) throw new Error(what); return what; };\nwindow.sleep = (ms) => new Promise((done) => setTimeout(done, ms));\nwindow.KEY = 'live-creature.hostFighter';\n/* Zawodnik na kartce hosta: rysunek z src/ zapisany tak, jak robi to karta, więc wraca przy wejściu w tryb. */\nwindow.keepFighter = async (name) => { const { FIGHTER_DRAWINGS } = await import(new URL('./src/fight/fighter-drawings.js', document.baseURI).href); sessionStorage.setItem(KEY, JSON.stringify({ roomCode: null, drawing: FIGHTER_DRAWINGS[name] })); };\nwindow.enter = async () => { await waitUntil(() => q('.start__mode--duel'), 'ekranu startowego'); q('.start__mode--duel').click(); await waitUntil(() => q('.fighter__sheet'), 'poczekalni hosta'); };\nwindow.botButton = () => [...document.querySelectorAll('.lobby__bot')].find((b) => b.offsetWidth > 0);\nwindow.openSetup = async () => { botButton().click(); await waitUntil(() => q('.bot-setup[open]'), 'okna wyboru'); };\nwindow.group = (i) => document.querySelectorAll('.bot-setup .choice')[i];\nwindow.chosen = () => [0, 1, 2].map((i) => group(i).querySelector('input:checked')?.value).join(' ');\nwindow.choose = (...values) => values.forEach((value, i) => group(i).querySelector('input[value=\"' + value + '\"]').click());\nwindow.pressFight = async () => { q('.bot-setup .button--primary').click(); await waitUntil(() => q('.fight__scene canvas'), 'areny'); };\nwindow.message = () => q('.fight__message').textContent;\nwindow.wins = () => q('.fight__wins').textContent;\nwindow.clock = () => Number(q('.fight__clock').textContent);\nwindow.bar = (i) => Number(document.querySelectorAll('.fight__bar--life')[i].getAttribute('aria-valuenow'));\nwindow.energy = () => Number(q('.fight__bar--energy').getAttribute('aria-valuenow'));\nwindow.isOver = () => !q('.fight__over').hidden;\n/* Ile pikseli areny ma kolor gracza (tusz jest kryjący, na brzegach kresek wygładzony). */\nwindow.inkOf = (rgb) => { const c = q('.fight__scene canvas'), copy = document.createElement('canvas'); copy.width = c.width; copy.height = c.height; const ctx = copy.getContext('2d', { willReadFrequently: true }); ctx.drawImage(c, 0, 0); const { data } = ctx.getImageData(0, 0, c.width, c.height); let n = 0; for (let i = 0; i < data.length; i += 4) if (data[i + 3] === 255 && Math.abs(data[i] - rgb[0]) + Math.abs(data[i + 1] - rgb[1]) + Math.abs(data[i + 2] - rgb[2]) < 6) n += 1; return n; };\nwindow.ORANGE = [213, 94, 0]; window.BLUE = [31, 119, 208];\n/* Czekanie na koniec meczu w kawałkach: jeden eval trwa najwyżej 15 s. */\nwindow.rounds = new Set();\nwindow.play = async (last = false) => { const start = Date.now(); while (!isOver() && Date.now() - start < 13500) { rounds.add(message()); await sleep(50); } if (last) must(isOver(), 'mecz się skończył (było ' + wins() + ')'); return wins() + ', życie ' + bar(0) + ' i ' + bar(1) + (isOver() ? ', koniec' : ''); };\n/* Dźwięki: ile źródeł naprawdę wystartowało. */\nwindow.sounds = 0;\nfor (const type of [window.OscillatorNode, window.AudioBufferSourceNode]) { const start = type.prototype.start; type.prototype.start = function (...args) { window.sounds += 1; return start.apply(this, args); }; }",
+  "steps": [
+    {
+      "label": "pusta kartka: okno wyboru z gotowym zawodnikiem, a własny rysunek jest nieczynny @ desktop",
+      "viewport": "desktop",
+      "goto": "./?duel",
+      "eval": "(async () => { sessionStorage.clear(); await enter(); expect('moduł bota przed kliknięciem', performance.getEntriesByType('resource').some(({ name }) => name.includes('roster-data')), false); await openSetup(); expect('wybór', chosen(), 'dragon dragon normal'); expect('własny rysunek', group(0).querySelector('input').disabled, true); expect('zdanie', q('.choice__note').textContent, 'Finish your drawing to fight with it'); expect('karty', [0, 1, 2].map((i) => group(i).querySelectorAll('.choice__card').length).join(' '), '4 4 3'); expect('fokus', document.activeElement.textContent, 'Fight'); return chosen(); })()",
+      "checkOverflow": true,
+      "separate": [
+        ".bot-setup .choice",
+        ".bot-setup .confirm__actions"
+      ],
+      "shot": "bot-setup-empty"
+    },
+    {
+      "label": "Esc zamyka okno bez walki, a fokus wraca na przycisk",
+      "key": "Escape",
+      "eval": "(async () => { await waitUntil(() => !q('.bot-setup'), 'zamknięcia okna', 2000); expect('arena', q('.fight'), null); expect('fokus', document.activeElement, botButton()); expect('przycisk czynny', botButton().disabled, false); await openSetup(); group(1).querySelector('input:checked').focus(); return 'okno znowu otwarte, fokus na karcie'; })()"
+    },
+    {
+      "label": "Enter na karcie zaczyna walkę, a nie zamyka okna",
+      "key": "Enter",
+      "eval": "(async () => { await waitUntil(() => q('.fight'), 'areny', 5000); expect('okno', q('.bot-setup'), null); return 'walka'; })()"
+    },
+    {
+      "label": "własny rysunek wybrany od razu; walka z pandą na poziomie trudnym",
+      "goto": "./?duel",
+      "eval": "(async () => { await keepFighter('stickman'); await enter(); await openSetup(); expect('wybór', chosen(), '@drawn dragon normal'); expect('zdanie', q('.choice__note'), null); choose('@drawn', 'panda', 'hard'); await pressFight(); expect('poczekalnia pod spodem', q('.host--lobby').inert, true); expect('wynik', wins(), '0 : 0'); await waitUntil(() => message() === '3Round 1', 'odliczania', 3000); await sleep(300); must(inkOf(ORANGE) > 300, 'pomarańczowy patyczak na arenie'); must(inkOf(BLUE) > 300, 'niebieska panda na arenie: ' + inkOf(BLUE)); expect('zegar', clock(), 60); return message() + '; tusz ' + inkOf(ORANGE) + ' i ' + inkOf(BLUE); })()",
+      "checkOverflow": true,
+      "separate": [
+        ".fight__exit",
+        ".fight__player",
+        ".fight__score",
+        ".fight__hud .mute-button",
+        ".fight__message",
+        ".pad__button:not(.pad__button--jump)"
+      ],
+      "shot": "fight-start"
+    },
+    {
+      "label": "runda rusza: zegar idzie, bot podchodzi i trafia, słychać odliczanie i ciosy",
+      "pointer": {
+        "type": "mouse",
+        "target": ".fight__scene",
+        "path": [
+          [
+            0.02,
+            0.5
+          ]
+        ]
+      },
+      "eval": "(async () => { await waitUntil(() => message() === 'Fight!', 'początku rundy', 5000); await waitUntil(() => clock() < 60, 'zegara', 3000); await waitUntil(() => bar(0) < 100, 'pierwszego trafienia', 12000); must(sounds > 3, 'dźwięki grają: ' + sounds); return 'życie ' + bar(0) + ' i ' + bar(1) + ', dźwięków ' + sounds; })()",
+      "shot": "fight-round"
+    },
+    {
+      "label": "pytanie o wyjście zatrzymuje walkę, a „Cancel” ją wznawia",
+      "eval": "(async () => { q('.fight__exit').click(); await waitUntil(() => q('.fight .confirm[open]'), 'pytania', 2000); await sleep(100); const before = [bar(0), bar(1), wins(), clock()].join(); await sleep(2500); expect('stan w czasie pytania', [bar(0), bar(1), wins(), clock()].join(), before); q('.fight .confirm .button').click(); await waitUntil(() => !q('.fight .confirm[open]'), 'zamknięcia pytania', 2000); await waitUntil(() => [bar(0), bar(1), wins(), clock()].join() !== before, 'dalszej walki', 8000); return before; })()"
+    },
+    {
+      "label": "wyciszenie zostaje w pamięci karty",
+      "eval": "(async () => { const b = q('.fight__hud .mute-button'); b.click(); expect('wciśnięty', b.getAttribute('aria-pressed'), 'true'); const kept = Object.keys(sessionStorage).filter((key) => /mute/i.test(key)).length; expect('zapis', kept, 1); b.click(); expect('puszczony', b.getAttribute('aria-pressed'), 'false'); return 'zapisane'; })()"
+    },
+    {
+      "label": "gracz uderza myszą obok swojego zawodnika: energia spada i wraca",
+      "eval": "(async () => { let least = 100; const scene = q('.fight__scene canvas'); const start = Date.now(); while (!isOver() && Date.now() - start < 9000 && least > 90) { const c = scene, copy = document.createElement('canvas'); copy.width = c.width; copy.height = c.height; const ctx = copy.getContext('2d', { willReadFrequently: true }); ctx.drawImage(c, 0, 0); const { data } = ctx.getImageData(0, 0, c.width, c.height); let [n, sx, sy] = [0, 0, 0]; for (let i = 0; i < data.length; i += 4) if (data[i + 3] === 255 && Math.abs(data[i] - 213) + Math.abs(data[i + 1] - 94) + Math.abs(data[i + 2]) < 6) { n += 1; sx += (i / 4) % c.width; sy += Math.floor(i / 4 / c.width); } if (n > 200) { const r = c.getBoundingClientRect(); const at = { clientX: r.left + (sx / n / c.width) * r.width - 12, clientY: r.top + (sy / n / c.height) * r.height + 8, pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, bubbles: true }; q('.fight__scene').dispatchEvent(new PointerEvent('pointerdown', { ...at, buttons: 1 })); await sleep(250); q('.fight__scene').dispatchEvent(new PointerEvent('pointerup', { ...at, buttons: 0 })); } for (let i = 0; i < 6; i += 1) { least = Math.min(least, energy()); await sleep(40); } } must(isOver() || least <= 90, 'stuknięcie kosztuje energię (najmniej ' + least + ')'); return 'najmniej energii ' + least; })()"
+    },
+    {
+      "label": "mecz trwa (1)",
+      "eval": "play()"
+    },
+    {
+      "label": "mecz trwa (2)",
+      "eval": "play()"
+    },
+    {
+      "label": "mecz trwa (3)",
+      "eval": "play()"
+    },
+    {
+      "label": "mecz trwa (4)",
+      "eval": "play()"
+    },
+    {
+      "label": "mecz trwa (5)",
+      "eval": "play()"
+    },
+    {
+      "label": "mecz trwa (6)",
+      "eval": "play()"
+    },
+    {
+      "label": "mecz trwa (7)",
+      "eval": "play()"
+    },
+    {
+      "label": "koniec meczu: ktoś ma trzy rundy, jest napis i „Play again” z fokusem",
+      "eval": "(async () => { await play(true); must(/^(3 : [0-2]|[0-2] : 3)$/.test(wins()), 'wynik ' + wins()); const isWon = wins().startsWith('3'); expect('napis', message(), (isWon ? 'You win!' : 'You lose') + wins()); expect('fokus', document.activeElement, q('.fight__again')); const seen = [...rounds]; must(seen.some((text) => text.includes('Round won: ')), 'napis wyniku rundy'); must(seen.some((text) => /^[123]Round [2-9]/.test(text)), 'odliczanie następnej rundy'); return message() + '; napisy: ' + seen.filter((text) => text.includes('won')).join(', '); })()",
+      "checkOverflow": true,
+      "separate": [
+        ".fight__message",
+        ".fight__over .button",
+        ".pad__button:not(.pad__button--jump)"
+      ],
+      "shot": "fight-over"
+    },
+    {
+      "label": "„Play again”: nowy mecz od zera i od odliczania",
+      "eval": "(async () => { q('.fight__again').click(); await waitUntil(() => wins() === '0 : 0' && message() === '3Round 1', 'nowego meczu', 3000); expect('przyciski schowane', q('.fight__over').hidden, true); expect('fokus', document.activeElement, q('.fight')); await sleep(200); expect('życie', bar(0) + ' ' + bar(1), '100 100'); return message(); })()"
+    },
+    {
+      "label": "wyjście w trakcie: po potwierdzeniu poczekalnia z tym samym rysunkiem i fokusem na przycisku",
+      "eval": "(async () => { q('.fight__exit').click(); await waitUntil(() => q('.fight .confirm[open]'), 'pytania', 2000); q('.fight .confirm .button--danger').click(); await waitUntil(() => !q('.fight'), 'końca walki', 2000); expect('poczekalnia', q('.host--lobby').inert, false); expect('fokus', document.activeElement, botButton()); await openSetup(); expect('ostatni wybór', chosen(), '@drawn panda hard'); q('.bot-setup [value=back]').click(); await waitUntil(() => !q('.bot-setup'), 'zamknięcia okna', 2000); return 'poczekalnia'; })()"
+    },
+    {
+      "label": "„Wstecz” w trakcie walki zamyka ją razem z ekranem",
+      "eval": "(async () => { await openSetup(); await pressFight(); history.back(); await waitUntil(() => q('.start__mode--duel'), 'ekranu startowego', 5000); expect('arena', q('.fight'), null); expect('okno', q('dialog'), null); return 'ekran startowy'; })()"
+    },
+    {
+      "label": "telefon w poziomie: okno wyboru mieści się bez przewijania, a na arenie jest pad @ phone-landscape",
+      "viewport": "phone-landscape",
+      "goto": "./?duel",
+      "eval": "(async () => { await keepFighter('squat'); await enter(); await openSetup(); const list = q('.bot-setup__groups'); must(list.scrollHeight <= list.clientHeight, 'okno bez przewijania: ' + list.scrollHeight + ' w ' + list.clientHeight); choose('hydra', '@doodle', 'easy'); await pressFight(); must(q('.fight--touch'), 'pad na ekranie dotykowym'); await waitUntil(() => message() === 'Fight!', 'początku rundy', 6000); return 'pad'; })()",
+      "checkOverflow": true,
+      "separate": [
+        ".fight__exit",
+        ".fight__player",
+        ".fight__score",
+        ".fight__hud .mute-button",
+        ".fight__message",
+        ".pad__button",
+        ".pad__base"
+      ],
+      "shot": "fight-pad"
+    },
+    {
+      "label": "skok kciukiem: przytrzymany ładuje się i kosztuje energię",
+      "pointer": {
+        "type": "touch",
+        "target": ".pad__button--jump",
+        "path": [
+          [
+            0.5,
+            0.5
+          ]
+        ],
+        "holdMs": 500
+      },
+      "eval": "(async () => { await waitUntil(() => energy() < 90, 'spadku energii', 2000); const least = energy(); await waitUntil(() => energy() > 97, 'powrotu energii', 6000); return 'energia ' + least + ' i z powrotem ' + energy(); })()"
+    },
+    {
+      "label": "telefon w pionie: zamiast areny prośba o obrót, a walka czeka @ phone",
+      "viewport": "phone",
+      "eval": "(async () => { await sleep(300); must(getComputedStyle(q('.fight__rotate')).display !== 'none', 'prośba o obrót'); const before = [bar(0), bar(1), clock()].join(); await sleep(2500); expect('stan w pionie', [bar(0), bar(1), clock()].join(), before); return q('.fight__rotate p').textContent; })()",
+      "checkOverflow": true,
+      "separate": [
+        ".fight__rotate svg",
+        ".fight__rotate p",
+        ".fight__rotate .button"
+      ],
+      "shot": "fight-rotate"
+    },
+    {
+      "label": "z powrotem w poziomie: walka idzie dalej @ phone-landscape",
+      "viewport": "phone-landscape",
+      "eval": "(async () => { await sleep(200); const before = clock(); await waitUntil(() => clock() < before, 'zegara', 4000); return 'zegar ' + before + ' → ' + clock(); })()"
+    }
+  ]
+}

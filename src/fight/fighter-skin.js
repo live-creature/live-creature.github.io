@@ -9,25 +9,30 @@ import { createSkin } from '../creature/skin.js';
 
 /**
  * @param {import('./fighter-parser.js').Fighter} fighter opis zawodnika (K-5)
+ * @param {{ minLine?: number }} [options] minLine — najmniejsza grubość kreski w jednostkach areny: postać zmniejszona do
+ *   wielkości z areny miałaby na telefonie kreski cieńsze od piksela
  * @returns {{
  *   chains: Array<{ nodes: Float64Array, widths: Float64Array,
  *     locate: (s: number, d: number, target: { x: number, y: number, dirX?: number, dirY?: number }) => void }>,
  *   strokes: Array<{ id: number, lineWidth: number, points: Float64Array }>,
  *   eyes: ReturnType<typeof createEyeLayout>['eyes'],
  *   pose: (openness?: number) => void,
+ *   fold: (x: number, share: number) => void,
  *   look: (x: number, y: number) => void,
  *   inkBounds: (out: { minX: number, minY: number, maxX: number, maxY: number }) => void,
  * }} chains — w kolejności łańcuchów opisu: węzły i grubość, które właściciel pisze przed pose (na starcie poza
  *   z rysunku), i miejsce (s, d) na bieżącym łańcuchu — np. staw części, która z niego wyrasta; strokes — cała postać
  *   w bieżącej pozie; eyes — oczy zaznaczone przez gracza (D-34) dla renderera, z numerami kresek w strokes: bez
  *   zaznaczonych lista jest pusta; pose — przelicza kreski i oczy z bieżących węzłów, openness — otwarcie powiek
- *   0…1; look — spojrzenie wszystkich oczu, wektor w kole jednostkowym; inkBounds — wpisuje do out ramkę wszystkiego,
+ *   0…1; fold — obrót postaci na ekranie dla następnych pose: wszystko, co rysuje, zwęża się w poziomie wokół prostej x
+ *   do tej części szerokości (1 — wcale, −1 — odbicie); look — spojrzenie wszystkich oczu, wektor w kole jednostkowym; inkBounds — wpisuje do out ramkę wszystkiego,
  *   co renderer narysuje w pozie z ostatniego pose: kreski z ich grubością, gotowe oczy i przesunięcie spojrzenia
  *   (scena wycina nią warstwę zawodnika, E14-01); postać bez skończonych punktów daje ramkę odwróconą (minX > maxX).
  *   Układ: jednostki areny, jak w opisie
  */
-export function createFighterSkin(fighter) {
-  const skins = fighter.chains.map(({ nodes, axis, strokes }) => createSkin({ spine: nodes, axis, strokes }));
+export function createFighterSkin(fighter, { minLine = 0 } = {}) {
+  const thicken = (strokes) => strokes.map((stroke) => (stroke.lineWidth < minLine ? { ...stroke, lineWidth: minLine } : stroke));
+  const skins = fighter.chains.map(({ nodes, axis, strokes }) => createSkin({ spine: nodes, axis, strokes: thicken(strokes) }));
   const strokes = skins.flatMap((skin) => skin.strokes);
 
   // Oczy łańcucha wskazują jego kreski, a renderer dostaje kreski całej postaci — numery przesuwają się o kreski
@@ -43,12 +48,20 @@ export function createFighterSkin(fighter) {
     offset += own.length;
   });
 
+  const eyes = layouts.flatMap(({ layout }) => layout.eyes);
+  let foldX = 0;
+  let foldShare = 1;
   function pose(openness = 1) {
     for (let i = 0; i < skins.length; i += 1) skins[i].pose();
     for (let i = 0; i < layouts.length; i += 1) layouts[i].layout.place(layouts[i].locate, openness);
+    if (foldShare === 1) return;
+    for (let s = 0; s < strokes.length; s += 1) {
+      const { points } = strokes[s];
+      for (let i = 0; i < points.length; i += 2) points[i] = foldX + foldShare * (points[i] - foldX);
+    }
+    for (let i = 0; i < eyes.length; i += 1) eyes[i].x = foldX + foldShare * (eyes[i].x - foldX);
   }
   pose();
-  const eyes = layouts.flatMap(({ layout }) => layout.eyes);
   // Spojrzenie przesuwa kreski narysowanych oczu poza ich punkty — najwyżej o tyle (travel z blinking.js).
   const lookReach = eyes.reduce((most, eye) => (eye.strokeIndex < 0 ? most : Math.max(most, eye.travel)), 0);
 
@@ -83,6 +96,10 @@ export function createFighterSkin(fighter) {
       out.maxY = maxY;
     },
     pose,
+    fold(x, share) {
+      foldX = x;
+      foldShare = share;
+    },
     look(x, y) {
       for (let i = 0; i < layouts.length; i += 1) layouts[i].layout.look(x, y);
     },

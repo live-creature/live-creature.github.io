@@ -10,13 +10,13 @@ import { createFightWorld } from '../../src/fight/fight-world.js';
 import { parseFighter } from '../../src/fight/fighter-parser.js';
 import { createFighterSkin } from '../../src/fight/fighter-skin.js';
 import { createHits, hitDamage } from '../../src/fight/hits.js';
-import { FIGHTER_DRAWINGS } from './fighter-drawings.js';
+import { FIGHTER_DRAWINGS } from '../../src/fight/fighter-drawings.js';
 
 const { hits: HITS } = FIGHT_CONFIG;
 const STEP_MS = CREATURE_CONFIG.physics.stepMs;
 const SIZE = FIGHT_CONFIG.arena.fighterSize;
-const { stickman, squat, dragon, noArms } = Object.fromEntries(
-  ['stickman', 'squat', 'dragon', 'noArms'].map((name) => [name, parseFighter(FIGHTER_DRAWINGS[name]).fighter]),
+const { stickman, squat, dragon, noArms, longArms } = Object.fromEntries(
+  ['stickman', 'squat', 'dragon', 'noArms', 'longArms'].map((name) => [name, parseFighter(FIGHTER_DRAWINGS[name]).fighter]),
 );
 const near = (value, wanted, message) => assert.ok(Math.abs(value - wanted) < 1e-9, `${message}: ${value} zamiast ${wanted}`);
 
@@ -335,7 +335,7 @@ test('nokaut obu naraz: dwa ogłoszenia w tym samym kroku', () => {
     hits.step(time);
   }
   hits.step(time + 1);
-  assert.deepEqual(events.slice(-2).map(({ type, victim, time: at }) => [type, victim, at]), [['ko', 1, time + 1], ['ko', 0, time + 1]]);
+  assert.deepEqual(events.slice(-2).map(({ type, victim, time: at }) => [type, victim, at]), [['ko', 0, time + 1], ['ko', 1, time + 1]]);
 });
 
 test('spóźnione parowanie cofa cios: życie wraca, trafiony odzyskuje siły, a ogłuszony jest atakujący', () => {
@@ -416,6 +416,97 @@ test('korekta cofa też ciosy, których ogłuszony atakujący by nie zadał, i o
   }
 });
 
+test('dogrywka: od wyznaczonej chwili życie obu ubywa równo z czasem, a równe kończy się remisem', () => {
+  const { overtimeDrain } = FIGHT_CONFIG.match;
+  const { hits, events, states } = rules();
+  hits.drainFrom(10);
+  hits.step(9.9);
+  assert.deepEqual([hits.life(0), hits.life(1)], [1, 1], 'przed limitem nic nie ubywa');
+  hits.step(10.5); // krok przez granicę: liczy się tylko czas po niej
+  near(hits.life(0), 1 - 0.5 * overtimeDrain, 'pół sekundy dogrywki');
+  hits.step(12);
+  near(hits.life(1), 1 - 2 * overtimeDrain, 'dwie sekundy');
+  assert.equal(events.length, 0, 'ubytek nie jest ciosem');
+  const end = 10 + 1.01 / overtimeDrain;
+  hits.step(end);
+  assert.deepEqual(events, [0, 1].map((victim) => ({ type: 'ko', time: end, since: end, attacker: null, victim })));
+  assert.deepEqual([states[0].stun, states[1].stun], [Infinity, Infinity]);
+  hits.reset();
+  hits.step(end + 5);
+  assert.deepEqual([hits.life(0), events.length], [1, 2], 'reset kończy dogrywkę');
+});
+
+test('dogrywka: kto ma mniej życia, pada pierwszy, a po nim i po wypadnięciu ubytek staje', () => {
+  const { overtimeDrain } = FIGHT_CONFIG.match;
+  const setup = () => {
+    const one = rules();
+    one.hits.drainFrom(10);
+    one.attack(0);
+    one.touch(ARM, LEG, 2);
+    one.hits.step(1);
+    return one;
+  };
+  const { hits, events } = setup();
+  const damage = hitDamage(2, false, false);
+  const end = 10 + (1 - 0.99 * damage) / overtimeDrain;
+  hits.step(end);
+  assert.deepEqual(events.slice(1).map(({ type, victim, attacker }) => [type, victim, attacker]), [['ko', 1, null]]);
+  const left = hits.life(0);
+  assert.ok(left > 0);
+  hits.step(end + 5);
+  assert.deepEqual([hits.life(0), events.length], [left, 2], 'zwycięzca po rundzie już nie traci');
+
+  const fallen = setup();
+  fallen.hits.fall(0, 9);
+  fallen.hits.step(30);
+  assert.equal(fallen.hits.life(0), 1, 'runda rozstrzygnięta wypadnięciem');
+});
+
+test('dogrywka a korekta wstecz: ubytek czeka na nokaut, który da się cofnąć, i nie odbiera wygranej ani parowania', () => {
+  const { overtimeDrain } = FIGHT_CONFIG.match;
+  // Obaj mają resztkę życia: starczy jej na ćwierć okna korekty.
+  const setup = () => {
+    const one = rules();
+    one.hits.drainFrom(10);
+    const now = 10 + 1 / overtimeDrain - 0.25 * rewindS;
+    one.hits.step(now - 0.01);
+    one.attack(0);
+    one.touch(ARM, LEG, 2);
+    one.hits.step(now);
+    return { ...one, now };
+  };
+  const { hits, events, now } = setup();
+  assert.equal(hits.life(1), 0);
+  const left = hits.life(0);
+  assert.ok(left > 0);
+  hits.step(now + 0.9 * rewindS);
+  assert.deepEqual([hits.life(0), events.length], [left, 1], 'atakujący nie pada, choć jego życia już by nie starczyło');
+  hits.step(now + 1.01 * rewindS);
+  assert.deepEqual(events.slice(1).map(({ type, victim, attacker, since }) => [type, victim, attacker, since]), [['ko', 1, 0, now]]);
+
+  const late = setup();
+  late.hits.step(late.now + 0.5 * rewindS);
+  assert.equal(late.hits.rewind(1, late.now - 0.5 * parryS, late.now + 0.5 * rewindS), true);
+  assert.ok(late.hits.life(1) > 0, 'spóźnione parowanie odwołuje nokaut');
+  late.hits.step(late.now + 2 * rewindS);
+  assert.deepEqual(late.events.map(({ type }) => type), ['hit', 'parry', 'ko', 'ko'], 'a ubytek rusza dalej');
+
+  // Obaj kończą życie w tej samej chwili, ale jednemu został cios do cofnięcia: ogłoszenia czekają na siebie.
+  const both = rules();
+  both.hits.drainFrom(10);
+  const end = 10 + 1 / overtimeDrain;
+  both.hits.step(end - 0.31);
+  Object.assign(both.states[1], { guard: 'block' });
+  both.attack(0);
+  both.touch(ARM, LEG, 0.41);
+  both.hits.step(end - 0.3);
+  assert.ok(both.hits.life(1) > 0 && both.hits.life(1) < both.hits.life(0));
+  both.hits.step(end + 0.01);
+  assert.deepEqual([both.hits.life(0), both.hits.life(1), both.events.length], [0, 0, 1]);
+  both.hits.step(end - 0.3 + 1.01 * rewindS);
+  assert.deepEqual(both.events.slice(1).map(({ type, victim, attacker, since }) => [type, victim, attacker, since]), [0, 1].map((victim) => ['ko', victim, null, end + 0.01]));
+});
+
 test('korekta nie rusza ciosu sprzed naciśnięcia ani z poprzedniej rundy', () => {
   const { hits, states, attack, touch } = rules();
   const strike = (speed, at) => {
@@ -439,11 +530,11 @@ test('korekta nie rusza ciosu sprzed naciśnięcia ani z poprzedniej rundy', () 
 /** Jak daleko od środka masy sięga zawodnik w prawo (1) albo w lewo (−1). */
 const extent = ({ chains }, side) => Math.max(...chains.flatMap(({ nodes, radii }) => radii.map((radius, i) => side * nodes[2 * i] + radius)));
 
-/** Dwaj zawodnicy stojący na platformie, między nimi podana przerwa (wielkości postaci); zdarzenia zbiera lista. */
+/** Dwaj zawodnicy stojący na platformie zwróceni do siebie, między nimi podana przerwa (wielkości postaci); zdarzenia zbiera lista. */
 function duel(first, second, gap, config = FIGHT_CONFIG) {
   const world = createFightWorld([first, second], config);
   const [a, b] = world.fighters;
-  const distance = extent(first, 1) + extent(second, -1) + gap * SIZE;
+  const distance = extent(first, first.facing) + extent(second, second.facing) + gap * SIZE;
   a.body.place(-distance / 2, 0);
   b.body.place(distance / 2, 0);
   const events = [];
@@ -460,7 +551,7 @@ function duel(first, second, gap, config = FIGHT_CONFIG) {
 
 test('szarża i stuknięcie w przeciwnika zabierają mu życie — tym więcej, im szybsze; stojący nie rani', () => {
   const { minPull, maxPull } = FIGHT_CONFIG.controls.dash;
-  for (const [first, second] of [[stickman, squat], [dragon, stickman], [squat, dragon]]) {
+  for (const [first, second] of [[stickman, squat], [longArms, stickman], [squat, dragon]]) {
     const damage = [(one) => one.tap(0), (one) => one.tap(1), (one) => one.dash(1.01 * minPull), (one) => one.dash(maxPull)].map((act) => {
       const one = duel(first, second, 0.1);
       assert.equal(one.events.length, 0, 'samo stanie obok nie rani');
@@ -479,6 +570,20 @@ test('szarża i stuknięcie w przeciwnika zabierają mu życie — tym więcej, 
     });
     assert.ok(damage[0] < damage[1] && damage[1] < damage[3] && damage[2] < damage[3], `obrażenia ${damage}`);
   }
+});
+
+test('smok zwrócony do przeciwnika dotyka najpierw głowami, które nie ranią: słabe stuknięcie z bliska tylko popycha, szarża rani', () => {
+  const weak = duel(dragon, stickman, 0.1);
+  const from = weak.b.body.centerX();
+  assert.equal(weak.tap(0), true);
+  weak.run(1.2);
+  assert.equal(weak.events.length, 0);
+  assert.ok(weak.b.body.centerX() > from);
+  const strong = duel(dragon, stickman, 0.1);
+  assert.equal(strong.dash(FIGHT_CONFIG.controls.dash.maxPull), true);
+  strong.run(1.2);
+  assert.equal(strong.events.length, 1);
+  assert.equal(dragon.chains[strong.events[0].limb].role, 'leg');
 });
 
 test('zawodnicy oparci o siebie nie ranią się, a stuknięcia bez energii popychają przeciwnika, ale nie ranią', () => {
@@ -532,8 +637,8 @@ test('reset w słuchaczu kasuje zdarzenia starej rundy, które jeszcze czekają'
     seen.push(event.type);
     world.reset();
   });
-  a.body.place(-4 * SIZE, 0);
-  b.body.place(4 * SIZE, 0);
+  a.body.place(2 * world.arena.bounds.minX, 0);
+  b.body.place(2 * world.arena.bounds.maxX, 0);
   world.update(STEP_MS); // obaj wypadają w tym samym kroku
   assert.deepEqual(seen, ['ringout'], 'druga przegrana nie kończy nowej rundy');
   assert.deepEqual([a.isOut(), b.isOut()], [false, false]);
@@ -546,8 +651,8 @@ test('zawodnicy różnej wielkości: ten sam cios boli tyle samo, którykolwiek 
     const world = createFightWorld(pair);
     const who = pair.indexOf(stickman);
     const side = who === 0 ? 1 : -1;
-    world.fighters[who].body.place(-side * 200, 0);
-    world.fighters[1 - who].body.place(side * 200, 0);
+    world.fighters[who].body.place(-side * 0.5 * SIZE, 0);
+    world.fighters[1 - who].body.place(side * 0.5 * SIZE, 0);
     let hit = null;
     world.subscribe((event) => (hit ??= event));
     const { body } = world.fighters[who];

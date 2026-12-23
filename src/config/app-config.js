@@ -265,6 +265,39 @@ export const APP_CONFIG = Object.freeze({
         level: 0.35,
       }),
     }),
+    // Dźwięki walki (E16-04): każdy to lista tonów, a ton — glissando od fromHz do toHz przez cały swój czas, z krótkim
+    // atakiem i wybrzmieniem do ciszy. Czasy w sekundach od początku dźwięku, `level` to część szczytu głosu; suma
+    // tonów naraz nie przekracza 1 (test). Ruchy są ciche i krótkie, bo padają co chwilę, a ciosy głośniejsze i niższe.
+    fight: Object.freeze({
+      tap: Object.freeze([Object.freeze({ wave: 'sine', fromHz: 240, toHz: 480, startS: 0, attackS: 0.008, endS: 0.13, level: 0.4 })]),
+      dash: Object.freeze([
+        Object.freeze({ wave: 'triangle', fromHz: 150, toHz: 640, startS: 0, attackS: 0.03, endS: 0.3, level: 0.45 }),
+        Object.freeze({ wave: 'sawtooth', fromHz: 75, toHz: 320, startS: 0, attackS: 0.05, endS: 0.24, level: 0.12 }),
+      ]),
+      // Cios: krótki stuk i spadający bas. Słabszy jest cichszy i wyższy (sounds.js).
+      hit: Object.freeze([
+        Object.freeze({ wave: 'triangle', fromHz: 260, toHz: 55, startS: 0, attackS: 0.004, endS: 0.24, level: 0.7 }),
+        Object.freeze({ wave: 'square', fromHz: 520, toHz: 120, startS: 0, attackS: 0.003, endS: 0.06, level: 0.2 }),
+      ]),
+      // Parowanie: metaliczny dzwonek — niewspółmierne sinusy, inne niż każdy cios.
+      parry: Object.freeze([
+        Object.freeze({ wave: 'sine', fromHz: 1865, toHz: 1865, startS: 0, attackS: 0.003, endS: 0.45, level: 0.45 }),
+        Object.freeze({ wave: 'sine', fromHz: 2793, toHz: 2793, startS: 0, attackS: 0.003, endS: 0.3, level: 0.25 }),
+        Object.freeze({ wave: 'triangle', fromHz: 700, toHz: 500, startS: 0, attackS: 0.003, endS: 0.08, level: 0.2 }),
+      ]),
+      // Nokaut: długi zjazd w dół i głuche uderzenie na końcu.
+      ko: Object.freeze([
+        Object.freeze({ wave: 'triangle', fromHz: 587, toHz: 98, startS: 0, attackS: 0.01, endS: 0.7, level: 0.6 }),
+        Object.freeze({ wave: 'triangle', fromHz: 130, toHz: 45, startS: 0.42, attackS: 0.005, endS: 0.85, level: 0.6 }),
+      ]),
+      // Wypadnięcie: gwizd spadania.
+      ringout: Object.freeze([Object.freeze({ wave: 'sine', fromHz: 1400, toHz: 220, startS: 0, attackS: 0.02, endS: 0.75, level: 0.6 })]),
+      count: Object.freeze([Object.freeze({ wave: 'triangle', fromHz: 523, toHz: 523, startS: 0, attackS: 0.005, endS: 0.16, level: 0.6 })]),
+      go: Object.freeze([
+        Object.freeze({ wave: 'triangle', fromHz: 1046.5, toHz: 1046.5, startS: 0, attackS: 0.005, endS: 0.4, level: 0.55 }),
+        Object.freeze({ wave: 'sine', fromHz: 1568, toHz: 1568, startS: 0, attackS: 0.005, endS: 0.35, level: 0.3 }),
+      ]),
+    }),
   }),
   log: Object.freeze({
     // Ten sam komunikat wypisywany najwyżej raz na to okno; kolejny wpis podaje liczbę pominiętych.

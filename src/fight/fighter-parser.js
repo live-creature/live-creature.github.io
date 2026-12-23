@@ -9,6 +9,7 @@
 // Czysta funkcja bez DOM; parametry w fight-config.js.
 
 import { APP_CONFIG } from '../config/app-config.js';
+import { drawnFacing } from './facing.js';
 import { FIGHT_CONFIG } from './fight-config.js';
 import { findParts } from './fighter-parts.js';
 import { createInkGraph, farthestNode, inkDistances, lineLength, nearestNode, pointsAlong, resampleLine, traceAxis } from './ink-axis.js';
@@ -23,7 +24,7 @@ const STRIKING_ROLES = Object.freeze(['arm', 'leg']);
  *   inner: number, pupilRadius: number }} ChainEye
  *   oko jak w opisie stworka: strokeIndex i pupils — numery kresek tego łańcucha, −1 — gotowe oko aplikacji
  * @typedef {{
- *   role: 'spine' | 'head' | 'arm' | 'leg',
+ *   role: 'spine' | 'head' | 'arm' | 'leg' | 'tail' | 'wing',
  *   parent: number | null,
  *   joint: { s: number, d: number } | null,
  *   strikes: boolean,
@@ -32,6 +33,7 @@ const STRIKING_ROLES = Object.freeze(['arm', 'leg']);
  *   strokes: Array<{ id: number, lineWidth: number, points: number[], pins: number[] }>,
  *   masses: number[],
  *   radii: number[],
+ *   supports?: Array<{ s: number, d: number, radius: number }>,
  *   eyes: ChainEye[],
  * }} FighterChain
  *   parent — numer łańcucha, z którego ten wyrasta (0 — kręgosłup, null — sam kręgosłup); joint — miejsce pierwszego
@@ -39,11 +41,13 @@ const STRIKING_ROLES = Object.freeze(['arm', 'leg']);
  *   [x0, y0, …]: co najmniej trzy, sąsiednie w różnych miejscach; axis — układ odniesienia skóry i oczu: kierunek
  *   łańcucha przy oczach, a bez nich od początku do końca, i długość łańcucha; strokes — tusz z przypięciami
  *   [s0, d0, …] jak w skórze; masses, radii — masa i promień kolizji w każdym węźle; kształt kolizji części to koła
- *   węzłów i odcinki między nimi o promieniu zmieniającym się równo od węzła do węzła
- * @typedef {{ size: number, mass: number, scale: number, origin: { x: number, y: number }, chains: FighterChain[] }} Fighter
- *   size — wielkość postaci w jednostkach areny: przekątna ramki jej tuszu; mass — suma mas; chains — kręgosłup
+ *   węzłów i odcinki między nimi o promieniu zmieniającym się równo od węzła do węzła; supports — końce błony skrzydła,
+ *   którymi opiera się o podłoże. Role tail i wing i pole supports ma tylko gotowy zawodnik (roster.js)
+ * @typedef {{ size: number, mass: number, scale: number, origin: { x: number, y: number }, facing: 1 | -1,
+ *   chains: FighterChain[], name?: string }} Fighter
+ *   name — tylko u gotowego zawodnika; size — wielkość postaci w jednostkach areny: przekątna ramki jej tuszu; mass — suma mas; chains — kręgosłup
  *   pierwszy, a każdy następny po tym, z którego wyrasta. Układ postaci: x = 0 pod środkiem masy, y = 0 na najniższym brzegu tuszu, oś y w dół, więc postać stoi
- *   na y = 0. Punkt kartki to origin + punkt / scale
+ *   na y = 0. Punkt kartki to origin + punkt / scale; facing — w którą stronę patrzy: 1 — w prawo, −1 — w lewo (facing.js)
  */
 
 /**
@@ -110,7 +114,7 @@ function buildFighter(snapshot, { parts, eyes, size }, config) {
       ...weighInk(pinned.strokes, nodes[index], size, figure, config),
     };
   });
-  return toArena(chains, figure, config.arena.fighterSize);
+  return { ...toArena(chains, figure, config.arena.fighterSize), facing: drawnFacing(chains, config) };
 }
 
 // --- Osie łańcuchów ----------------------------------------------------------------------------------------------
@@ -351,7 +355,7 @@ function pinInk({ strokes, eyes }, pin) {
  * Układ odniesienia łańcucha. Oczy zapamiętują kierunek powiek względem ciała przy oku (blinking.js), więc na
  * zgiętej szyi liczy się kierunek właśnie w tym miejscu, a nie od nasady do czubka.
  */
-function frameOf(nodes, eyes) {
+export function frameOf(nodes, eyes) {
   let [dirX, dirY] = [nodes.at(-2) - nodes[0], nodes.at(-1) - nodes[1]];
   if (eyes.length > 0) {
     const segments = nodes.length / 2 - 1;

@@ -11,7 +11,7 @@ import { dashVelocity, tapPower } from '../../src/fight/controls.js';
 import { FIGHT_CONFIG } from '../../src/fight/fight-config.js';
 import { createFightWorld } from '../../src/fight/fight-world.js';
 import { parseFighter } from '../../src/fight/fighter-parser.js';
-import { FIGHTER_DRAWINGS } from './fighter-drawings.js';
+import { FIGHTER_DRAWINGS } from '../../src/fight/fighter-drawings.js';
 
 const FIGHTERS = Object.entries(FIGHTER_DRAWINGS)
   .map(([name, drawing]) => [name, parseFighter(drawing).fighter])
@@ -399,7 +399,7 @@ test('szarża wystrzeliwuje całe ciało od palca i sięga dalej niż naładowan
     const from = () => {
       const world = createFightWorld([fighter]);
       const [entry] = world.fighters;
-      run(world, 0.6); // miejsce startu: do dalszej krawędzi jest 2,25 wielkości postaci
+      run(world, 0.6); // miejsce startu: do dalszej krawędzi są prawie trzy wielkości postaci
       return { world, ...entry };
     };
     const tapped = from();
@@ -408,7 +408,7 @@ test('szarża wystrzeliwuje całe ciało od palca i sięga dalej niż naładowan
     const hop = flight(tapped.world, tapped.body).side;
 
     const weak = from();
-    assert.equal(dashBy(weak, -DASH.minPull, 0), true, name);
+    assert.equal(dashBy(weak, -1.001 * DASH.minPull, 0), true, name);
     const short = flight(weak.world, weak.body).side;
     const strong = from();
     assert.equal(dashBy(strong, -DASH.maxPull, 0), true, name);
@@ -675,6 +675,90 @@ test('obrona: ogłuszony ją traci, bez energii jej nie ma, a błędny stan przy
   for (const down of [undefined, 1, 'true', null]) assert.equal(world.act(0, { type: 'guard', down }), false, String(down));
   assert.ok(warnings.mock.callCount() > before);
   assert.equal(controls.guard(), 'none');
+});
+
+test('marsz (E16-08): idzie, dopóki drążek jest wychylony, i sam staje; obrona i ogłuszenie go wstrzymują', (t) => {
+  const { speed } = FIGHT_CONFIG.controls.walk;
+  const walk = (world, x) => world.act(0, { type: 'walk', x });
+  const travel = (figure, seconds) => {
+    const from = figure.body.centerX();
+    run(figure.world, seconds);
+    return (figure.body.centerX() - from) / SIZE;
+  };
+  for (const [name, fighter] of FIGHTERS) {
+    for (const side of [-1, 1]) {
+      const figure = standing(fighter);
+      assert.equal(walk(figure.world, side), true);
+      travel(figure, 0.4); // rozpęd
+      const way = side * travel(figure, 0.6);
+      assert.ok(Math.abs(way / (0.6 * speed) - 1) < 0.15, `${name}: ${way / 0.6} wielkości/s`);
+      assert.ok(Math.abs(figure.body.angle()) < 0.2, `${name}: idzie prosto`);
+      assert.equal(figure.controls.striking(figure.fighter.chains.findIndex((chain) => chain.strikes)), false, 'marsz nie rani');
+      assert.equal(figure.controls.energy(), 1, 'marsz nic nie kosztuje');
+      walk(figure.world, 0);
+      assert.ok(Math.abs(travel(figure, 0.6)) < 0.4, `${name}: staje`);
+      assert.ok(Math.abs(travel(figure, 0.3)) < 0.02, `${name}: stoi`);
+    }
+  }
+
+  // Pół wychylenia to pół prędkości, a wartości spoza zakresu są przycinane.
+  const half = standing(stickman);
+  walk(half.world, 0.5);
+  travel(half, 0.4);
+  assert.ok(Math.abs(travel(half, 0.5) / (0.25 * speed) - 1) < 0.2);
+  walk(half.world, -40);
+  travel(half, 0.4);
+  assert.ok(travel(half, 0.3) > -0.33 * speed);
+
+  // Obrona zatrzymuje, a po jej puszczeniu idzie dalej bez nowego zamiaru. Tak samo po ogłuszeniu.
+  const guarded = standing(stickman);
+  guarded.body.place(-1.5 * SIZE, 0);
+  walk(guarded.world, 1);
+  run(guarded.world, 0.4);
+  press(guarded);
+  run(guarded.world, 0.5);
+  assert.ok(Math.abs(travel(guarded, 0.3)) < 0.05, 'w obronie stoi');
+  press(guarded, false);
+  run(guarded.world, 0.4);
+  assert.ok(travel(guarded, 0.3) > 0.2 * speed, 'po obronie idzie dalej');
+  guarded.world.reset();
+  assert.ok(Math.abs(travel(guarded, 0.4)) < 0.05, 'reset kończy marsz');
+
+  t.mock.method(console, 'warn', () => {});
+  for (const x of [undefined, NaN, '1', null]) assert.equal(walk(guarded.world, x), false, String(x));
+});
+
+test('marsz (E16-08) nie daje przewagi: nie dodaje się do skoku i nie spycha przeciwnika', () => {
+  const jump = (walking) => {
+    const world = createFightWorld([stickman]);
+    const [entry] = world.fighters;
+    entry.body.place(-1.7 * SIZE, 0);
+    run(world, 0.4);
+    if (walking) world.act(0, { type: 'walk', x: 1 });
+    run(world, 0.4);
+    const from = entry.body.centerX();
+    world.act(0, { type: 'tap', x: from - 0.25 * SIZE, y: entry.body.centerY() + 0.1 * SIZE, power: 1 });
+    let steps = 0;
+    do {
+      world.update(STEP_MS);
+      steps += 1;
+    } while (steps < 10 || !entry.body.grounded());
+    return (entry.body.centerX() - from) / SIZE;
+  };
+  const [still, moving] = [jump(false), jump(true)];
+  assert.ok(Math.abs(moving - still) < 0.1, `z miejsca ${still}, z marszu ${moving}`);
+
+  for (const [first, second] of [[stickman, squat], [squat, stickman], [stickman, noArms]]) {
+    const world = createFightWorld([first, second]);
+    const [walker, foe] = world.fighters;
+    foe.body.place(0.3 * SIZE, 0);
+    run(world, 0.3);
+    const from = foe.body.centerX();
+    world.act(0, { type: 'walk', x: 1 });
+    run(world, 3);
+    assert.ok(walker.body.centerX() > world.arena.starts[0].x + 0.3 * SIZE, 'doszedł do przeciwnika');
+    assert.ok(Math.abs(foe.body.centerX() - from) < 0.2 * SIZE, `zepchnięty o ${(foe.body.centerX() - from) / SIZE}`);
+  }
 });
 
 test('błędny zamiar nic nie zmienia i zostawia wpis w dzienniku', (t) => {

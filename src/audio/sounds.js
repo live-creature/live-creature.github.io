@@ -1,4 +1,4 @@
-// Dźwięki aplikacji (E8-02): głosy dla menedżera dźwięku (audio-manager.js), syntezowane na wbudowanych węzłach
+// Dźwięki aplikacji (E8-02, walka: E16-04): głosy dla menedżera dźwięku (audio-manager.js), syntezowane na wbudowanych węzłach
 // Web Audio — bez plików do pobrania i bez workletów, które omijają mapę importów (§3.1). Przepis każdego dźwięku
 // stoi w APP_CONFIG.audio. Głos ma szczyt najwyżej 1 / maxVoices pełnej skali, więc menedżer nie przesteruje wyjścia,
 // a każdy ton zaczyna się i kończy w ciszy, więc start i stop oscylatorów nie trzaskają. Bez losowości: dźwięk brzmi
@@ -6,7 +6,7 @@
 
 import { APP_CONFIG } from '../config/app-config.js';
 
-const { maxVoices, animate } = APP_CONFIG.audio;
+const { maxVoices, animate, fight } = APP_CONFIG.audio;
 
 // Szczyt głosu: tyle głosów naraz menedżer dźwięku gra bez przesterowania (APP_CONFIG.audio.maxVoices).
 const VOICE_PEAK = 1 / maxVoices;
@@ -83,4 +83,42 @@ export function animateVoice(context, output, at) {
  */
 export function playAnimate(audio) {
   return audio.play(animateVoice, { key: 'animate' });
+}
+
+/** Głos z listy tonów (przepisy: APP_CONFIG.audio.fight). Słabszy — strength poniżej 1 — jest cichszy i wyższy. */
+export function fightVoice(name, strength = 1) {
+  if (!Object.hasOwn(fight, name)) throw new TypeError(`Nie ma dźwięku walki „${name}”.`);
+  const share = Math.min(1, Math.max(0, strength));
+  const loudness = 0.4 + 0.6 * share;
+  const height = 1 + 0.5 * (1 - share);
+  return (context, output, at) =>
+    Math.max(
+      ...fight[name].map(({ wave, fromHz, toHz, startS, attackS, endS, level }) =>
+        tone(context, output, {
+          wave,
+          start: at + startS,
+          stop: at + endS,
+          pitch: (frequency) => {
+            frequency.setValueAtTime(fromHz * height, at + startS);
+            frequency.exponentialRampToValueAtTime(toHz * height, at + endS);
+          },
+          level: (gain) => {
+            gain.linearRampToValueAtTime(level * loudness * VOICE_PEAK, at + startS + attackS);
+            gain.exponentialRampToValueAtTime(SILENCE, at + endS);
+          },
+        }),
+      ),
+    );
+}
+
+/**
+ * Dźwięk walki. Kto go wywołał (`from`), jest częścią klucza: skok jednego zawodnika nie urywa skoku drugiego, a dwa
+ * ruchy tego samego zawodnika nie nakładają się na siebie.
+ * @param {ReturnType<typeof import('./audio-manager.js').createAudioManager>} audio
+ * @param {keyof typeof fight} name
+ * @param {{ strength?: number, from?: number | null }} [options] strength — siła 0…1, dla ciosu
+ * @returns {boolean} czy zabrzmiał
+ */
+export function playFight(audio, name, { strength = 1, from = null } = {}) {
+  return audio.play(fightVoice(name, strength), { key: from === null ? name : `${name}-${from}` });
 }

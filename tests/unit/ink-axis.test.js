@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createInkGraph, farthestNode, inkDistances, lineLength, nearestNode, pointsAlong, resampleLine, traceAxis } from '../../src/fight/ink-axis.js';
-import { line, oval } from './fighter-drawings.js';
+import { line, oval } from '../../src/fight/fighter-drawings.js';
 
 const GRID = { cell: 9, link: 32 };
 /** Oś tuszu od miejsca (x, y), punkty jako pary. */

@@ -5,7 +5,7 @@ import { FIGHT_CONFIG } from '../../src/fight/fight-config.js';
 import { parseFighter } from '../../src/fight/fighter-parser.js';
 import { createFighterSkin } from '../../src/fight/fighter-skin.js';
 import { drawXray } from '../../src/fight/fighter-xray.js';
-import { FIGHTER_DRAWINGS } from './fighter-drawings.js';
+import { FIGHTER_DRAWINGS } from '../../src/fight/fighter-drawings.js';
 
 /** Atrapa kontekstu: każde wypełnienie i obrys z kolorem, kryciem i kształtem, z którego powstały. */
 function recordingContext() {
