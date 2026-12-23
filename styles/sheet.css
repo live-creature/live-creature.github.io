@@ -1,0 +1,257 @@
+/* Kartka do rysowania z narzędziami (ui/sheet-ui.js, E15-01) — wspólna dla gościa w Zabawie i obu graczy
+   w Pojedynku. Gdzie stoi scena i pasek narzędzi, ustala arkusz widoku (guest.css, fight.css); tu jest wygląd
+   samej kartki, podpowiedzi, piór, gumki i palety. Scena musi być kontenerem wymiarów (container-type: size) z pozycją
+   (position: relative). */
+
+.sheet {
+  /* Największy prostokąt o proporcjach kartki, który mieści się w scenie (cqw/cqh — jej szerokość i wysokość).
+     --sheet-aspect ustawia sheet-ui.js z modelu rysunku (D-14); celowo bez wartości zapasowej,
+     żeby brak zmiennej był widoczny od razu, a nie ukryty pod domyślnymi proporcjami. */
+  width: min(100cqw, 100cqh * var(--sheet-aspect));
+  aspect-ratio: var(--sheet-aspect);
+  container-type: inline-size; /* rozmiar podpowiedzi liczony od szerokości kartki */
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--paper);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.05) inset, 0 16px 40px rgba(0, 0, 0, 0.45);
+}
+
+/* Podpowiedź pod płótnem: tekst HTML skaluje się z kartką i nie przechwytuje dotyku */
+.sheet__hint {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
+  color: color-mix(in srgb, var(--ink) 38%, transparent);
+  font-size: clamp(0.875rem, 6cqw, 1.75rem);
+  font-weight: 600;
+  text-align: center;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* Pióro: trzy grubości i gumka jako jeden przełącznik tej samej wysokości co przyciski obok (48 px). */
+.pens {
+  flex: none;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  background: var(--surface-raised);
+}
+
+.pen {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  min-height: 40px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.pen:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.pen[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--accent);
+}
+
+/* Wzór: odcinek kreski, grubszy dla grubszego pióra (--pen-width — jednostki rysunku z sheet-ui.js) */
+.pen__sample {
+  width: 20px;
+  height: calc(var(--pen-width) * 0.4px);
+  border-radius: 999px;
+  background: currentColor;
+}
+
+/* Gumka (E3-10): przechylony klocek z zamalowanym końcem — inny kształt niż poziome wzory piór */
+.pen__eraser {
+  width: 18px;
+  height: 11px;
+  border: 2px solid currentColor;
+  border-radius: 3px;
+  background: linear-gradient(to right, currentColor 40%, transparent 40%);
+  transform: rotate(-35deg);
+}
+
+/* Paleta (ui/part-palette.js): równe przyciski, a ile ich jest w rzędzie, ustala arkusz widoku. Wzór to kreska w kolorze
+   części na skrawku papieru — kolory są dobrane do papieru kartki, a na ciemnym przycisku atramentu nie byłoby widać. */
+.palette {
+  display: grid;
+  gap: 6px;
+}
+
+.palette__part {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  min-width: 0;
+  min-height: 52px; /* wygodny cel dotyku: to najczęstszy przycisk przy rysowaniu */
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  background: var(--surface-raised);
+  color: var(--text-dim);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  user-select: none;
+}
+
+.palette__part:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+/* Wybrana część wygląda jak kawałek kartki: papier i ramka w kolorze, którym zaraz będzie rysować. */
+.palette__part[aria-pressed='true'] {
+  border-color: var(--part);
+  background: var(--paper);
+  box-shadow: inset 0 0 0 2px var(--part);
+  color: var(--ink);
+}
+
+.palette__sample {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 14px;
+  border-radius: 4px;
+  background: var(--paper);
+}
+
+.palette__sample::before {
+  content: '';
+  width: 18px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--part);
+}
+
+/* Gotowe oczy: para oczu, jaką stawia stuknięcie (wygląd jak w APP_CONFIG.readyEye). */
+.palette__sample--eyes {
+  grid-auto-flow: column;
+  justify-content: center;
+  gap: 1px;
+}
+
+.palette__sample--eyes::before,
+.palette__sample--eyes::after {
+  content: '';
+  width: 12px;
+  height: 12px;
+  border: 1.5px solid var(--ink);
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--ink) 40%, transparent 45%);
+}
+
+/* Próba rysowania bez wybranej części: paleta mruga dwa razy. Przy ograniczonym ruchu (base.css) zostaje zdanie
+   na kartce. */
+.palette--ask .palette__part {
+  animation: palette-ask 320ms ease-in-out 2;
+}
+
+@keyframes palette-ask {
+  50% {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 30%, var(--surface-raised));
+    color: var(--text);
+  }
+}
+
+/* Zasięg gumki nad kartką: koło, w którym tusz znika (rozmiar i położenie ustawia sheet-ui.js).
+   Ciemny brzeg widać na papierze, jasna obwódka — na ciemnym tuszu. */
+.eraser-ring {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border: 1.5px solid color-mix(in srgb, var(--ink) 75%, transparent);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.85);
+  pointer-events: none;
+}
+
+/* Zdanie na kartce (say): dlaczego nie rysuje albo co dorysować. Nad tuszem, u góry sceny — palec i paleta są zwykle
+   niżej. W trakcie kreski znika, a czytnik ekranu nie ogłasza go potem drugi raz (dlatego krycie, a nie hidden). */
+.sheet__message {
+  position: absolute;
+  z-index: 1;
+  top: var(--space-2);
+  left: 50%;
+  width: max-content; /* bez tego left: 50% zostawia zdaniu tylko pół kartki */
+  max-width: calc(100% - 2 * var(--space-3));
+  transform: translateX(-50%);
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--border); /* obok wąskiej kartki zdanie stoi na ciemnym tle strony */
+  border-radius: var(--radius);
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  text-align: center;
+  pointer-events: none;
+  user-select: none;
+}
+
+.sheet__message:empty {
+  visibility: hidden;
+}
+
+.sheet__message--away {
+  opacity: 0;
+}
+
+/* Odpowiedź na coś, co gracz właśnie zrobił (say z insist): zdanie mrugnie dwa razy, więc widać je także wtedy, gdy
+   stało tam już wcześniej. */
+.sheet__message--insist {
+  animation: message-insist 260ms ease-in-out 2;
+}
+
+@keyframes message-insist {
+  50% {
+    background: var(--accent);
+    color: var(--accent-text);
+  }
+}
+
+/* Zablokowana kartka (setLocked): narzędzia, które teraz nie działają, są przygaszone jak wyłączone przyciski. */
+.pens[inert],
+.pens[inert] ~ .button[inert] {
+  opacity: 0.45;
+}
+
+/* W poziomie narzędzia stoją w niskim pasku u góry, a zdanie w lewym rogu sceny: kartka jest niska, więc na środku
+   zasłaniałoby głowę postaci, a z boku jest miejsce — obok wąskiej kartki albo na brzegu szerokiej. */
+@media (orientation: landscape) {
+  /* Przycisk jest niski jak pasek, a cel dla palca ma dalej 40 px: sięga do krawędzi grupy. */
+  .pen {
+    position: relative;
+    min-height: 32px;
+  }
+
+  .pen::after {
+    content: '';
+    position: absolute;
+    inset: -4px -1px;
+  }
+
+  .sheet__message {
+    left: calc(var(--space-3) + var(--space-2));
+    transform: none;
+    padding: var(--space-1) var(--space-3);
+    font-size: 0.875rem;
+  }
+}

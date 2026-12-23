@@ -6,9 +6,9 @@ export const FIGHT_CONFIG = Object.freeze({
   // Rozpoznanie części ciała z kresek (fighter-parts.js, E11-02). Odległości są ułamkami wielkości postaci, więc mała
   // i duża postać rozpoznają się tak samo; między kreskami liczy się przerwa między brzegami tuszu, a nie osiami.
   parts: Object.freeze({
-    // Wielkość postaci to przekątna ramki tuszu, ale najwyżej tyle przekątnych kręgosłupa: ręka narysowana daleko od
-    // ciała powiększa ramkę, a nie ciało. Dolne granice chronią postać z malutkim kręgosłupem i postać niewiele
-    // większą od grubości pióra.
+    // Wielkość postaci to przekątna ramki tuszu, ale najwyżej tyle przekątnych ciała (kręgosłupa z tułowiem): ręka
+    // narysowana daleko od ciała powiększa ramkę, a nie ciało. Dolne granice chronią postać z malutkim kręgosłupem
+    // i postać niewiele większą od grubości pióra.
     maxSpinesPerFigure: 4,
     minFigureShare: 0.35,
     minFigureWidths: 10,
@@ -16,8 +16,8 @@ export const FIGHT_CONFIG = Object.freeze({
     // więc koszt (kwadrat liczby próbek) ma górną granicę.
     sampleStep: 0.01,
     maxSamples: 4000,
-    // Kreska bliżej niż tyle od kręgosłupa leży na ciele: tam część się zaczepia i tam kreska przechodząca przez
-    // ciało dzieli się na dwie części (jedna kreska od dłoni do dłoni to dwie ręce).
+    // Kreska bliżej niż tyle od kręgosłupa albo tułowia leży na ciele: tam część się zaczepia i tam kreska
+    // przechodząca przez ciało dzieli się na dwie części (jedna kreska od dłoni do dłoni to dwie ręce).
     contactGap: 0.03,
     // Postać musi być połączona (D-24): część dotyka ciała albo innej części. Przerwa do tylu to jeszcze niedokładność
     // palca, a większa znaczy, że część jest oderwana — zawodnik nie powstaje, a gracz dowiaduje się, co połączyć.
@@ -290,6 +290,15 @@ export const FIGHT_CONFIG = Object.freeze({
     root: 0.024,
     radiusAlpha: 0.14,
   }),
+  // Podgląd szkieletu na kartce (fighter-preview.js, E15-02): wymiary w jednostkach kartki (krótszy bok to 1000), więc
+  // stawy mają ten sam rozmiar przy pierwszej kresce i przy całej postaci. Staw jest większy od najgrubszego pióra (12),
+  // żeby było go widać na tuszu, a kość lekka, bo biegnie też przez środek narysowanej głowy.
+  preview: Object.freeze({
+    bone: 4,
+    joint: 9,
+    root: 12,
+    boneAlpha: 0.55,
+  }),
   arena: Object.freeze({
     // Wielkość każdej postaci w jednostkach areny: przekątna ramki całego tuszu.
     fighterSize: 400,
@@ -310,8 +319,6 @@ export const FIGHT_CONFIG = Object.freeze({
     maxFrameMs: 100,
   }),
   eyes: Object.freeze({
-    // Najmniejszy promień gotowego oka (D-34) w wielkościach postaci: tyle ma oko postawione stuknięciem.
-    readyRadius: 0.03,
     // Kreska leżąca w oku jest jego źrenicą, gdy oko jest co najmniej tyle razy większe; oczy podobnej wielkości
     // narysowane tuż obok siebie to dwoje oczu (jak w creature-config.js).
     pupilSizeRatio: 1.5,

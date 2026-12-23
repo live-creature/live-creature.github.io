@@ -237,6 +237,23 @@ function snapshot(width, height, strokes) {
   };
 }
 
+/** Ten sam rysunek z kreskami o podanych numerach zaznaczonymi jako oczy (D-34). */
+function withEyes(drawing, indices) {
+  return { ...drawing, strokes: drawing.strokes.map((stroke, i) => (indices.includes(i) ? { ...stroke, role: 'eye' } : stroke)) };
+}
+
+/** Ten sam rysunek z dwojgiem gotowych oczu (D-34) przy głowie, po obu stronach osi. */
+function withReadyEyes(drawing) {
+  const { headX, headY, dirX, dirY, normX, normY, length } = parseDrawing(drawing).axis;
+  const spots = [-0.09, 0.09].map((across, i) => ({
+    id: drawing.strokes.length + i + 1,
+    points: [headX + (0.16 * dirX + across * normX) * length, headY + (0.16 * dirY + across * normY) * length],
+    lineWidth: 12,
+    role: 'eye-spot',
+  }));
+  return { ...drawing, strokes: [...drawing.strokes, ...spots] };
+}
+
 /** Rysunki do sprawdzeń ruchu. Kolejność budowania jest częścią ziarna — nie przestawiać. */
 function buildDrawings() {
   const random = seeded(20261210);
@@ -326,6 +343,13 @@ function buildDrawings() {
     drawings.stres = snapshot(1000, 1000, strokes);
   }
 
+  // Oczy zaznacza gracz (D-34): narysowane, gotowe, a bazgroł i stres zostają bez oczu.
+  drawings.czworonog = withEyes(drawings.czworonog, [7, 8]);
+  drawings.patyczak = withEyes(drawings.patyczak, [6, 7]);
+  drawings.waz = withEyes(drawings.waz, [1]);
+  drawings.kleks = withEyes(drawings.kleks, [1, 2]);
+  drawings.drobiazg = withEyes(drawings.drobiazg, [0]);
+  drawings.poGumce = withReadyEyes(drawings.poGumce);
   return drawings;
 }
 
@@ -338,7 +362,7 @@ function buildEyeDrawings(drawings) {
   // tułowia, głowa przy oczach. Długonogi wariant z buildDrawings ma dziś oś pionową — przy nogach
   // dłuższych niż ok. 240 j. tusz przestaje być wydłużony i rysunek liczy się jak stojący (znane
   // ograniczenie wspólnego szkieletu, ryzyko R-2 w planie), więc tam sprawdzamy same oczy.
-  extra.czworonogNiski = snapshot(1833.3, 1000, [
+  const low = snapshot(1833.3, 1000, [
     handPath((t) => [500 + 260 * Math.cos(TAU * t), 470 + 150 * Math.sin(TAU * t)], 8, random),
     handPath((t) => [235 + 95 * Math.cos(TAU * t), 380 + 90 * Math.sin(TAU * t)], 8, random),
     ...[360, 460, 560, 660].map((x) => handPath((t) => [x + 14 * t, 610 + 180 * t], 7, random)),
@@ -346,6 +370,7 @@ function buildEyeDrawings(drawings) {
     [205, 355],
     [258, 350],
   ]);
+  extra.czworonogNiski = withEyes(low, [7, 8]);
 
   // Ten sam czworonóg z dwiema plamkami pyłu po gumce nad ogonem: głowa ma zostać przy oczach.
   extra.czworonogPyl = {
@@ -357,21 +382,22 @@ function buildEyeDrawings(drawings) {
     ],
   };
 
-  // Robak z wielkimi oczami: kółka za duże na „mały ślad”, w każdym źrenica.
+  // Robak z wielkimi oczami: kółka, w każdym źrenica.
   const ringEye = (cx) => {
     const points = handPath((t) => [cx + 75 * Math.cos(TAU * t), 220 + 75 * Math.sin(TAU * t)], 8, random);
     points.push(points[0], points[1]); // domknięte kółko
     return points;
   };
-  extra.wielkooki = snapshot(1000, 1400, [
+  const worm = snapshot(1000, 1400, [
     handPath((t) => [500 + 12 * Math.sin(7 * t), 330 + 570 * t], 8, random),
     ringEye(400),
     ringEye(600),
     [400, 220],
     [600, 220],
   ]);
+  extra.wielkooki = withEyes(worm, [1, 2, 3, 4]);
 
-  // Cętkowany: tułów i dwadzieścia kropek — żadna para nie jest oczami.
+  // Cętkowany: tułów i dwadzieścia kropek, z których gracz nie zaznaczył żadnej — to nie oczy.
   {
     const strokes = [handPath((t) => [500 + 220 * Math.cos(TAU * t), 650 + 300 * Math.sin(TAU * t)], 8, random)];
     for (let i = 0; i < 20; i += 1) strokes.push([round(360 + random() * 280), round(420 + random() * 440)]);
@@ -501,12 +527,11 @@ function inkOutside(rig, scene, axisLength) {
 
 /**
  * Odchyłka wzroku od wskazanego punktu (x, y): spojrzenie ma iść w stronę punktu, pełne, gdy punkt
- * leży dalej niż gaze.targetReachAxes od środka oczu (gaze.js). Wynik — ułamek pełnego wychylenia,
- * najgorsze oko; oko bez zakresu ruchu (travel 0) nie ma czego pokazać.
+ * leży dalej niż gaze.targetReachAxes od środka oczu (gaze.js), a u stworka bez oczu — od głowy. Wynik — ułamek
+ * pełnego wychylenia.
  */
-function gazeError(eyes, axisLength, x, y) {
-  let centerX = 0;
-  let centerY = 0;
+function gazeError(rig, eyes, axisLength, x, y) {
+  let [centerX, centerY] = eyes.eyes.length > 0 ? [0, 0] : rig.chain.positions;
   for (const eye of eyes.eyes) {
     centerX += eye.x / eyes.eyes.length;
     centerY += eye.y / eyes.eyes.length;
@@ -518,11 +543,7 @@ function gazeError(eyes, axisLength, x, y) {
     wantX /= want;
     wantY /= want;
   }
-  let worst = 0;
-  for (const eye of eyes.eyes) {
-    if (eye.travel > 0) worst = Math.max(worst, Math.hypot(eye.lookX / eye.travel - wantX, eye.lookY / eye.travel - wantY));
-  }
-  return worst;
+  return Math.hypot(eyes.gazeX() - wantX, eyes.gazeY() - wantY);
 }
 
 /**
@@ -786,7 +807,7 @@ function recording(creature, description, scene) {
   const { rig, eyes } = creature;
   const axisLength = description.axis.length;
   const { velocities, count } = rig.chain;
-  const eyeNode = 2 * Math.round((eyes.eyes.reduce((sum, { s }) => sum + s, 0) / eyes.eyes.length) * (count - 1));
+  const eyeNode = 2 * Math.round(eyes.eyes.reduce((sum, { s }) => sum + s / eyes.eyes.length, 0) * (count - 1));
   const before = rig.strokes.map(({ points }) => Float64Array.from(points));
   const seen = { finite: true, bend: 0, worstInk: 0, overshoot: 0, step: 0, path: 0, stops: 0, jumps: 0, flight: 0, margin: Infinity, west: Infinity, east: -Infinity };
   const jolts = [];
@@ -1045,7 +1066,7 @@ const percent = (value, digits = 2) => `${(value * 100).toFixed(digits)}%`;
 
 const drawings = buildDrawings();
 
-// --- Oczy i głowa: wybór oczu na całych rysunkach (pusta lista znaczy oczy dorysowane). ---
+// --- Oczy i głowa: oczy tylko tam, gdzie zaznaczył je gracz (D-34; −1 to gotowe oko, pusta lista — brak oczu). ---
 {
   const eyeDrawings = { ...drawings, ...buildEyeDrawings(drawings) };
   const expected = {
@@ -1057,7 +1078,7 @@ const drawings = buildDrawings();
     kleks: { eyes: [1, 2], head: 'góra' },
     drobiazg: { eyes: [0] },
     bazgrol: { eyes: [] },
-    poGumce: { eyes: [] },
+    poGumce: { eyes: [-1, -1] },
     cetkowany: { eyes: [] },
     wielkooki: { eyes: [1, 2], pupils: [[3], [4]], head: 'góra' },
   };
@@ -1071,7 +1092,7 @@ const drawings = buildDrawings();
       JSON.stringify(eyes) === JSON.stringify(want.eyes) &&
       (!want.pupils || JSON.stringify(pupils) === JSON.stringify(want.pupils)) &&
       (!want.head || head === want.head);
-    const found = eyes.length === 0 ? 'dorysowane' : `kreski ${eyes.join(', ')}`;
+    const found = eyes.length === 0 ? 'brak' : eyes[0] < 0 ? `gotowe (${eyes.length})` : `kreski ${eyes.join(', ')}`;
     check('oczy i głowa', name, ok, `oczy: ${found}${want.pupils ? `, źrenice: ${JSON.stringify(pupils)}` : ''}, głowa: ${head}`);
   }
 }
@@ -1311,7 +1332,7 @@ for (const [name, drawing] of Object.entries(drawings)) {
       for (let frame = 0; frame < 120; frame += 1) {
         rig.update(FRAME_MS);
         eyes.update(rig.time());
-        if (eyes.eyes[0].openness < 1) return rig.time() - start;
+        if (eyes.openness() < 1) return rig.time() - start;
       }
       return Infinity;
     };
@@ -1410,8 +1431,7 @@ for (const [name, drawing] of Object.entries(drawings)) {
       rig.update(FRAME_MS);
       rig.pose();
       eyes.update(rig.time());
-      const { lookX, travel } = eyes.eyes[0];
-      if (travel > 0) along = Math.max(along, lookX / travel);
+      along = Math.max(along, eyes.gazeX());
     }
     check('rzut: oczy', name, along >= LIMITS.glideGazeMin, `wzrok w stronę lotu do ${percent(along, 0)} pełnego wychylenia`);
   }
@@ -1761,7 +1781,7 @@ for (const [name, drawing] of Object.entries(drawings)) {
     const caught = waitForRest(creature, axisLength, LIMITS.followerCatchUpS);
     const endGap = gapOf(rig, endX);
     const arrived = caught < Infinity && (endGap <= nearAxes || atEdge(rig));
-    const gaze = gazeError(eyes, axisLength, endX, endY);
+    const gaze = gazeError(rig, eyes, axisLength, endX, endY);
     const jolt = record.jolt();
     check(
       'podążanie: kursor po scenie',
@@ -1808,7 +1828,7 @@ for (const [name, drawing] of Object.entries(drawings)) {
         overshoot = Math.max(overshoot, inkOutside(rig, scene, axisLength));
         shift = Math.max(shift, Math.abs(rig.place.x() - stood) / axisLength);
       }
-      gaze = Math.max(gaze, gazeError(eyes, axisLength, x, y));
+      gaze = Math.max(gaze, gazeError(rig, eyes, axisLength, x, y));
     }
     check(
       'podążanie: punkt za sceną',
@@ -1844,7 +1864,7 @@ for (const [name, drawing] of Object.entries(drawings)) {
     const caught = waitForRest(creature, axisLength, LIMITS.followerCatchUpS);
     const endGap = gapOf(rig, pointX);
     const arrived = caught < Infinity && (endGap <= nearAxes || atEdge(rig));
-    const gaze = gazeError(eyes, axisLength, pointX, pointY);
+    const gaze = gazeError(rig, eyes, axisLength, pointX, pointY);
     check(
       'podążanie: rzut w marszu',
       name,
@@ -1891,13 +1911,12 @@ for (const [name, drawing] of Object.entries(drawings)) {
       strayed = Math.max(strayed, Math.abs(rig.place.x() - home) / axisLength);
       means[Math.floor(frame / 1200)] += rig.place.x() / 1200 / axisLength;
       const [along, across] = headShift(rig);
-      const eye = eyes.eyes[0];
       const now = {
         t: rig.time() - start,
         along,
         across,
         // Wzrok w poprzek osi jako ułamek pełnego wychylenia oka.
-        gaze: eye.travel > 0 ? (eye.lookX * normX + eye.lookY * normY) / eye.travel : NaN,
+        gaze: eyes.gazeX() * normX + eyes.gazeY() * normY,
       };
       const at = nextBeat * beatS;
       if (last !== null && last.t < at && now.t >= at) {
@@ -2169,7 +2188,7 @@ for (const [name, drawing] of Object.entries(drawings)) {
               time: hostTime,
               nodes: rig.nodes,
               widths: rig.widths,
-              open: eyes.eyes[0].openness,
+              open: eyes.openness(),
               lookX: eyes.gazeX(),
               lookY: eyes.gazeY(),
               frame: frameRect,

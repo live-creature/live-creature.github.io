@@ -20,7 +20,7 @@ const ROLE_PATTERN = /^[a-z][a-z0-9-]*$/;
 const round = (value) => Math.round(value * SCALE) / SCALE;
 // Punkt spoza kartki (wskaźnik przechwycony poza nią) przylega do krawędzi: w danych jest to,
 // co gość widzi na kartce, a host nie dostaje współrzędnych bez ograniczeń.
-const clampToSheet = (value, max) => Math.min(max, Math.max(0, round(value)));
+export const clampToSheet = (value, max) => Math.min(max, Math.max(0, round(value)));
 const isPlainObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
 /** Rola kreski, jaką przyjmuje K-1 — sam zapis, bez listy znanych ról. @param {unknown} role */
 export const isValidRole = (role) =>
@@ -155,7 +155,7 @@ export function createDrawing() {
    * @param {number} y
    * @param {{ lineWidth?: number, role?: string }} [options] lineWidth — grubość w jednostkach rysunku
    *   (domyślnie `defaultLineWidth`), przycięta do granic z konfiguracji, jak punkt do kartki; role — rola
-   *   kreski (D-03), bez niej rolę zgaduje parser stworka
+   *   kreski: część ciała (D-24) albo znak oka (D-34)
    * @returns {number | null} identyfikator kreski albo null, gdy punkt lub grubość jest nieprawidłowa
    *   (np. NaN z kartki o zerowym rozmiarze), rysunek pełny albo identyfikatory się wyczerpały
    *   (tylko po wczytaniu migawki z identyfikatorem na granicy)

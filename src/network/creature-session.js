@@ -7,6 +7,7 @@
 
 import { APP_CONFIG } from '../config/app-config.js';
 import { logger } from '../utils/logger.js';
+import { createAttachment, trySend } from './attachment.js';
 
 const { poseIntervalMs } = APP_CONFIG.network;
 
@@ -20,52 +21,6 @@ const { poseIntervalMs } = APP_CONFIG.network;
  *   every — callback co ms, zwraca zatrzymanie; nextFrame — callback raz, w następnej klatce, z jej czasem w ms
  *   (jak requestAnimationFrame), zwraca odwołanie
  */
-
-/**
- * Sieć widziana przez sesję stworka: sesja hosta albo połączenie gościa z network.js.
- * @typedef {Pick<ReturnType<typeof import('./network.js').createHostSession>, 'state' | 'subscribe' | 'send' | 'sendLatest'>} NetworkSession
- */
-
-// Wiadomość, której koder K-2 nie przyjmie, to błąd programu: ślad w dzienniku (§4.1), a strona działa dalej.
-// Wynik: czy wiadomość poszła — false także bez połączenia i przy zatkanym łączu (sendLatest).
-function trySend(send) {
-  try {
-    return send() === true;
-  } catch (error) {
-    logger.error('network', error);
-    return false;
-  }
-}
-
-// Podpięta sieć: subskrypcja jej zdarzeń. Nowa sieć zastępuje poprzednią, a odpięcie starej po podpięciu nowej
-// niczego już nie rusza.
-function createAttachment(onEvent) {
-  /** @type {{ network: NetworkSession, unsubscribe: () => void } | null} */
-  let attached = null;
-  const release = () => {
-    attached?.unsubscribe();
-    attached = null;
-  };
-  return {
-    /** @returns {NetworkSession | null} */
-    get current() {
-      return attached?.network ?? null;
-    },
-    /** @returns {() => boolean} odpięcie; true, gdy ta sieć była jeszcze podpięta */
-    attach(network) {
-      release();
-      // Własny słuchacz na każde podpięcie: wypisanie się starego nie wypisze nowego z tej samej sieci.
-      const entry = { network, unsubscribe: network.subscribe((event) => onEvent(event)) };
-      attached = entry;
-      return () => {
-        if (attached !== entry) return false;
-        release();
-        return true;
-      };
-    },
-    release,
-  };
-}
 
 /**
  * Sesja stworka u hosta: stworek z OŻYW, jego stan i pozy dla lustra gościa (E6-06, D-02) oraz stery (E6-07,
@@ -192,7 +147,7 @@ export function createHostCreatureSession({ createCreature, clock, showBehavior,
   return {
     /**
      * Podpina sesję hosta (network.js) w miejsce poprzedniej — ponowna próba po błędzie pokoju to nowa sesja.
-     * @param {NetworkSession} next
+     * @param {import('./attachment.js').NetworkSession} next
      * @returns {() => void} odpięcie: koniec słuchania tej sesji i wysyłania przez nią
      */
     attach(next) {
@@ -506,7 +461,7 @@ export function createGuestCreatureSession({
   return {
     /**
      * Podpina połączenie gościa (network.js) w miejsce poprzedniego.
-     * @param {NetworkSession} next
+     * @param {import('./attachment.js').NetworkSession} next
      * @returns {() => void} odpięcie: koniec słuchania tego połączenia i wysyłania przez nie
      */
     attach(next) {

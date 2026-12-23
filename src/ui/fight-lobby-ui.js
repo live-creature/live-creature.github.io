@@ -1,33 +1,54 @@
-// Poczekalnia Pojedynku (E10-05): widoki hosta i gościa z pokojem i stanem połączenia oraz miejscem na kartkę
-// zawodnika i arenę, które wypełnią etapy 13–16 (§3.6). Układ i klasy jak w widokach Zabawy (host.css, guest.css):
-// panel pokoju hosta, pasek gościa, stan i komunikat wyglądają w obu trybach tak samo, a scenariusze czytają je tymi
-// samymi selektorami. Własne są tylko miejsca poczekalni (fight.css).
+// Poczekalnia Pojedynku (E10-05): widoki hosta i gościa z pokojem, stanem połączenia i tą samą kartką zawodnika z paletą
+// części (E15); rysunku przeciwnika nie widzi żadna strona (D-37). Układ i klasy jak w widokach Zabawy (host.css,
+// guest.css): panel pokoju hosta, pasek gościa, stan i komunikat wyglądają w obu trybach tak samo, a scenariusze czytają
+// je tymi samymi selektorami. Własne są kartka hosta obok panelu i paleta (fight.css).
 
 import { t } from '../i18n/i18n.js';
+import { createFighterSheet } from './fighter-sheet-ui.js';
 import { createRoomPanel } from './room-ui.js';
 import { createNotice, createStatusIndicator } from './status-ui.js';
 
-// Miejsca poczekalni: kartka zawodnika (rysunek — E15) i arena (walka — E16); na razie tytuł i zdanie, co tam będzie.
-// Napisy ze słownika (D-33) to czysty tekst bez znaczników, więc wolno je wpisać w szablon.
-function createPlaces() {
-  const places = document.createElement('div');
-  places.className = 'lobby';
-  places.innerHTML = `
-    <section class="lobby__place lobby__fighter" aria-labelledby="lobby-fighter-title">
-      <h2 class="lobby__title" id="lobby-fighter-title">${t('duel.fighter')}</h2>
-      <p class="lobby__hint">${t('duel.fighterHint')}</p>
-    </section>
-    <section class="lobby__place lobby__arena" aria-labelledby="lobby-arena-title">
-      <h2 class="lobby__title" id="lobby-arena-title">${t('duel.arena')}</h2>
-      <p class="lobby__hint">${t('duel.arenaHint')}</p>
-    </section>`;
-  return places;
+/**
+ * To, co kartka zawodnika bierze z trybu (fight-mode.js) — opis przy createFighterSheet.
+ * @typedef {Pick<Parameters<typeof createFighterSheet>[0], 'drawing' | 'preview' | 'canFight' | 'onReady'>} FighterOptions
+ */
+
+// Co robi połączony przeciwnik — w miejscu napisu „połączono”, który nic więcej już nie mówi.
+const OPPONENT = Object.freeze({ drawing: 'duel.opponent.drawing', ready: 'duel.opponent.ready' });
+
+/**
+ * Wskaźnik stanu poczekalni: stan połączenia, a gdy przeciwnik jest — co robi. Napis podany przez app.js (droga
+ * połączenia w trybie diagnostycznym) ma pierwszeństwo.
+ * @param {'host' | 'guest'} role
+ */
+function createLobbyStatus(role) {
+  const indicator = createStatusIndicator(role);
+  let connection = { state: 'idle', label: '' };
+  let opponent = 'absent';
+  const show = () => {
+    const { state, label } = connection;
+    const doing = state === 'connected' && Object.hasOwn(OPPONENT, opponent) ? t(OPPONENT[opponent]) : '';
+    indicator.set(state, label || doing);
+  };
+  return {
+    element: indicator.element,
+    set(state, label = '') {
+      connection = { state, label };
+      show();
+    },
+    showOpponent(next) {
+      if (next === opponent) return;
+      opponent = next;
+      show();
+    },
+  };
 }
 
 /**
- * Poczekalnia hosta: panel pokoju jak w Zabawie (tytuł trybu, stan, komunikat, kod, QR i link), a obok miejsca
- * poczekalni.
+ * Poczekalnia hosta: panel pokoju jak w Zabawie (tytuł trybu, stan, komunikat, kod, QR i link), a obok kartka, na której
+ * host rysuje swojego zawodnika.
  * @param {HTMLElement} container
+ * @param {FighterOptions} options
  * @returns {{
  *   setStatus: (state: string, label?: string) => void,
  *   setRoom: (room: { code: string, link: string } | null) => void,
@@ -35,13 +56,16 @@ function createPlaces() {
  *   showNotice: ReturnType<typeof createNotice>['show'],
  *   hideNotice: () => void,
  *   focus: () => void,
+ *   showLobby: ReturnType<typeof createFighterSheet>['showLobby'],
  *   destroy: () => void,
- * }} jak w widoku hosta Zabawy (host-ui.js): setRoomVisible(false) chowa kod, QR i link, gdy pokoju nie ma
+ * }} jak w widoku hosta Zabawy (host-ui.js): setRoomVisible(false) chowa kod, QR i link, gdy pokoju nie ma;
+ *   showLobby — własna gotowość i stan przeciwnika
  */
-export function createLobbyHostView(container) {
+export function createLobbyHostView(container, options) {
   const view = document.createElement('section');
   view.className = 'host host--lobby';
   view.setAttribute('aria-label', t('host.view'));
+  // Napisy ze słownika (D-33) to czysty tekst bez znaczników, więc wolno je wpisać w szablon.
   view.innerHTML = `
     <div class="host__scene" aria-hidden="true"></div>
     <div class="host__side">
@@ -51,26 +75,42 @@ export function createLobbyHostView(container) {
           <div class="host__status"></div>
         </header>
       </aside>
+    </div>
+    <div class="lobby">
+      <div class="lobby__stage"></div>
+      <div class="lobby__tools" role="toolbar" aria-label="${t('guest.tools')}"></div>
     </div>`;
   const notice = createNotice();
   const roomPanel = createRoomPanel();
   view.querySelector('.host__panel').append(notice.element, roomPanel.element);
-  const status = createStatusIndicator('host');
+  const status = createLobbyStatus('host');
   view.querySelector('.host__status').append(status.element);
-  view.append(createPlaces());
   container.append(view);
   const title = view.querySelector('.host__title');
+  const fighter = createFighterSheet({
+    view,
+    stage: view.querySelector('.lobby__stage'),
+    tools: view.querySelector('.lobby__tools'),
+    ...options,
+  });
 
   return {
     setStatus: status.set,
-    setRoom: roomPanel.setRoom,
-    setRoomVisible: (visible) => {
-      roomPanel.element.hidden = !visible;
-    },
-    showNotice: notice.show,
-    hideNotice: notice.hide,
+    // Na telefonie w pionie panel stoi nad kartką, więc wszystko, co zmienia jego wysokość, czeka na koniec kreski.
+    setRoom: (room) => fighter.whenFree('room', () => roomPanel.setRoom(room)),
+    setRoomVisible: (visible) =>
+      fighter.whenFree('room-visible', () => {
+        roomPanel.element.hidden = !visible;
+      }),
+    showNotice: (content) => fighter.whenFree('notice', () => notice.show(content)),
+    hideNotice: () => fighter.whenFree('notice', () => notice.hide()),
     focus: () => title.focus(),
+    showLobby(state) {
+      status.showOpponent(state.opponent);
+      fighter.showLobby(state);
+    },
     destroy() {
+      fighter.destroy();
       roomPanel.destroy();
       view.remove();
     },
@@ -79,17 +119,19 @@ export function createLobbyHostView(container) {
 
 /**
  * Poczekalnia gościa: pasek jak w Zabawie i w widoku dołączania (kod pokoju i stan), komunikat pod nim, a niżej
- * miejsca poczekalni.
+ * kartka zawodnika z paletą części i narzędziami.
  * @param {HTMLElement} container
- * @param {{ roomCode: string }} options roomCode — poprawny kod pokoju
+ * @param {{ roomCode: string } & FighterOptions} options roomCode — poprawny kod pokoju
  * @returns {{
  *   setStatus: (state: string, label?: string) => void,
  *   showNotice: ReturnType<typeof createNotice>['show'],
  *   hideNotice: () => void,
+ *   showLobby: ReturnType<typeof createFighterSheet>['showLobby'],
+ *   showRefused: () => void,
  *   destroy: () => void,
- * }}
+ * }} showLobby — jak u hosta; showRefused — host odrzucił zawodnika, więc kartka mówi dlaczego
  */
-export function createLobbyGuestView(container, { roomCode }) {
+export function createLobbyGuestView(container, { roomCode, ...options }) {
   const view = document.createElement('section');
   view.className = 'guest guest--lobby';
   view.setAttribute('aria-label', t('guest.view'));
@@ -98,22 +140,35 @@ export function createLobbyGuestView(container, { roomCode }) {
       <p class="guest__room"><span class="guest__room-label">${t('guest.room')} </span><strong class="guest__code"></strong></p>
       <div class="guest__status"></div>
     </header>
-    <div class="guest__stage"></div>`;
+    <div class="guest__stage"></div>
+    <div class="guest__tools" role="toolbar" aria-label="${t('guest.tools')}"></div>`;
   // Kod pochodzi z adresu, więc trafia na stronę wyłącznie jako tekst.
   view.querySelector('.guest__code').textContent = roomCode;
-  const status = createStatusIndicator('guest');
+  const status = createLobbyStatus('guest');
   view.querySelector('.guest__status').append(status.element);
   const notice = createNotice();
   notice.element.classList.add('guest__notice');
   view.querySelector('.guest__bar').after(notice.element);
-  view.querySelector('.guest__stage').append(createPlaces());
   container.append(view);
+  const fighter = createFighterSheet({
+    view,
+    stage: view.querySelector('.guest__stage'),
+    tools: view.querySelector('.guest__tools'),
+    ...options,
+  });
 
   return {
     setStatus: status.set,
-    showNotice: notice.show,
-    hideNotice: notice.hide,
+    // Komunikat ma własny rząd nad kartką, więc przesuwa ją — w trakcie kreski czeka na jej koniec (jak w guest-ui.js).
+    showNotice: (content) => fighter.whenFree('notice', () => notice.show(content)),
+    hideNotice: () => fighter.whenFree('notice', () => notice.hide()),
+    showLobby(state) {
+      status.showOpponent(state.opponent);
+      fighter.showLobby(state);
+    },
+    showRefused: fighter.showRefused,
     destroy() {
+      fighter.destroy();
       view.remove();
     },
   };

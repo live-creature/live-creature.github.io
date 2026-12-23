@@ -1,13 +1,13 @@
-// Rysunek gościa w pamięci karty (sessionStorage; decyzja użytkownika z E3-07, D-05). Odświeżenie strony albo
-// wyrzucenie karty z pamięci przez Androida nie kasuje kresek: po powrocie kartka wraca, a nowe połączenie
-// wysyła ją hostowi (migawka, K-2). Zapis należy do kodu pokoju — inny pokój zaczyna od pustej kartki —
-// i znika razem z kartą (tak działa sessionStorage). Nie dotyka DOM: magazyn podaje wywołujący; zapis po zmianie
-// moduł odkłada sam, a natychmiastowy (ukrycie lub zamknięcie strony) zleca wywołujący przez save().
+// Rysunek w pamięci karty (sessionStorage; decyzja użytkownika z E3-07, D-05). Odświeżenie strony albo wyrzucenie
+// karty z pamięci przez Androida nie kasuje kresek: po powrocie kartka wraca, a u gościa nowe połączenie wysyła ją
+// hostowi (migawka, K-2). Zapis znika razem z kartą (tak działa sessionStorage). Rysunek gościa należy do kodu pokoju
+// — inny pokój zaczyna od pustej kartki; zawodnik hosta (E15-04) do żadnego, bo po odświeżeniu kod może być nowy.
+// Moduł nie dotyka DOM: magazyn podaje wywołujący; zapis po zmianie odkłada sam, a natychmiastowy (ukrycie lub
+// zamknięcie strony, modes/tab-drawing.js) zleca wywołujący przez save().
 
 import { APP_CONFIG } from '../config/app-config.js';
 import { logger } from '../utils/logger.js';
 
-const STORAGE_KEY = 'live-creature.guestDrawing';
 const { saveDelayMs } = APP_CONFIG.drawing;
 
 // Zmiany, po których rysunek jest w stanie wartym zapisu. Początek i punkty kreski czekają na jej koniec:
@@ -15,15 +15,17 @@ const { saveDelayMs } = APP_CONFIG.drawing;
 const SETTLED_CHANGES = new Set(['stroke-end', 'stroke-remove', 'clear', 'sheet', 'load']);
 
 /**
- * Przywraca rysunek tego pokoju zapisany w karcie i zapisuje kolejne zmiany.
+ * Przywraca rysunek zapisany w karcie i zapisuje kolejne zmiany.
  * @param {ReturnType<typeof import('./strokes.js').createDrawing>} drawing pusty model, który dopiero powstał
- * @param {{ roomCode: string, storage: Pick<Storage, 'getItem' | 'setItem'> | null }} options
+ * @param {{ key: string, roomCode?: string | null, storage: Pick<Storage, 'getItem' | 'setItem'> | null }} options
+ *   key — klucz zapisu, osobny dla każdego rodzaju rysunku: kartka Zabawy nie zna ról, a host i gość miewają wspólną
+ *   pamięć karty (test w ramkach); roomCode — pokój, do którego rysunek należy, a bez niego do żadnego;
  *   storage — sessionStorage karty albo null, gdy przeglądarka go nie daje (rysunek żyje wtedy tylko w pamięci)
  * @returns {{ restored: boolean, save: () => void, destroy: () => void }}
  *   restored — czy wrócił zapisany rysunek; save — zapis od razu (ukrycie lub zamknięcie strony);
  *   destroy — zapisuje zaległą zmianę i kończy śledzenie
  */
-export function keepDrawing(drawing, { roomCode, storage }) {
+export function keepDrawing(drawing, { key, roomCode = null, storage }) {
   let timer = null;
 
   function save() {
@@ -31,7 +33,7 @@ export function keepDrawing(drawing, { roomCode, storage }) {
     timer = null;
     if (!storage) return;
     try {
-      storage.setItem(STORAGE_KEY, JSON.stringify({ roomCode, drawing: drawing.snapshot() }));
+      storage.setItem(key, JSON.stringify({ roomCode, drawing: drawing.snapshot() }));
     } catch (error) {
       // Pełny albo zablokowany magazyn: rysowanie działa dalej, tylko odświeżenie nie przywróci kresek.
       logger.warn('drawing', error);
@@ -39,11 +41,11 @@ export function keepDrawing(drawing, { roomCode, storage }) {
   }
 
   // Zapis z karty to dane z zewnątrz programu (inna wersja aplikacji, ręczna zmiana): wraca tylko poprawna
-  // migawka tego samego pokoju, a każda inna jest pomijana — gość dostaje wtedy pustą kartkę.
+  // migawka tego samego pokoju, a każda inna jest pomijana — kartka jest wtedy pusta.
   function restore() {
     let saved = null;
     try {
-      saved = JSON.parse(storage?.getItem(STORAGE_KEY) ?? 'null');
+      saved = JSON.parse(storage?.getItem(key) ?? 'null');
     } catch {
       return false;
     }

@@ -215,6 +215,7 @@ logger.warn = (...args) => {
 const HEADS = {
   stickman: [[500, 260, 85]],
   squat: [[500, 400, NaN]],
+  roundBody: [[500, 290, 95]],
   longArms: [[500, 300, 70]],
   noArms: [[500, 260, 85]],
   dragon: [[105, 460, 60], [290, 270, 62], [510, 330, 58]],
@@ -672,17 +673,19 @@ const dashWith = (pull) => (world, body) => world.act(0, { type: 'dash', x: body
 const tapWith = (power) => (world, body) => world.act(0, { type: 'tap', x: body.centerX() - 0.3 * body.size, y: body.centerY() + 0.1 * body.size, power });
 
 for (const [name, fighter] of when('walka', bodies)) {
-  // Średnia po wszystkich przeciwnikach, bez mnożnika za głowę: pojedynczy cios zależy od tego, która część trafi.
-  const average = (act) => {
+  // Mediana po wszystkich przeciwnikach, bez mnożnika za głowę: pojedynczy cios zależy od tego, która część trafi.
+  // Średnią przeważało jedno otarcie: ręce dwóch szarżujących postaci mijają się i pełna szarża zabiera 4% zamiast 18%.
+  const typical = (act) => {
     const damages = bodies.map(([, rival]) => {
       const hit = strike(fighter, rival, act).events.find(({ type }) => type === 'hit');
       return hit === undefined ? 0 : hit.damage / (hit.head ? FIGHT_CONFIG.hits.headFactor : 1);
     });
-    return damages.reduce((sum, damage) => sum + damage, 0) / damages.length;
+    damages.sort((a, b) => a - b);
+    return (damages[(damages.length - 1) >> 1] + damages[damages.length >> 1]) / 2;
   };
   const { minPull, maxPull } = FIGHT_CONFIG.controls.dash;
-  const taps = [0, 1].map((power) => average(tapWith(power)));
-  const dashes = [1.01 * minPull, (minPull + maxPull) / 2, maxPull].map((pull) => average(dashWith(pull)));
+  const taps = [0, 1].map((power) => typical(tapWith(power)));
+  const dashes = [1.01 * minPull, (minPull + maxPull) / 2, maxPull].map((pull) => typical(dashWith(pull)));
   const grows = taps[0] < taps[1] && dashes[0] < dashes[1] && dashes[1] < dashes[2] && taps[1] < dashes[2];
   check('obrażenia rosną z prędkością', name, grows, `stuknięcie ${taps.map((value) => percent(value)).join(' i ')}, szarża ${dashes.map((value) => percent(value)).join(', ')} życia`);
 }

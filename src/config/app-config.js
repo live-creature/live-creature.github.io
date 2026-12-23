@@ -47,21 +47,47 @@ export const APP_CONFIG = Object.freeze({
     // Zapis rysunku gościa w pamięci karty (drawing-storage.js) najwyżej raz na tyle: starcie gumką to dziesiątki
     // zmian na sekundę, a każdy zapis to cały rysunek w JSON. Ukrycie i zamknięcie strony zapisują od razu.
     saveDelayMs: 500,
+    // Podgląd zawodnika na kartce Pojedynku (ui/fighter-sheet-ui.js) liczy się tyle po podniesieniu palca, a nowa kreska
+    // go odwołuje: rozpoznanie zwykłej postaci trwa 8 ms, gęstej 100 ms, a na telefonie kilka razy dłużej — liczone od
+    // razu opóźniałoby kilka szybkich kresek z rzędu (oczy).
+    previewDelayMs: 150,
+    // Przypomnienie o oczach na kartce gościa w Zabawie (D-34) pojawia się dopiero po takiej przerwie w rysowaniu: rysunek
+    // nie ma tam chwili, w której jest gotowy, a zdanie po każdej kresce tylko by przeszkadzało.
+    eyesReminderMs: 4000,
   }),
   // Części ciała zawodnika w Pojedynku (D-24): rola kreski (K-1) → jej kolor na kartce, w kolejności palety.
   // Stoją tutaj, a nie w fight/, bo potrzebuje ich też kartka, a ui/ i drawing/ nie znają fight/ (§3.3). Kolory
   // mają na papierze kartki (--paper) kontrast co najmniej 3:1 i różnią się także przy zaburzeniach widzenia
-  // czerwieni i zieleni. Zabawa ról nie nadaje (D-03) i rysuje wszystko atramentem.
+  // czerwieni i zieleni. Zabawa ma role tylko dla oczu (creatureRoleColors niżej), a resztę rysuje atramentem.
   fighterPartColors: Object.freeze({
     head: '#d55e00',
     spine: '#1b1d22',
+    body: '#7a4210',
     arm: '#1f77d0',
     leg: '#00875f',
     eye: '#a3268f',
   }),
+  // Tusz na całego zawodnika (D-27, E15-03), wspólny dla obu graczy: suma długości kresek w jednostkach rysunku
+  // (drawing/ink.js). Mieszczą się w nim wszystkie rysunki testowe walki, także powiększone na całą kartkę telefonu
+  // (najwięcej, 5900, bierze postać o czterech rękach i czterech nogach), a na zamalowanie dużej postaci nie starcza —
+  // trzeba wybrać, co ma być duże. Wyważenie z cechami: E18.
+  fighterInkLimit: 6000,
   // Rola kreski, która nie jest tuszem, tylko wskazuje miejsce gotowego oka (D-34): stuknięcie — miejsce, kółko —
   // także wielkość. Własne oko gracza to zwykła kreska z rolą `eye`.
   eyeSpotRole: 'eye-spot',
+  // Gotowe oko, jedno dla kartki i obu silników: kartka pokazuje dokładnie to, co potem ożyje.
+  readyEye: Object.freeze({
+    // Najmniejszy promień w jednostkach rysunku: tyle ma oko postawione stuknięciem. Nie zależy od wielkości postaci,
+    // bo oko można postawić przed jej narysowaniem i nie może potem samo rosnąć. Na kartce telefonu to koło o średnicy
+    // ok. 20 px, a na postaci wielkości kartki ok. 1/25 jej wysokości; większe daje kółko.
+    radius: 30,
+    // Wygląd jako ułamki promienia: grubość obwódki i promień źrenicy (E5-07).
+    outlineFraction: 0.22,
+    pupilFraction: 0.42,
+  }),
+  // Kolory ról na kartce Zabawy: atramentem jest wszystko oprócz własnych oczu, żeby było widać, co będzie mrugać. Ożywiony
+  // stworek ma jeden kolor. Fiolet jest ten sam co w palecie zawodnika.
+  creatureRoleColors: Object.freeze({ eye: '#a3268f' }),
   // Klawisze Pojedynku na komputerze (ui/fight-input.js, E13-05): szarża uzbraja procę, obrona działa, póki klawisz
   // jest wciśnięty. To kody klawiszy (event.code), czyli miejsca na klawiaturze — te same przy każdym układzie liter:
   // dwa sąsiednie klawisze pod lewą ręką, gdy prawa trzyma mysz.

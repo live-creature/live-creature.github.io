@@ -1,8 +1,12 @@
 // Płótno dopasowane do kontenera: ostra rozdzielczość (devicePixelRatio) i ponowne rysowanie po zmianie rozmiaru.
 // Treść nie jest kopiowana jako bitmapa — po każdej zmianie rozmiaru (i po odzyskaniu utraconego kontekstu)
 // woła się `draw`, który rysuje ją od nowa z modelu. Dzięki temu obrót telefonu czy zmiana okna niczego
-// nie gubią i nie rozmywają. Tu jest też rysowanie kresek rysunku (K-1) — to samo u gościa i u hosta.
+// nie gubią i nie rozmywają. Tu jest też rysowanie kresek rysunku (K-1) i gotowych oczu (D-34) — to samo na kartce,
+// w podglądzie hosta i u ożywionej postaci.
 
+import { APP_CONFIG } from '../config/app-config.js';
+import { readyEyeOf } from './eye-marks.js';
+import { isInk } from './ink.js';
 import { traceSmoothPath } from './smoothing.js';
 
 // Style niezbędne do działania modułu ustawiane wprost, niezależnie od arkuszy CSS: płótno nie może wpływać
@@ -105,6 +109,34 @@ export function drawStroke(ctx, stroke) {
   }
 }
 
+const { outlineFraction, pupilFraction } = APP_CONFIG.readyEye;
+
+/**
+ * Rysuje gotowe oko (D-34) kolorem ustawionym przez wołającego: obwódkę, źrenicę i otwór w tuszu, przez który widać tło.
+ * Dzięki otworowi oko widać także na tuszu ciała i przy każdym zestawie kolorów — na papierze kartki i na ciemnej scenie.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {{ x: number, y: number, radius: number, lookX?: number, lookY?: number }} eye środek, promień i przesunięcie
+ *   źrenicy w stronę spojrzenia (blinking.js trzyma ją wewnątrz obwódki)
+ */
+export function drawReadyEye(ctx, { x, y, radius, lookX = 0, lookY = 0 }) {
+  // Brzeg otworu leży pod środkiem obwódki: gdyby pokrywał się z jej zewnętrznym brzegiem, wygładzanie krawędzi
+  // zostawiałoby wokół oka cienką jasną kreskę na tuszu ciała. Obwódka mieści się w promieniu oka.
+  const outline = radius * outlineFraction;
+  const ring = radius - outline / 2;
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.beginPath();
+  ctx.arc(x, y, ring, 0, 2 * Math.PI);
+  ctx.fill();
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.lineWidth = outline;
+  ctx.beginPath();
+  ctx.arc(x, y, ring, 0, 2 * Math.PI);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(x + lookX, y + lookY, radius * pupilFraction, 0, 2 * Math.PI);
+  ctx.fill();
+}
+
 /**
  * Rysuje kreski rysunku (K-1) na kontekście ustawionym w pikselach CSS (jak w `draw` z createCanvas).
  * Kartka jest wpisana w obszar `size` z zachowaniem proporcji i wyśrodkowana: na scenie hosta o innym
@@ -112,7 +144,8 @@ export function drawStroke(ctx, stroke) {
  * je całe — tak, jak wejście wskaźnika przelicza położenie. Kreski są gładkimi krzywymi (smoothing.js),
  * każda swoją grubością z K-1 (w jednostkach rysunku, więc skaluje się razem z kartką). Kolor jest jeden dla
  * całego rysunku; kartka zawodnika (D-24) podaje też `roleColors` — wtedy kreska z rolą z tej listy ma jej kolor,
- * a pozostałe `color`.
+ * a pozostałe `color`. Znak gotowego oka (D-34) jest pokazany jako oko, które z niego powstanie: w kolorze rysunku i nad
+ * kreskami, tak jak u ożywionej postaci.
  * @param {CanvasRenderingContext2D} ctx
  * @param {{ width: number, height: number, strokes: ReadonlyArray<{ points: ReadonlyArray<number>, lineWidth: number, role?: string }> }} drawing
  * @param {{ width: number, height: number }} size
@@ -129,7 +162,12 @@ export function drawStrokes(ctx, drawing, size, style) {
   ctx.lineJoin = 'round';
   // Pętla po indeksach, bez tworzenia obiektów: na hoście to samo rysowanie idzie w każdej klatce (§4.4).
   const { color, roleColors } = style;
+  let readyEyes = false;
   for (let s = 0; s < strokes.length; s += 1) {
+    if (!isInk(strokes[s])) {
+      readyEyes = true;
+      continue;
+    }
     if (roleColors) {
       // Rola przychodzi też z sieci, więc tylko własne klucze listy: „constructor” to poprawna nazwa roli (K-1).
       const { role } = strokes[s];
@@ -138,6 +176,11 @@ export function drawStrokes(ctx, drawing, size, style) {
       ctx.fillStyle = strokeColor;
     }
     drawStroke(ctx, strokes[s]);
+  }
+  if (readyEyes) {
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    for (const stroke of strokes) if (!isInk(stroke)) drawReadyEye(ctx, readyEyeOf(stroke));
   }
   ctx.restore();
 }

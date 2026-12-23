@@ -1,7 +1,8 @@
 /* Widok gościa: pasek statusu u góry, pod nim kartka o proporcjach rysunku, wpisana w resztę ekranu,
-   oraz pióro i przyciski poprawiania (w pionie pod kartką, w poziomie w pasku u góry). Po OŻYW u hosta
-   w miejscu kartki stoi lustro stworka, a w miejscu narzędzi — „Rysuj dalej”; przy sterach od hosta
-   (E6-07) przy lustrze stoją przyciski zachowań i szturchnięcia — na telefonie w panelu wysuwanym (E8-03). */
+   oraz pióro i przyciski poprawiania (w pionie pod kartką, w poziomie w pasku u góry); wygląd samej kartki
+   i piór: sheet.css. Po OŻYW u hosta w miejscu kartki stoi lustro stworka, a w miejscu narzędzi — „Rysuj
+   dalej”; przy sterach od hosta (E6-07) przy lustrze stoją przyciski zachowań i szturchnięcia — na telefonie
+   w panelu wysuwanym (E8-03). */
 
 /* Odświeżenie przeciągnięciem w dół przerwałoby kreskę i połączenie z pokojem (rysunek przetrwa w pamięci
    karty, D-05, ale gość czekałby na ponowne połączenie). Na kartce blokuje je już touch-action z input.js;
@@ -107,23 +108,10 @@ html:has(.guest) body {
   grid-area: stage;
   /* Kontener z wymiarami: kartka liczy swój rozmiar z dostępnej szerokości i wysokości (cqw/cqh) */
   container-type: size;
+  position: relative; /* zdanie na kartce (sheet.css) liczy swoje miejsce od sceny */
   display: grid;
   place-items: center;
   padding: 0 var(--space-3) var(--space-3);
-}
-
-.guest__sheet {
-  /* Największy prostokąt o proporcjach kartki, który mieści się w kontenerze.
-     --sheet-aspect ustawia guest-ui.js z modelu rysunku (D-14); celowo bez wartości zapasowej,
-     żeby brak zmiennej był widoczny od razu, a nie ukryty pod domyślnymi proporcjami. */
-  width: min(100cqw, 100cqh * var(--sheet-aspect));
-  aspect-ratio: var(--sheet-aspect);
-  container-type: inline-size; /* rozmiar podpowiedzi liczony od szerokości kartki */
-  position: relative;
-  overflow: hidden;
-  border-radius: var(--radius);
-  background: var(--paper);
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.05) inset, 0 16px 40px rgba(0, 0, 0, 0.45);
 }
 
 /* Lustro stworka hosta (E6-06, D-02) w miejscu kartki: cała scena (obszar treści, 100cqw × 100cqh),
@@ -177,6 +165,17 @@ html:has(.guest) body {
   gap: 6px;
 }
 
+/* Paleta (E15-06): ciało stworka, własne i gotowe oczy — między kartką a piórami, w rzędzie, w którym przy stworku stoją
+   stery. */
+.guest__parts {
+  grid-area: steer;
+  justify-self: center;
+  width: 100%;
+  max-width: 32rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 0 var(--space-3) var(--space-2);
+}
+
 /* Uchwyt panelu sterów (E8-03, tylko na telefonie — base.css): w lewym górnym rogu lustra (scena ma boczny odstęp
    12 px), nad nim. Stworek stoi zwykle na środku lustra, więc róg rzadko go zasłania. */
 .guest__drawer-handle {
@@ -186,21 +185,6 @@ html:has(.guest) body {
   position: relative;
   z-index: 1;
   margin: var(--space-2) 0 0 calc(var(--space-3) + var(--space-2));
-}
-
-/* Podpowiedź pod płótnem: tekst HTML skaluje się z kartką i nie przechwytuje dotyku */
-.guest__hint {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  padding: var(--space-4);
-  color: color-mix(in srgb, var(--ink) 38%, transparent);
-  font-size: clamp(0.875rem, 6cqw, 1.75rem);
-  font-weight: 600;
-  text-align: center;
-  pointer-events: none;
-  user-select: none;
 }
 
 /* Widok dołączania (E10-03, join-ui.js): zanim gość pozna tryb pokoju, w miejscu kartki stoi jedno zdanie —
@@ -226,69 +210,6 @@ html:has(.guest) body {
   flex: 1 1 0;
   max-width: 220px;
   padding: 0 var(--space-3); /* pióro, Cofnij i Wyczyść mieszczą się w jednym rzędzie na telefonie 360 px */
-}
-
-/* Pióro (guest-ui.js): trzy grubości i gumka jako jeden przełącznik tej samej wysokości co przyciski obok (48 px). */
-.pens {
-  flex: none;
-  display: flex;
-  gap: 2px;
-  padding: 3px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-small);
-  background: var(--surface-raised);
-}
-
-.pen {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  min-height: 40px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--text-dim);
-  cursor: pointer;
-}
-
-.pen:hover {
-  background: var(--surface-hover);
-  color: var(--text);
-}
-
-.pen[aria-pressed='true'] {
-  background: color-mix(in srgb, var(--accent) 22%, transparent);
-  color: var(--accent);
-}
-
-/* Wzór: odcinek kreski, grubszy dla grubszego pióra (--pen-width — jednostki rysunku z guest-ui.js) */
-.pen__sample {
-  width: 20px;
-  height: calc(var(--pen-width) * 0.4px);
-  border-radius: 999px;
-  background: currentColor;
-}
-
-/* Gumka (E3-10): przechylony klocek z zamalowanym końcem — inny kształt niż poziome wzory piór */
-.pen__eraser {
-  width: 18px;
-  height: 11px;
-  border: 2px solid currentColor;
-  border-radius: 3px;
-  background: linear-gradient(to right, currentColor 40%, transparent 40%);
-  transform: rotate(-35deg);
-}
-
-/* Zasięg gumki nad kartką: koło, w którym tusz znika (rozmiar i położenie ustawia guest-ui.js).
-   Ciemny brzeg widać na papierze, jasna obwódka — na ciemnym tuszu. */
-.eraser-ring {
-  position: absolute;
-  top: 0;
-  left: 0;
-  border: 1.5px solid color-mix(in srgb, var(--ink) 75%, transparent);
-  border-radius: 50%;
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.85);
-  pointer-events: none;
 }
 
 /* W poziomie wysokość jest najcenniejsza: przyciski idą do paska u góry, obok statusu,
@@ -326,12 +247,9 @@ html:has(.guest) body {
     min-height: 40px;
   }
 
-  .pen {
-    min-height: 32px;
-  }
-
   /* Stery (E6-07) w poziomie obok lustra, z lewej — jak panel hosta i panel wysuwany na telefonie (uwaga użytkownika
      2026-12-17). Lustro i tak ogranicza wysokość, więc kolumna sterów rzadko zmniejsza stworka. */
+  .guest--sheet,
   .guest--steer {
     grid-template-columns: auto minmax(0, 1fr) auto;
     grid-template-areas: "bar bar tools" "notice notice notice" "steer stage stage";
@@ -341,6 +259,19 @@ html:has(.guest) body {
     align-self: center;
     width: 20rem;
     padding: 0 0 var(--space-3) var(--space-4);
+  }
+
+  /* Paleta z lewej strony kartki, jeden przycisk pod drugim; na niskim ekranie rzędy się kurczą. */
+  .guest__parts {
+    align-content: center;
+    grid-template-columns: 5.5rem;
+    grid-template-rows: repeat(3, minmax(0, 64px));
+    min-height: 0;
+    padding: 0 0 var(--space-3) var(--space-3);
+  }
+
+  .guest__parts .palette__part {
+    min-height: 0;
   }
 }
 

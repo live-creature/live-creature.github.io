@@ -7,7 +7,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseDrawing } from '../../src/creature/creature-parser.js';
 import { createRig } from '../../src/creature/rig.js';
-import { chooseEyes } from '../../src/creature/animation/blinking.js';
 import { CREATURE_CONFIG } from '../../src/creature/creature-config.js';
 
 // Konfiguracja z wyciszonym ruchem spoczynkowym (falowanie i oddychanie): testy czystej fizyki szkieletu.
@@ -886,11 +885,14 @@ test('lądowanie szerokiego ciała: zgięty kręgosłup rysowałby tusz pod pod�
   assert.equal(rig.poke(points[top - 1], points[top], 10, 'spring'), true, 'stuknięcie w najwyższy widoczny tusz');
 });
 
-test('dorysowane oczy wystają poza tusz: ściana zatrzymuje także je, więc brzeg sceny ich nie ucina (E12-05)', () => {
-  const description = parseDrawing({ version: 1, width: 1000, height: 1000, strokes: [{ id: 1, points: segment(500, 300, 500, 900, 25), lineWidth: 12 }] });
+test('gotowe oczy wystają poza tusz: ściana zatrzymuje także je, więc brzeg sceny ich nie ucina (E12-05)', () => {
+  const description = parseDrawing({ version: 1, width: 1000, height: 1000, strokes: [
+    { id: 1, points: segment(500, 300, 500, 900, 25), lineWidth: 12 },
+    { id: 2, points: [446, 396], lineWidth: 12, role: 'eye-spot' },
+    { id: 3, points: [554, 396], lineWidth: 12, role: 'eye-spot' },
+  ] });
   const rig = createRig(description);
-  const eyes = chooseEyes(description);
-  assert.ok(eyes.every(({ strokeIndex }) => strokeIndex < 0), 'rysunek bez oczu');
+  const { eyes } = description;
   const sight = Math.max(...eyes.map(({ d, radius }) => Math.abs(d) + radius));
   assert.ok(sight > 20, 'oczy wystają poza kreskę');
   const walls = [300, 700];
@@ -918,10 +920,13 @@ test('dorysowane oczy wystają poza tusz: ściana zatrzymuje także je, więc br
   }
 });
 
-test('sufit też zatrzymuje dorysowane oczy w locie, ale stojącego stworka nie dociska (E12-06)', () => {
-  const description = parseDrawing({ version: 1, width: 1000, height: 1000, strokes: [{ id: 1, points: segment(100, 600, 900, 600, 40), lineWidth: 12 }] });
-  const eyes = chooseEyes(description);
-  assert.ok(eyes.every(({ strokeIndex }) => strokeIndex < 0), 'rysunek bez oczu');
+test('sufit też zatrzymuje gotowe oczy w locie, ale stojącego stworka nie dociska (E12-06)', () => {
+  const description = parseDrawing({ version: 1, width: 1000, height: 1000, strokes: [
+    { id: 1, points: segment(100, 600, 900, 600, 40), lineWidth: 12 },
+    { id: 2, points: [228, 528], lineWidth: 12, role: 'eye-spot' },
+    { id: 3, points: [228, 672], lineWidth: 12, role: 'eye-spot' },
+  ] });
+  const { eyes } = description;
   const floor = description.bounds.maxY;
   const spot = { x: 0, y: 0 };
   /** Najwyżej położony brzeg oka nad sufitem (dodatni — poza sceną) w czasie ruchu. */

@@ -2,7 +2,8 @@
 // nogę i oko. Rolę zna gracz, ale nie liczbę: kreska „ręka” przeciągnięta przez tułów to dwie ręce, a ręka z dłonią
 // i palcami to kilka kresek jednej ręki. Głów, rąk i nóg może być dowolnie dużo (smok, pająk — D-24).
 //
-// Zasada: postać jest połączona, a części wyrastają z ciała. Ciało to tusz kręgosłupa z wnętrzem jego obrysu.
+// Zasada: postać jest połączona, a części wyrastają z ciała. Ciało to tusz kręgosłupa i nieobowiązkowego tułowia
+// z wnętrzem ich obrysu. Szkielet ciała daje sam kręgosłup, a tułów tylko się z nim porusza: dodaje masę i rozmiar.
 //   1. Kreska dzieli się tam, gdzie przechodzi przez ciało — każdy odcinek na zewnątrz to osobna gałąź.
 //   2. Gałęzie tej samej roli łączą się, gdy koniec jednej dotyka drugiej (dłoń), gdy biegną tuż obok siebie (kilka
 //      pociągnięć) albo gdy razem są obrysem jednej części. Nogi, które stykają się tylko w biodrze, i kreski, które
@@ -13,19 +14,21 @@
 // w fight-config.js. Szkielet z części buduje fighter-parser.js.
 
 import { APP_CONFIG } from '../config/app-config.js';
+import { eyesFromMarks } from '../drawing/eye-marks.js';
 import { FIGHT_CONFIG } from './fight-config.js';
 
 const EYE_SPOT = APP_CONFIG.eyeSpotRole;
 const { defaultLineWidth } = APP_CONFIG.drawing;
 const BRANCH_ROLES = Object.freeze(['head', 'arm', 'leg']);
-const PART_ROLES = Object.freeze(['spine', ...BRANCH_ROLES, 'eye', EYE_SPOT]);
+const PART_ROLES = Object.freeze(['spine', 'body', ...BRANCH_ROLES, 'eye', EYE_SPOT]);
 
 /**
  * @typedef {{ strokeIndex: number, points: number[] }} InkPiece kreska migawki albo jej odcinek: [x0, y0, …]
  * @typedef {{ role: 'spine' | 'head' | 'arm' | 'leg', parent: number | null, roots: number[], pieces: InkPiece[],
  *   carried: InkPiece[] }} FighterPart
  *   parent — numer części, z której ta wyrasta (0 — kręgosłup, null — sam kręgosłup); roots — miejsca jej tuszu,
- *   w których styka się z tamtą [x0, y0, …]: obrys ma dwa; pieces — tusz, z którego powstaje szkielet części; carried — tusz, który tylko się z nią porusza: drobne ślady innej roli i części ponad
+ *   w których styka się z tamtą [x0, y0, …]: obrys ma dwa; pieces — tusz, z którego powstaje szkielet części;
+ *   carried — tusz, który tylko się z nią porusza: tułów (na kręgosłupie), drobne ślady innej roli i części ponad
  *   limit kosztu
  * @typedef {{ strokeIndex: number, x: number, y: number, radius: number, pupils: number[], inner: number,
  *   pupilRadius: number, part: number }} FighterEye
@@ -33,7 +36,7 @@ const PART_ROLES = Object.freeze(['spine', ...BRANCH_ROLES, 'eye', EYE_SPOT]);
  *   z parsera stworka, więc strokeIndex −1 to gotowe oko, które rysuje aplikacja; part — numer części, z którą oko
  *   się porusza
  * @typedef {{ type: 'missing', part: 'spine' | 'head' | 'limb' }
- *   | { type: 'detached', part: 'spine' | 'head' | 'arm' | 'leg' | 'eye', strokes: number[] }
+ *   | { type: 'detached', part: 'spine' | 'body' | 'head' | 'arm' | 'leg' | 'eye', strokes: number[] }
  *   | { type: 'no-role', strokes: number[] }} FighterProblem
  *   powód, dla którego z rysunku nie powstaje zawodnik: brak kręgosłupa, głowy albo jakiejkolwiek ręki lub nogi
  *   (tylko one zadają ciosy, D-31); część oderwana od reszty; kreska bez roli Pojedynku. strokes — numery kresek
@@ -45,15 +48,16 @@ const PART_ROLES = Object.freeze(['spine', ...BRANCH_ROLES, 'eye', EYE_SPOT]);
  *   migawka rysunku (K-1)
  * @param {typeof FIGHT_CONFIG} [config]
  * @returns {{ parts: FighterPart[], eyes: FighterEye[], problems: FighterProblem[], size: number }} parts — kręgosłup
- *   (jeden, pierwszy), potem pozostałe części, każda po tej, z której wyrasta; size — wielkość postaci do progów
- *   rozpoznania w jednostkach rysunku; problems — powody odmowy, pusta lista znaczy komplet. Przy powodach parts ma
- *   to, co już jest połączone (bez kręgosłupa — wszystko, co narysowano) — dla podglądu na kartce
+ *   (jeden, pierwszy, z tułowiem), potem pozostałe części, każda po tej, z której wyrasta; size — wielkość postaci
+ *   do progów rozpoznania w jednostkach rysunku; problems — powody odmowy, pusta lista znaczy komplet. Przy powodach
+ *   parts ma to, co już jest połączone (bez kręgosłupa — głowy, ręce i nogi, jak je narysowano) — dla podglądu na kartce
  */
 export function findParts(snapshot, config = FIGHT_CONFIG) {
   const settings = config.parts;
   const strokes = snapshot.strokes.map(measureStroke);
   const ofRole = (role) => strokes.filter((stroke) => stroke.role === role);
-  const scale = figureScale(strokes, ofRole('spine'), settings);
+  const [spines, torsos] = [ofRole('spine'), ofRole('body')];
+  const scale = figureScale(strokes, [...spines, ...torsos], settings);
   sampleStrokes(strokes, scale, settings);
 
   /** @type {FighterProblem[]} */
@@ -66,8 +70,12 @@ export function findParts(snapshot, config = FIGHT_CONFIG) {
   if (!drawn.has('head')) problems.push({ type: 'missing', part: 'head' });
   if (!drawn.has('arm') && !drawn.has('leg')) problems.push({ type: 'missing', part: 'limb' });
 
-  const { body, loose } = findBody(ofRole('spine'), scale, settings);
-  if (loose.length > 0) report('spine', loose.map((stroke) => stroke.index));
+  // Sam tułów nie jest ciałem: bez kręgosłupa nie wiadomo, jak postać się zgina, więc powodem jest jego brak.
+  const { body, loose } = findBody(spines, spines.length > 0 ? torsos : [], scale, settings);
+  for (const role of ['spine', 'body']) {
+    const apart = loose.filter((stroke) => stroke.role === role);
+    if (apart.length > 0) report(role, apart.map((stroke) => stroke.index));
+  }
   const distanceToBody = bodyDistance(body, scale, settings);
   const groups = BRANCH_ROLES.flatMap((role) => {
     const branches = ofRole(role).flatMap((stroke) => splitAtBody(stroke, distanceToBody, scale, settings));
@@ -75,7 +83,15 @@ export function findParts(snapshot, config = FIGHT_CONFIG) {
   });
 
   const whole = (stroke) => ({ strokeIndex: stroke.index, points: stroke.points.slice() });
-  const trunk = { role: 'spine', parent: null, roots: [], pieces: body.map(whole), carried: [], ink: body.flatMap((stroke) => stroke.samples) };
+  const bodyInk = (role) => body.filter((stroke) => stroke.role === role).map(whole);
+  const trunk = {
+    role: 'spine',
+    parent: null,
+    roots: [],
+    pieces: bodyInk('spine'),
+    carried: bodyInk('body'),
+    ink: body.flatMap((stroke) => stroke.samples),
+  };
   // Bez kręgosłupa nie ma do czego się łączyć: podgląd pokazuje rozpoznane części, a powodem jest sam brak.
   const { found, detached } =
     body.length > 0
@@ -152,10 +168,10 @@ function joinBoxes(boxes) {
 }
 
 /** Wielkość postaci — jednostka wszystkich progów (opis w fight-config.js). Nigdy zero: kropka ma swoją grubość. */
-function figureScale(strokes, spineStrokes, settings) {
+function figureScale(strokes, bodyStrokes, settings) {
   const ink = diagonal(joinBoxes(strokes.map((stroke) => stroke.box)));
-  const spine = diagonal(joinBoxes(spineStrokes.map((stroke) => stroke.box)));
-  const limited = spineStrokes.length > 0 ? Math.min(ink, spine * settings.maxSpinesPerFigure) : ink;
+  const body = diagonal(joinBoxes(bodyStrokes.map((stroke) => stroke.box)));
+  const limited = bodyStrokes.length > 0 ? Math.min(ink, body * settings.maxSpinesPerFigure) : ink;
   const thickest = strokes.reduce((most, stroke) => Math.max(most, 2 * stroke.half), 1);
   return Math.max(limited, ink * settings.minFigureShare, thickest * settings.minFigureWidths);
 }
@@ -224,40 +240,60 @@ function linkedSets(count, connect) {
 // --- Ciało -------------------------------------------------------------------------------------------------------
 
 /**
- * Kręgosłup jest jeden (D-24): ciało to największy zbiór stykających się jego kresek razem z tym, co leży we wnętrzu
- * ich obrysu (cieniowanie brzucha), a reszta jest oderwana.
+ * Kręgosłup jest jeden (D-24): ciało to największy zbiór stykających się kresek, w którym jest kręgosłup, razem
+ * z tułowiem narysowanym dookoła niego i z tym, co leży we wnętrzu obrysu (cieniowanie brzucha). Reszta jest oderwana.
+ * @returns {{ body: object[], loose: object[] }} w ciele zawsze jest kręgosłup, jeśli go narysowano
  */
-function findBody(spineStrokes, scale, settings) {
+function findBody(spines, torsos, scale, settings) {
+  const strokes = [...spines, ...torsos];
   const reach = scale * settings.joinGap;
-  const links = linkedSets(spineStrokes.length, (join) => {
-    for (let a = 0; a < spineStrokes.length; a += 1) {
-      for (let b = a + 1; b < spineStrokes.length; b += 1) {
-        const [p, q] = [spineStrokes[a], spineStrokes[b]];
+  const links = linkedSets(strokes.length, (join) => {
+    for (let a = 0; a < strokes.length; a += 1) {
+      for (let b = a + 1; b < strokes.length; b += 1) {
+        const [p, q] = [strokes[a], strokes[b]];
         if (!boxesApart(p.box, q.box, reach + p.half + q.half) && smallestGap(p.samples, q.samples) <= reach) join(a, b);
       }
     }
   });
-  const clusters = links.map((members) => members.map((i) => spineStrokes[i]));
-  const sizeOf = (cluster) => diagonal(joinBoxes(cluster.map((stroke) => stroke.box)));
-  const main = clusters.reduce((most, cluster) => (sizeOf(cluster) > sizeOf(most) ? cluster : most), clusters[0] ?? []);
+  // Od największego skupiska; stabilne sortowanie zostawia równe w kolejności rysowania.
+  const boxOfAll = (cluster) => joinBoxes(cluster.map((stroke) => stroke.box));
+  const clusters = links
+    .map((members) => members.map((i) => strokes[i]))
+    .sort((a, b) => diagonal(boxOfAll(b)) - diagonal(boxOfAll(a)));
+  const inside = (cluster, distance) =>
+    cluster.every((stroke) => stroke.samples.some((sample) => distance(sample) <= reach));
+
+  const core = clusters.find((cluster) => cluster.some((stroke) => stroke.role === 'spine')) ?? [];
+  // Tułów bywa owalem, którego kręgosłup nigdzie nie dotyka: łączy ich to, że kręgosłup leży w środku.
+  const around = clusters.find(
+    (cluster) =>
+      cluster !== core &&
+      cluster.some((stroke) => stroke.role === 'body') &&
+      surrounds(boxOfAll(cluster), boxOfAll(core)) &&
+      inside(core, bodyDistance(cluster, scale, settings)),
+  );
+  const main = around ? [...core, ...around] : core;
   const distance = bodyDistance(main, scale, settings);
-  const within = (cluster) => cluster === main || cluster.every((stroke) => stroke.samples.some((sample) => distance(sample) <= reach));
+  const within = (cluster) => cluster === core || cluster === around || inside(cluster, distance);
   return {
     body: clusters.filter(within).flat().sort((a, b) => a.index - b.index),
     loose: clusters.filter((cluster) => !within(cluster)).flat(),
   };
 }
 
+const surrounds = (outer, inner) =>
+  outer.minX <= inner.minX && outer.minY <= inner.minY && outer.maxX >= inner.maxX && outer.maxY >= inner.maxY;
+
 /**
- * Odległość próbki od ciała: od tuszu kręgosłupa, a we wnętrzu jego zamkniętego obrysu (tułów jako owal albo kilka
+ * Odległość próbki od ciała: od tuszu kręgosłupa i tułowia, a we wnętrzu ich zamkniętego obrysu (owal albo kilka
  * kresek) — zero. Wnętrze znajduje zalanie siatki od zewnątrz, więc obrys może mieć drobne przerwy i dowolny kształt.
  */
-function bodyDistance(spineStrokes, scale, settings) {
-  const ink = spineStrokes.flatMap((stroke) => stroke.samples);
+function bodyDistance(bodyStrokes, scale, settings) {
+  const ink = bodyStrokes.flatMap((stroke) => stroke.samples);
   if (ink.length === 0) return () => Infinity;
   const wall = (scale * settings.linkGap) / 2;
   const cell = wall;
-  const box = joinBoxes(spineStrokes.map((stroke) => stroke.box));
+  const box = joinBoxes(bodyStrokes.map((stroke) => stroke.box));
   // Margines dwóch komórek poza najgrubszą ścianą: zalanie musi obejść ciało z każdej strony.
   const margin = wall + ink.reduce((most, sample) => Math.max(most, sample.half), 0) + 2 * cell;
   const left = box.minX - margin;
@@ -629,55 +665,26 @@ function convexHull(points) {
  * @returns {{ eyes: object[], loose: number[] }} eyes — jak FighterEye, ale part to sama część, a nie jej numer
  */
 function findEyes(strokes, parts, distanceToBody, scale, { parts: settings, eyes: eyeSettings }) {
-  const marks = strokes.map(({ index, box, half, samples, role }) => {
-    const [halfWidth, halfHeight] = [(box.maxX - box.minX) / 2, (box.maxY - box.minY) / 2];
-    const drawn = Math.max(halfWidth, halfHeight) + half;
-    const ready = role === EYE_SPOT;
-    return {
-      strokeIndex: index,
-      ready,
-      x: box.minX + halfWidth,
-      y: box.minY + halfHeight,
-      halfWidth,
-      halfHeight,
-      radius: ready ? Math.max(drawn, scale * eyeSettings.readyRadius) : drawn,
-      // Wnętrze wzdłuż krótszego boku: w wąskim oku źrenica ma mniej miejsca, niż sugeruje jego wysokość.
-      inner: ready ? 0 : Math.max(0, Math.min(halfWidth, halfHeight) - half),
-      samples,
-    };
-  });
-  const holds = (eye, mark) =>
-    mark !== eye &&
-    !eye.ready &&
-    !mark.ready &&
-    eye.radius >= mark.radius * eyeSettings.pupilSizeRatio &&
-    Math.abs(mark.x - eye.x) <= eye.halfWidth &&
-    Math.abs(mark.y - eye.y) <= eye.halfHeight;
-  // Źrenica należy do oka, w którym leży; kółko w kółku z kropką to nadal jedno oko.
-  const outer = marks.filter((mark) => !marks.some((other) => holds(other, mark)));
-  const gapTo = (eye, part) =>
-    Math.min(...eye.samples.map((sample) => (part.role === 'spine' ? distanceToBody(sample) : nearestGap(sample, part.ink))));
+  const marks = strokes.map(({ index, box, half, role }) => ({ index, box, half, ready: role === EYE_SPOT }));
+  const samplesOf = new Map(strokes.map(({ index, samples }) => [index, samples]));
+  const gapTo = (samples, part) =>
+    Math.min(...samples.map((sample) => (part.role === 'spine' ? distanceToBody(sample) : nearestGap(sample, part.ink))));
   const eyes = [];
   const loose = [];
-  for (const eye of outer) {
-    const pupils = marks.filter((mark) => holds(eye, mark) && outer.find((other) => holds(other, mark)) === eye);
-    const candidates = parts.map((part) => ({ part, gap: gapTo(eye, part), inHead: part.role === 'head' && shareInside([eye], part.ink) === 1 }));
+  for (const { index, ...eye } of eyesFromMarks(marks, eyeSettings)) {
+    const samples = samplesOf.get(index);
+    const candidates = parts.map((part) => ({
+      part,
+      gap: gapTo(samples, part),
+      inHead: part.role === 'head' && shareInside([eye], part.ink) === 1,
+    }));
     const nearest = (list) => list.reduce((best, next) => (best === null || next.gap < best.gap ? next : best), null);
     const home = nearest(candidates.filter(({ inHead }) => inHead)) ?? nearest(candidates.filter(({ gap }) => gap <= scale * settings.joinGap));
     if (home === null) {
-      loose.push(eye.strokeIndex, ...pupils.map((pupil) => pupil.strokeIndex));
+      loose.push(index, ...eye.pupils);
       continue;
     }
-    eyes.push({
-      strokeIndex: eye.ready ? -1 : eye.strokeIndex,
-      x: eye.x,
-      y: eye.y,
-      radius: eye.radius,
-      pupils: pupils.map((pupil) => pupil.strokeIndex),
-      inner: eye.inner,
-      pupilRadius: pupils.reduce((most, pupil) => Math.max(most, pupil.radius), 0),
-      part: home.part,
-    });
+    eyes.push({ ...eye, part: home.part });
   }
   return { eyes, loose };
 }

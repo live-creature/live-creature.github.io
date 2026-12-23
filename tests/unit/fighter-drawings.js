@@ -75,6 +75,18 @@ const squat = drawingOf(
   ['eye', [560, 392]],
 );
 
+// Z tułowiem: kręgosłup jedną kreską w środku owalu, a ręce i nogi zaczepione na jego brzegu, daleko od kręgosłupa.
+const roundBody = drawingOf(
+  ['head', oval(500, 290, 95)],
+  ['spine', line(500, 420, 500, 780)],
+  ['body', oval(500, 600, 180, 215)],
+  ['arm', line(345, 490, 160, 640)],
+  ['arm', line(655, 490, 840, 640)],
+  ['leg', line(415, 790, 380, 1120)],
+  ['leg', line(585, 790, 620, 1120)],
+  ...eyes(500, 280),
+);
+
 // Długie ręce: obie jedną kreską od dłoni do dłoni przez kręgosłup, obie nogi jedną kreską przez biodro.
 const longArms = drawingOf(
   ['head', oval(500, 300, 70)],
@@ -151,4 +163,4 @@ export const LONG_NECK = drawingOf(
 );
 
 /** Rysunki, z których powstaje zawodnik, i rysunek z oderwaną ręką — ten kończy się odmową. */
-export const FIGHTER_DRAWINGS = Object.freeze({ stickman, squat, longArms, noArms, dragon, fourArmsFourLegs, detachedArm });
+export const FIGHTER_DRAWINGS = Object.freeze({ stickman, squat, roundBody, longArms, noArms, dragon, fourArmsFourLegs, detachedArm });

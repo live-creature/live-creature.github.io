@@ -1,9 +1,9 @@
-// Testy oczu i mrugania (E4-05): wybór narysowanych oczu (para przy głowie, rola „eye”, cyklop),
-// odrzucanie pyłu po gumce, dorysowanie oczu, mruganie z wstrzykniętym źródłem losowości
-// i jazda oczu za szkieletem. Opis postaci i szkielet są prawdziwe (parser + rig).
+// Testy oczu i mrugania (E4-05): oczy zaznaczone przez gracza (D-34) — narysowane, gotowe i ich brak —
+// mruganie z wstrzykniętym źródłem losowości i jazda oczu za szkieletem. Opis postaci i szkielet są prawdziwe (parser + rig).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { APP_CONFIG } from '../../src/config/app-config.js';
 import { parseDrawing } from '../../src/creature/creature-parser.js';
 import { createRig } from '../../src/creature/rig.js';
 import { createEyeLayout, createEyes } from '../../src/creature/animation/blinking.js';
@@ -31,13 +31,17 @@ function bodyWith(...strokes) {
   });
 }
 
+// Oczy przy głowie ciała z bodyWith: gotowe (stuknięcia) i narysowane kropki.
+const READY = [{ points: [446, 296], role: 'eye-spot' }, { points: [554, 296], role: 'eye-spot' }];
+const DRAWN = [{ points: [470, 300], role: 'eye' }, { points: [530, 300], role: 'eye' }];
+
 function eyesFor(description, options) {
   const rig = createRig(description);
   return { rig, eyes: createEyes(description, rig, CREATURE_CONFIG, options) };
 }
 
-test('dwie kropki przy głowie po obu stronach osi to prawdziwe oczy', () => {
-  const description = bodyWith({ points: [470, 300] }, { points: [530, 300] });
+test('narysowane oczy: zaznaczone kreski, w miejscu z rysunku', () => {
+  const description = bodyWith(...DRAWN);
   const { eyes } = eyesFor(description);
   assert.deepEqual(eyes.eyes.map((eye) => eye.strokeIndex).sort(), [1, 2]);
   for (const eye of eyes.eyes) {
@@ -47,41 +51,30 @@ test('dwie kropki przy głowie po obu stronach osi to prawdziwe oczy', () => {
   }
 });
 
-test('rysunek bez oczu dostaje dwa dorysowane, w skali ciała, przy głowie', () => {
-  const description = bodyWith();
-  const { eyes } = eyesFor(description);
-  const [left, right] = [...eyes.eyes].sort((a, b) => a.x - b.x);
-  assert.equal(left.strokeIndex, -1);
-  assert.equal(right.strokeIndex, -1);
-  const length = description.axis.length;
-  assert.ok(Math.abs(right.x - left.x - CREATURE_CONFIG.eyes.spacingFraction * length) < 1e-6, 'rozstaw oczu');
-  assert.ok(Math.abs(left.y - (200 + CREATURE_CONFIG.eyes.placement * length)) < 1e-6, `wysokość oczu: ${left.y}`);
-  assert.ok(Math.abs(left.radius - CREATURE_CONFIG.eyes.radiusFraction * length) < 1e-9, 'promień oka');
+test('stworek bez zaznaczonych oczu ich nie ma, a wzrok i mruganie liczą się dalej — to część pozy (D-34)', () => {
+  const { eyes } = eyesFor(bodyWith({ points: [470, 300] }, { points: [530, 300] }), { random: scripted(0), gazeRandom: scripted(1) });
+  assert.deepEqual(eyes.eyes, []);
+  assert.equal(eyes.openness(), 1);
+  const { minGapS, durationS, closeFraction } = CREATURE_CONFIG.blinking;
+  eyes.update(minGapS);
+  eyes.update(minGapS + closeFraction * durationS);
+  assert.ok(Math.abs(eyes.openness() - CREATURE_CONFIG.eyes.minOpen) < 1e-9, `powieki domknięte: ${eyes.openness()}`);
+  assert.deepEqual([eyes.gazeX(), eyes.gazeY()], [0, 0], 'wzrok na wprost');
+  // Punkt prosto nad głową, a głowa bodyWith jest w (500, 200); zerknięcie z gazeRandom patrzyłoby w prawo.
+  eyes.lookAt(500, -5000);
+  watch(eyes, 10, 0.5);
+  assert.ok(eyes.gazeY() < -0.95 && Math.abs(eyes.gazeX()) < 0.05, `wzrok od głowy w stronę punktu: ${eyes.gazeX()}, ${eyes.gazeY()}`);
 });
 
-test('jedyny mały ślad rysunku przy głowie to celowe pojedyncze oko (cyklop)', () => {
-  const description = bodyWith({ points: [480, 280] });
+test('gotowe oczy: w miejscach stuknięć, tak duże jak na kartce', () => {
+  const description = bodyWith(...READY);
   const { eyes } = eyesFor(description);
-  assert.equal(eyes.eyes.length, 1);
-  assert.equal(eyes.eyes[0].strokeIndex, 1);
-});
-
-test('dwie plamki po jednej stronie osi (pył po gumce) nie są parą — oczy zostają dorysowane', () => {
-  const description = bodyWith({ points: [410, 300] }, { points: [420, 310] });
-  const { eyes } = eyesFor(description);
-  assert.deepEqual(eyes.eyes.map((eye) => eye.strokeIndex), [-1, -1]);
-});
-
-test('para o bardzo różnych rozmiarach nie jest oczami', () => {
-  const description = bodyWith({ points: [470, 300], lineWidth: 6 }, { points: [530, 300], lineWidth: 36 });
-  const { eyes } = eyesFor(description);
-  assert.deepEqual(eyes.eyes.map((eye) => eye.strokeIndex), [-1, -1]);
-});
-
-test('rola „eye” wygrywa z heurystyką — także dla dużej kreski', () => {
-  const description = bodyWith({ points: segment(380, 320, 620, 320, 9), lineWidth: 12, role: 'eye' });
-  const { eyes } = eyesFor(description);
-  assert.deepEqual(eyes.eyes.map((eye) => eye.strokeIndex), [1]);
+  const { radius } = APP_CONFIG.readyEye;
+  assert.deepEqual(eyes.eyes.map((eye) => [eye.strokeIndex, eye.x, eye.y, eye.radius].map((value) => Math.round(value * 1e6) / 1e6)), [
+    [-1, 446, 296, radius],
+    [-1, 554, 296, radius],
+  ]);
+  assert.equal(eyes.openness(), eyes.eyes[0].openness);
 });
 
 /** Źródło „losowości” ze skryptu: kolejne wywołania oddają kolejne wartości, ostatnia się powtarza. */
@@ -95,7 +88,7 @@ function scripted(...values) {
 const NO_DOUBLE = 0.99;
 
 test('mruganie: losowy odstęp, szybkie domknięcie do szparki i wolniejszy powrót; cykl się powtarza', () => {
-  const description = bodyWith();
+  const description = bodyWith(...READY);
   const { eyes } = eyesFor(description, { random: scripted(0, NO_DOUBLE, 0) });
   const { minGapS, durationS, closeFraction } = CREATURE_CONFIG.blinking;
   const { minOpen } = CREATURE_CONFIG.eyes;
@@ -123,7 +116,7 @@ test('mruganie: losowy odstęp, szybkie domknięcie do szparki i wolniejszy powr
 });
 
 test('podwójne mrugnięcie: drugie przychodzi zaraz po pierwszym, trzeciego już nie ma (E5-07)', () => {
-  const description = bodyWith();
+  const description = bodyWith(...READY);
   // Odstęp minimalny, po pierwszym mrugnięciu „tak” dla podwójnego, potem zwykły odstęp.
   const { eyes } = eyesFor(description, { random: scripted(0, 0, 0) });
   const { minGapS, durationS, closeFraction, doubleBlinkGapS } = CREATURE_CONFIG.blinking;
@@ -150,7 +143,7 @@ function jolt(rig, speed) {
 }
 
 test('odruch: szarpnięcie głową zamyka oczy od razu, ale nie częściej niż co chwilę (E5-07)', () => {
-  const description = bodyWith();
+  const description = bodyWith(...READY);
   const { rig, eyes } = eyesFor(description, { random: scripted(1, NO_DOUBLE, 1) }); // samoistne mrugnięcia daleko
   const { durationS, closeFraction, startleAccelAxes, startleRefractoryS } = CREATURE_CONFIG.blinking;
   // Skok prędkości w ciągu 10 ms odpowiadający trzykrotności progu przyspieszenia.
@@ -177,7 +170,7 @@ test('odruch: szarpnięcie głową zamyka oczy od razu, ale nie częściej niż 
 });
 
 test('stworek jadący szybko i równo nie mruga odruchowo: liczy się szarpnięcie, nie prędkość (audyt E5)', () => {
-  const description = bodyWith();
+  const description = bodyWith(...READY);
   const { rig, eyes } = eyesFor(description, { random: scripted(1, NO_DOUBLE, 1) }); // samoistne mrugnięcia daleko
   // Rozpędzanie przez pół sekundy do 1,5 długości osi na sekundę, potem równa jazda przez 4 s.
   const cruise = 1.5 * description.axis.length;
@@ -224,7 +217,7 @@ test('zwykłe falowanie nie rusza oczu: daleko od progu odruchu i od progu patrz
 
 test('powieki zamykają się w poprzek linii łączącej oczy — od frontu i z boku (E5-07)', () => {
   // Od frontu: oczy obok siebie w poprzek pionowego ciała → powieki zamykają się w pionie.
-  const front = eyesFor(bodyWith({ points: [470, 300] }, { points: [530, 300] })).eyes;
+  const front = eyesFor(bodyWith(...DRAWN)).eyes;
   for (const eye of front.eyes) assert.ok(Math.abs(Math.abs(eye.lidY) - 1) < 1e-6, `front: (${eye.lidX}, ${eye.lidY})`);
   // Z boku: oczy obok siebie wzdłuż poziomego ciała → powieki dalej zamykają się w pionie.
   const side = eyesFor(
@@ -234,20 +227,20 @@ test('powieki zamykają się w poprzek linii łączącej oczy — od frontu i z 
       height: 1000,
       strokes: [
         { id: 1, points: segment(200, 500, 800, 500, 25), lineWidth: 12 },
-        { id: 2, points: [700, 440], lineWidth: 10 },
-        { id: 3, points: [750, 440], lineWidth: 10 },
+        { id: 2, points: [700, 440], lineWidth: 10, role: 'eye' },
+        { id: 3, points: [750, 440], lineWidth: 10, role: 'eye' },
       ],
     }),
   ).eyes;
   assert.equal(side.eyes.length, 2);
   for (const eye of side.eyes) assert.ok(Math.abs(eye.lidY) > 0.99, `bok: (${eye.lidX}, ${eye.lidY})`);
   // Pojedyncze oko nie ma pary: mruga w pionie rysunku.
-  const single = eyesFor(bodyWith({ points: [480, 280] })).eyes;
+  const single = eyesFor(bodyWith({ points: [480, 280], role: 'eye' })).eyes;
   assert.ok(Math.abs(Math.abs(single.eyes[0].lidY) - 1) < 1e-6, 'pojedyncze oko');
 });
 
 test('powieki obracają się razem z głową: obrót ciała o 90° obraca kierunek mrugania (E5-07)', () => {
-  const description = bodyWith({ points: [470, 300] }, { points: [530, 300] });
+  const description = bodyWith(...DRAWN);
   const { rig, eyes } = eyesFor(description);
   assert.ok(Math.abs(Math.abs(eyes.eyes[0].lidY) - 1) < 1e-6, 'w spoczynku w pionie');
   // Cały kręgosłup obrócony o 90° wokół głowy (bez fizyki — czysta geometria pozy).
@@ -264,8 +257,8 @@ test('powieki obracają się razem z głową: obrót ciała o 90° obraca kierun
   }
 });
 
-test('oczy jadą za szkieletem: przesunięcie węzła głowy przesuwa dorysowane oczy', () => {
-  const description = bodyWith();
+test('oczy jadą za szkieletem: przesunięcie węzła głowy przesuwa gotowe oczy', () => {
+  const description = bodyWith(...READY);
   const { rig, eyes } = eyesFor(description);
   const before = eyes.eyes.map((eye) => eye.x);
   rig.chain.positions[0] += 80; // węzeł głowy w bok, bez fizyki
@@ -277,7 +270,7 @@ test('oczy jadą za szkieletem: przesunięcie węzła głowy przesuwa dorysowane
 });
 
 test('układ oczu (E6-06): te same oczy co u żywego stworka, a ustawione z tej samej pozy — co do bitu', () => {
-  for (const description of [bodyWith({ points: [470, 300] }, { points: [530, 300] }), bodyWith()]) {
+  for (const description of [bodyWith(...DRAWN), bodyWith(...READY)]) {
     const { rig, eyes } = eyesFor(description);
     const layout = createEyeLayout(description);
     const build = ({ strokeIndex, s, d, radius, travel, pupils }) => ({ strokeIndex, s, d, radius, travel, pupils });
@@ -298,7 +291,7 @@ test('układ oczu (E6-06): te same oczy co u żywego stworka, a ustawione z tej 
 });
 
 test('układ oczu: place ustawia otwarcie powiek, a look przesuwa każde oko o swój zasięg spojrzenia (E6-06)', () => {
-  const description = bodyWith();
+  const description = bodyWith(...READY);
   const { rig } = eyesFor(description);
   const layout = createEyeLayout(description);
   layout.place(rig.locate, 0.3);
@@ -329,16 +322,16 @@ function watch(eyes, from, seconds) {
 const NO_GLANCES = { gazeRandom: scripted(1) };
 
 test('w chwili ożywienia wzrok jest na wprost: oczy dokładnie tam, gdzie na rysunku (E5-07)', () => {
-  const { eyes } = eyesFor(bodyWith({ points: [470, 300] }, { points: [530, 300] }));
+  const { eyes } = eyesFor(bodyWith(...DRAWN));
   for (const eye of eyes.eyes) {
     assert.equal(eye.lookX, 0);
     assert.equal(eye.lookY, 0);
   }
 });
 
-test('dorysowane oczy patrzą na wskazany punkt, źrenica zostaje w obwódce, a zwolniony wzrok wraca (E5-07)', () => {
-  const { eyes } = eyesFor(bodyWith(), NO_GLANCES);
-  const { outlineFraction, pupilFraction } = CREATURE_CONFIG.eyes;
+test('gotowe oczy patrzą na wskazany punkt, źrenica zostaje w obwódce, a zwolniony wzrok wraca (E5-07)', () => {
+  const { eyes } = eyesFor(bodyWith(...READY), NO_GLANCES);
+  const { outlineFraction, pupilFraction } = APP_CONFIG.readyEye;
   const travel = eyes.eyes[0].radius * (1 - outlineFraction - pupilFraction);
   eyes.lookAt(5000, eyes.eyes[0].y); // daleko w prawo, na wysokości oczu
   let time = watch(eyes, 0, 0.5);
@@ -355,7 +348,7 @@ test('dorysowane oczy patrzą na wskazany punkt, źrenica zostaje w obwódce, a 
 });
 
 test('narysowane oko bez źrenicy przesuwa się w stronę spojrzenia najwyżej o ułamek grubości kreski (E5-07)', () => {
-  const { eyes } = eyesFor(bodyWith({ points: [470, 300] }, { points: [530, 300] }), NO_GLANCES);
+  const { eyes } = eyesFor(bodyWith(...DRAWN), NO_GLANCES);
   eyes.lookAt(-5000, 300); // daleko w lewo
   watch(eyes, 0, 0.5);
   for (const eye of eyes.eyes) {
@@ -367,7 +360,7 @@ test('narysowane oko bez źrenicy przesuwa się w stronę spojrzenia najwyżej o
 });
 
 test('wzrok podąża za ruchem głowy: szybki ruch w bok zwraca oczy w tę stronę (E5-07)', () => {
-  const description = bodyWith();
+  const description = bodyWith(...READY);
   const { rig, eyes } = eyesFor(description, { ...NO_GLANCES, random: scripted(1, NO_DOUBLE, 1) });
   // Węzły przy głowie pędzą w prawo szybciej niż górny próg patrzenia za ruchem (sam stan, bez fizyki).
   const speed = 2 * CREATURE_CONFIG.gaze.followFullSpeedAxes * description.axis.length;
@@ -386,10 +379,10 @@ test('oko ze źrenicą: patrzy sama źrenica i zostaje wewnątrz oka (audyt E5)'
     return points;
   };
   const description = bodyWith(
-    { points: ring(440, 300, 30), lineWidth: 12 },
-    { points: ring(560, 300, 30), lineWidth: 12 },
-    { points: [440, 300], lineWidth: 12 },
-    { points: [560, 300], lineWidth: 12 },
+    { points: ring(440, 300, 30), lineWidth: 12, role: 'eye' },
+    { points: ring(560, 300, 30), lineWidth: 12, role: 'eye' },
+    { points: [440, 300], lineWidth: 12, role: 'eye' },
+    { points: [560, 300], lineWidth: 12, role: 'eye' },
   );
   const { eyes } = eyesFor(description, NO_GLANCES);
   assert.deepEqual(eyes.eyes.map((eye) => eye.strokeIndex), [1, 2]);
@@ -405,7 +398,7 @@ test('oko ze źrenicą: patrzy sama źrenica i zostaje wewnątrz oka (audyt E5)'
 });
 
 test('punkt do patrzenia z wartością nieskończoną jest pomijany i nie zatruwa wzroku (audyt E5)', () => {
-  const { eyes } = eyesFor(bodyWith(), NO_GLANCES);
+  const { eyes } = eyesFor(bodyWith(...READY), NO_GLANCES);
   eyes.lookAt(Number.POSITIVE_INFINITY, 300);
   eyes.lookAt(200, Number.NaN);
   const time = watch(eyes, 0, 0.5);

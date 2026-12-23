@@ -37,7 +37,7 @@ import { createRigidMotion } from './physics/rigid-motion.js';
  *   nodes — węzły w pozie z rysunku [x0, y0, …], co najmniej dwa; masses — masa każdego węzła (> 0); stiffnessHz —
  *   jak szybko część wraca do pozy; podparcie to koła węzłów (radii) albo punkty obrysu (supports, jak w
  *   supports.js), część bez obu nie dotyka podłoża; guards — punkty, które zatrzymują ściany i sufit pokoju, ale nie
- *   podłoga (oczy dorysowane obok tuszu); maxBend — największe zgięcie między sąsiednimi odcinkami prostego łańcucha (radiany),
+ *   podłoga (gotowe oczy obok tuszu); maxBend — największe zgięcie między sąsiednimi odcinkami prostego łańcucha (radiany),
  *   bez niego — dowolne; parent — numer wcześniejszego łańcucha, z którego ten wyrasta,
  *   i joint.s — miejsce na nim 0…1; bez parent łańcuch jest swobodny; axis i strokes — oś i tusz części, jak
  *   w skórze: część, która je ma, da się szturchnąć. Łańcuch opisu zawodnika (K-5) pasuje bez zmian

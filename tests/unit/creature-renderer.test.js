@@ -1,12 +1,12 @@
 // Testy renderera stworka (E4-04): zdeformowane kreski idą przez tę samą ścieżkę rysowania
 // co kartka (K-1), a poza nadpisywana w miejscu przez rig.pose() trafia do kolejnej klatki
-// bez przebudowy czegokolwiek (§4.4). Oczy (E5-07): ścisk wzdłuż kierunku powiek i dorysowane
+// bez przebudowy czegokolwiek (§4.4). Oczy (E5-07): ścisk wzdłuż kierunku powiek i gotowe
 // oko jako otwór w tuszu z obwódką i źrenicą.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { APP_CONFIG } from '../../src/config/app-config.js';
 import { createCreatureRenderer } from '../../src/creature/render/creature-renderer.js';
-import { CREATURE_CONFIG } from '../../src/creature/creature-config.js';
 
 /**
  * Atrapa kontekstu 2D: zapisuje wywołania metod i ostatnie wartości ustawień (jak w canvas.test.js),
@@ -158,13 +158,13 @@ test('ścisk idzie wzdłuż kierunku powiek, a środek oka zostaje w miejscu (E5
   assert.ok(Math.hypot(kept[0] - across[0], kept[1] - across[1]) < 1e-9, 'w poprzek powiek bez zmian');
 });
 
-test('dorysowane oko to otwór w tuszu z obwódką i źrenicą, rysowany po kreskach (E5-07)', () => {
+test('gotowe oko to otwór w tuszu z obwódką i źrenicą, rysowany po kreskach (E5-07)', () => {
   const strokes = [{ points: Float64Array.from([0, 0, 100, 100]), lineWidth: 12 }];
   const eyes = [{ strokeIndex: -1, x: 40, y: 30, radius: 10, openness: 1 }];
   const renderer = createCreatureRenderer({ width: 1000, height: 1000, strokes, style: { color: '#000' }, eyes });
   const { ctx, calls } = recordingContext();
   renderer.draw(ctx, { width: 1000, height: 1000 });
-  const { outlineFraction, pupilFraction } = CREATURE_CONFIG.eyes;
+  const { outlineFraction, pupilFraction } = APP_CONFIG.readyEye;
   const strokeAt = calls.findIndex(([name]) => name === 'stroke');
   const holeAt = calls.findIndex(([name, value]) => name === 'composite' && value === 'destination-out');
   assert.ok(strokeAt < holeAt, 'oczy nad kreskami');
@@ -187,7 +187,7 @@ test('dorysowane oko to otwór w tuszu z obwódką i źrenicą, rysowany po kres
   assert.equal(ctx.lineWidth, 10 * outlineFraction);
 });
 
-test('mrugnięcie dorysowanego oka ściska je całe — otwór, obwódkę i źrenicę', () => {
+test('mrugnięcie gotowego oka ściska je całe — otwór, obwódkę i źrenicę', () => {
   const eyes = [{ strokeIndex: -1, x: 70, y: 30, radius: 10, openness: 0.3 }];
   const renderer = createCreatureRenderer({ width: 1000, height: 1000, strokes: [], style: { color: '#000' }, eyes });
   const recorder = recordingContext();
@@ -200,17 +200,17 @@ test('mrugnięcie dorysowanego oka ściska je całe — otwór, obwódkę i źre
   assert.equal(between.filter((name) => name === 'arc').length, 3, 'otwór, obwódka i źrenica w ścisku');
 });
 
-test('wzrok: źrenica dorysowanego oka jest przesunięta o spojrzenie, obwódka zostaje w miejscu (E5-07)', () => {
+test('wzrok: źrenica gotowego oka jest przesunięta o spojrzenie, obwódka zostaje w miejscu (E5-07)', () => {
   const eyes = [{ strokeIndex: -1, x: 40, y: 30, radius: 10, openness: 1, lookX: 3, lookY: -2 }];
   const renderer = createCreatureRenderer({ width: 1000, height: 1000, strokes: [], style: { color: '#000' }, eyes });
   const { ctx, calls } = recordingContext();
   renderer.draw(ctx, { width: 1000, height: 1000 });
   const arcs = calls.filter(([name]) => name === 'arc');
-  const ring = 10 - (10 * CREATURE_CONFIG.eyes.outlineFraction) / 2;
+  const ring = 10 - (10 * APP_CONFIG.readyEye.outlineFraction) / 2;
   assert.deepEqual(arcs, [
     ['arc', 40, 30, ring, 0, 2 * Math.PI],
     ['arc', 40, 30, ring, 0, 2 * Math.PI],
-    ['arc', 43, 28, 10 * CREATURE_CONFIG.eyes.pupilFraction, 0, 2 * Math.PI],
+    ['arc', 43, 28, 10 * APP_CONFIG.readyEye.pupilFraction, 0, 2 * Math.PI],
   ]);
 });
 

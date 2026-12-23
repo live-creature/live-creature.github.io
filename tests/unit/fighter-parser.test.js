@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createSkin } from '../../src/creature/skin.js';
 import { FIGHT_CONFIG } from '../../src/fight/fight-config.js';
-import { parseFighter } from '../../src/fight/fighter-parser.js';
+import { parseFighter, parseSketch } from '../../src/fight/fighter-parser.js';
 import { drawingOf, FIGHTER_DRAWINGS, line, LONG_NECK, oval } from './fighter-drawings.js';
 import { measureShape } from './fighter-shape-measure.js';
 
@@ -235,6 +235,28 @@ test('masa z ilości tuszu, promień z jego rozrzutu: koło głowy, kreska ręki
   }
 });
 
+test('tułów (D-24) dodaje masę i rozmiar: oś zostaje na kręgosłupie, a koła sięgają brzegu brzucha, także okrągłego', () => {
+  const limbs = [
+    ['arm', line(500, 430, 146, 600)],
+    ['arm', line(500, 430, 854, 600)],
+    ['leg', line(500, 760, 400, 1120)],
+    ['leg', line(500, 760, 600, 1120)],
+  ];
+  const weight = (fighter) => fighter.chains[0].masses.reduce((sum, mass) => sum + mass, 0);
+  const plain = fighterOf(drawingOf(...TORSO, ...limbs));
+  for (const [name, radiusX, radiusY] of [['wąski', 90, 205], ['okrągły', 230, 230]]) {
+    const fighter = fighterOf(drawingOf(...TORSO, ['body', oval(500, 552, radiusX, radiusY)], ...limbs));
+    assert.equal(fighter.chains.length, plain.chains.length, 'tułów nie jest osobnym łańcuchem');
+    const nodes = nodesOf(fighter, fighter.chains[0]);
+    for (const [x] of nodes) assert.ok(Math.abs(x - 500) < 12, `${name}: węzeł kręgosłupa na ${x.toFixed(0)}`);
+    const ratio = weight(fighter) / weight(plain);
+    assert.ok(ratio > 2.5 && ratio < 4.5, `${name}: środek cięższy ${ratio.toFixed(1)} raza`);
+    assert.ok(Math.abs(Math.max(...fighter.chains[0].radii) / fighter.scale - radiusX) < 0.15 * radiusX, `${name}: promień brzucha`);
+    // Bez węzła w środku okrągłego brzucha jego boki wystawały poza kształt kolizji o 5,5% wielkości (pomiar E15).
+    assert.ok(measureShape(fighter).uncovered < 0.03, `${name}: tusz poza kształtem ${measureShape(fighter).uncovered}`);
+  }
+});
+
 test('głowa na długiej szyi: węzeł stoi w środku koła i ma jego promień, a szyja zostaje cienka (E14-02)', () => {
   const sized = (fighter, value) => (value * fighter.scale) / fighter.size; // jednostki kartki → wielkości postaci
   const heads = [
@@ -350,7 +372,14 @@ test('zgięta postać się nie rwie: sąsiednie punkty kreski zostają blisko si
     ['leg', line(340, 790, 330, 960)],
     ['leg', line(700, 780, 710, 960)],
   );
-  for (const [name, drawing] of Object.entries({ ...COMPLETE, cat })) {
+  // Szeroki tułów na wygiętym kręgosłupie: oś, która nie liczyła się z jego szerokością, rwała go o 89 jednostek.
+  const bent = drawingOf(
+    ['spine', line(500, 345, 590, 450, 590, 650, 500, 760)],
+    ['head', oval(500, 260, 85)],
+    ['body', oval(500, 552, 230, 230)],
+    ['leg', line(500, 760, 400, 1120)],
+  );
+  for (const [name, drawing] of Object.entries({ ...COMPLETE, cat, bent })) {
     for (const chain of fighterOf(drawing).chains) {
       const skin = skinOf(chain);
       // Każdy następny odcinek obrócony o 15° bardziej niż poprzedni: mocne, równe zgięcie całej części.
@@ -371,6 +400,18 @@ test('zgięta postać się nie rwie: sąsiednie punkty kreski zostają blisko si
       });
     }
   }
+});
+
+test('szkic (podgląd na kartce): z niepełnego rysunku opis tego, co łączy się z kręgosłupem, a z pełnego ten sam co do walki', () => {
+  for (const [name, drawing] of Object.entries(COMPLETE)) assert.deepEqual(parseSketch(drawing), parseFighter(drawing), name);
+  const roles = (drawing) => parseSketch(drawing).fighter?.chains.map(({ role }) => role) ?? null;
+  assert.deepEqual(roles(drawingOf(TORSO[0])), ['spine']);
+  assert.deepEqual(roles(drawingOf(TORSO[0], ['body', oval(500, 552, 120, 215)])), ['spine']);
+  assert.deepEqual(roles(drawingOf(['spine', [500, 500]])), ['spine'], 'kropka');
+  assert.deepEqual(roles(detachedArm), ['spine', 'head', 'arm', 'leg', 'leg']);
+  assert.equal(roles(drawingOf(TORSO[1])), null, 'bez kręgosłupa');
+  assert.equal(roles(drawingOf()), null, 'pusta kartka');
+  assert.deepEqual(parseSketch(detachedArm).problems, parseFighter(detachedArm).problems);
 });
 
 test('opis jest zwykłym obiektem: przejście przez JSON niczego nie zmienia', () => {

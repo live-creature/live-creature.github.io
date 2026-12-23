@@ -17,6 +17,7 @@ import { createMirror, createMirrorBody, frameToScene, sceneToFrame } from '../.
 import { createCreatureRenderer } from '../../src/creature/render/creature-renderer.js';
 import { CREATURE_CONFIG } from '../../src/creature/creature-config.js';
 import { sceneToSheet } from '../../src/drawing/canvas.js';
+import { isInk } from '../../src/drawing/ink.js';
 
 const FRAME_MS = 1000 / 60;
 
@@ -60,20 +61,25 @@ function snapshotOf(...strokes) {
   };
 }
 
-/** Rysunki z każdym rodzajem oczu: narysowane ze źrenicami, dorysowane (rysunek bez oczu), jedno oko z boku. */
+// Kleks i gotowe oczy na nim; znaki stoją przed tuszem, bo numery kresek nie mogą się przez nie przesunąć.
+const BLOB = [{ points: ellipse(500, 520, 300, 220, 80), lineWidth: 20 }, { points: segment(380, 600, 620, 640, 9) }];
+const READY_EYES = [{ points: [539.6, 370.4], role: 'eye-spot' }, { points: [460.4, 370.4], role: 'eye-spot' }];
+
+/** Rysunki z każdym rodzajem oczu (D-34): narysowane ze źrenicami, gotowe, jedno oko z boku i bez oczu. */
 const DRAWINGS = {
   'robak z oczami ze źrenicami': snapshotOf(
     { points: segment(500, 330, 500, 900, 25) },
-    { points: ellipse(430, 250, 40, 40, 30) },
-    { points: ellipse(570, 250, 40, 40, 30) },
-    { points: [430, 250], lineWidth: 16 },
-    { points: [570, 250], lineWidth: 16 },
+    { points: ellipse(430, 250, 40, 40, 30), role: 'eye' },
+    { points: ellipse(570, 250, 40, 40, 30), role: 'eye' },
+    { points: [430, 250], lineWidth: 16, role: 'eye' },
+    { points: [570, 250], lineWidth: 16, role: 'eye' },
   ),
-  'kleks bez oczu': snapshotOf({ points: ellipse(500, 520, 300, 220, 80), lineWidth: 20 }, { points: segment(380, 600, 620, 640, 9) }),
+  'kleks z gotowymi oczami': snapshotOf(...READY_EYES, ...BLOB),
+  'kleks bez oczu': snapshotOf(...BLOB),
   'ptak z jednym okiem': snapshotOf(
     { points: segment(180, 520, 760, 500, 25) },
     { points: ellipse(800, 470, 45, 45, 30) },
-    { points: [810, 460] },
+    { points: [810, 460], role: 'eye' },
     { points: segment(300, 520, 280, 700, 7) },
     { points: segment(600, 510, 620, 700, 7) },
   ),
@@ -102,7 +108,7 @@ function sendPose(host, time, frame) {
     time,
     nodes: host.rig.nodes,
     widths: host.rig.widths,
-    open: host.eyes.eyes[0].openness,
+    open: host.eyes.openness(),
     lookX: host.eyes.gazeX(),
     lookY: host.eyes.gazeY(),
     frame,
@@ -118,6 +124,7 @@ test('lustro bez rysunku albo bez kontenera to błąd programisty, a szkielet ni
   const skeleton = skeletonOf(parseDrawing(snapshot));
   assert.throws(() => createMirror(undefined, { container: {}, skeleton }), TypeError);
   assert.throws(() => createMirror({ ...snapshot, strokes: [] }, { container: {}, skeleton }), TypeError);
+  assert.throws(() => createMirror(snapshotOf(...READY_EYES), { container: {}, skeleton }), /kreską tuszu/, 'same znaki gotowych oczu');
   assert.throws(() => createMirror(snapshot, { skeleton }), TypeError);
   assert.throws(() => createMirror(snapshot, { container: {}, skeleton: { spine: [1, 2], eyes: [] } }), TypeError);
   assert.throws(() => createMirror(snapshot, { container: {}, skeleton: { ...skeleton, eyes: [{ strokeIndex: 7 }] } }), TypeError);
@@ -132,10 +139,11 @@ test('ciało lustra: te same kreski i oczy co u hosta, w pozie spoczynkowej', ()
     assert.equal(body.strokes.length, host.rig.strokes.length);
     const identity = ({ strokeIndex, s, d, radius, pupils, travel }) => ({ strokeIndex, s, d, radius, pupils, travel });
     assert.deepEqual(body.eyes.map(identity), host.eyes.eyes.map(identity), `${name}: oczy, źrenice i zasięg spojrzenia`);
-    // Przed pierwszą pozą ciało stoi w kształcie rysunku.
+    // Przed pierwszą pozą ciało stoi w kształcie rysunku, bez znaków gotowych oczu.
+    const ink = snapshot.strokes.filter(isInk);
     body.strokes.forEach((stroke, i) => {
       for (let p = 0; p < stroke.points.length; p += 1) {
-        assert.ok(Math.abs(stroke.points[p] - snapshot.strokes[i].points[p]) < 1e-9, `${name}: kreska ${i}`);
+        assert.ok(Math.abs(stroke.points[p] - ink[i].points[p]) < 1e-9, `${name}: kreska ${i}`);
       }
     });
   }
@@ -171,7 +179,7 @@ test('lustro rysuje to samo co host: minuta zachowań i szturchnięć, poza prze
       rig.update(FRAME_MS, manager.step);
       rig.pose();
       eyes.update(rig.time());
-      if (eyes.eyes[0].openness < 1) blinks += 1;
+      if (eyes.openness() < 1) blinks += 1;
       if (f % 4 !== 0) continue;
 
       const pose = sendPose(host, f * FRAME_MS, frame);
@@ -231,17 +239,23 @@ function motionDigest(snapshot, seconds, { mode = 'idle', pokes = [] } = {}) {
 
 // Wzorzec ruchu Zabawy (E11-03): Zabawa i Pojedynek mają wspólne ciało, więc zmiana dla jednego trybu mogłaby po cichu
 // ruszyć drugi (§3.6, R-13). Skróty zmienia tylko świadoma zmiana ruchu Zabawy — razem z powodem w commicie, nigdy
-// „żeby test przeszedł”. Obecne: grawitacja i podłoga w Zabawie (D-32, E12-05).
+// „żeby test przeszedł”. Obecne: grawitacja i podłoga w Zabawie (D-32, E12-05); oczy zaznaczane przez gracza (E15-06)
+// ich nie zmieniły.
 const MOTION = Object.freeze({
   'robak z oczami ze źrenicami': {
     spoczynek: '0b8223c45418920f 498.28 704.54 494.24 1394.00',
     odkrywca: '5bac2f4234d5c5a9 62.14 710.50 60.99 1394.00',
     szturchnięcia: '4522dfada8155792 -29.48 711.58 -32.40 1394.00',
   },
+  'kleks z gotowymi oczami': {
+    spoczynek: '83da32801e485dcb 499.73 950.03 500.15 1390.00',
+    odkrywca: '3282fa7da9b1b3bc 412.71 949.98 420.45 1390.00',
+    szturchnięcia: '01e9d0798e6c2632 489.65 953.20 489.79 1390.00',
+  },
   'kleks bez oczu': {
-    spoczynek: '328f74673f597f99 499.73 950.03 500.15 1390.00',
-    odkrywca: 'e30097ac9f6b2f39 412.71 949.98 420.45 1390.00',
-    szturchnięcia: '9da30cd821b107a9 489.65 953.20 489.79 1390.00',
+    spoczynek: '0529f3de24c57c57 499.73 950.03 500.15 1390.00',
+    odkrywca: '8a015860865e0e73 412.71 949.98 420.45 1390.00',
+    szturchnięcia: '99573b6f6dfc7460 480.97 953.17 481.10 1390.00',
   },
   'ptak z jednym okiem': {
     spoczynek: 'f8bc0d00c28dbc5d 823.82 1181.55 164.21 1266.30',

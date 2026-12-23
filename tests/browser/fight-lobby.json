@@ -1,0 +1,463 @@
+{
+  "signaling": true,
+  "prelude": "/* Poczekalnia Pojedynku z dwiema kartkami (E15-04): host rysuje własnego zawodnika, gość własnego, a żaden nie widzi cudzego (D-37). Najpierw sam host na całej stronie w trzech rozmiarach, potem host (h1) i gość (g1) w ramkach jednej karty, jak w modes.json — wspólne sessionStorage, osobne klucze rysunków. Prawdziwy serwer sygnalizacji: wynik zależy od internetu. */ window.q = (s) => document.querySelector(s); window.waitUntil = (check, what, ms = 12000) => new Promise((done, fail) => { const start = Date.now(); const tick = () => { let ok = false; try { ok = check(); } catch {} if (ok) done(Date.now() - start); else if (Date.now() - start > ms) fail(new Error('nie doczekałem się: ' + what)); else setTimeout(tick, 50); }; tick(); }); window.expect = (name, got, want) => { if (got !== want) throw new Error(name + ': ' + JSON.stringify(got) + ' zamiast ' + JSON.stringify(want)); }; window.frame = (name) => q('iframe[name=' + name + ']'); window.docOf = (name) => (name ? frame(name)?.contentDocument : document); window.state = (name) => docOf(name)?.querySelector('.host__status [role=status], .guest__status [role=status]')?.dataset.state; window.roomCodeOf = (name) => { const el = docOf(name)?.querySelector('.room__code'); return el && !el.classList.contains('room__code--empty') ? el.textContent : null; }; window.linkOf = (name) => docOf(name)?.querySelector('.room__link')?.value; window.addFrame = (name, src, place) => { const f = document.createElement('iframe'); f.name = name; f.src = src; f.style.cssText = 'position:fixed;top:16px;border:0;z-index:10;box-shadow:0 0 0 2px #556;' + place; document.body.append(f); }; window.KEYS = { room: 'live-creature.hostRoom', guestId: 'live-creature.guestId', play: 'live-creature.guestDrawing', host: 'live-creature.hostFighter', guest: 'live-creature.guestFighter' }; window.forgetTab = () => { for (const key of Object.values(KEYS)) sessionStorage.removeItem(key); }; window.saved = (which) => JSON.parse(sessionStorage.getItem(KEYS[which]) ?? 'null'); window.roles = (which) => (saved(which)?.drawing.strokes ?? []).map((s) => s.role).join(' '); window.sheetOf = (name) => docOf(name).querySelector('.fighter__sheet canvas'); window.message = (name) => docOf(name).querySelector('.sheet__message').textContent; window.ink = (name) => Number(docOf(name).querySelector('.ink-meter').getAttribute('aria-valuenow')); window.frames2 = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))); window.advice = async (name, text) => { await waitUntil(() => message(name) === text, 'zdania „' + text + '” (było „' + message(name) + '”)', 4000); await frames2(); }; /* Obraz kartki co do piksela: dwa odczyty są równe tylko wtedy, gdy nic się na niej nie zmieniło. */ window.picture = async (name) => { await frames2(); return sheetOf(name).toDataURL(); }; window.PART_COLORS = { joint: '#f4efe6', head: '#d55e00', spine: '#1b1d22', arm: '#1f77d0', leg: '#00875f' }; window.inkColor = (name, fx, fy) => { const c = sheetOf(name), t = document.createElement('canvas'), n = 9; t.width = n; t.height = n; const g = t.getContext('2d'); g.drawImage(c, Math.min(c.width - n, Math.max(0, Math.round(fx * c.width) - 4)), Math.min(c.height - n, Math.max(0, Math.round(fy * c.height) - 4)), n, n, 0, 0, n, n); const d = g.getImageData(0, 0, n, n).data; let best = null, far = Infinity; for (let i = 0; i < n * n; i += 1) { const r = Math.hypot((i % n) - 4, Math.floor(i / n) - 4); if (d[i * 4 + 3] === 255 && r < far) { far = r; best = '#' + [0, 1, 2].map((k) => d[i * 4 + k].toString(16).padStart(2, '0')).join(''); } } return best; }; window.expectInk = (name, want) => { const wrong = Object.entries(want).filter(([, [fx, fy, part]]) => inkColor(name, fx, fy) !== (part && PART_COLORS[part])).map(([what, [fx, fy, part]]) => what + ': ' + inkColor(name, fx, fy) + ' zamiast ' + (part ? PART_COLORS[part] : 'pustego miejsca')); if (wrong.length) throw new Error('zły tusz — ' + wrong.join('; ')); }; window.reload = async (name) => { const old = docOf(name); frame(name).contentWindow.location.reload(); await waitUntil(() => docOf(name) !== old && docOf(name)?.readyState === 'complete' && sheetOf(name), 'kartki po odświeżeniu ' + name, 15000); }; /* Ramki K-2, które strona wysłała kanałem danych. */ window.sent = []; (() => { const send = RTCDataChannel.prototype.send; RTCDataChannel.prototype.send = function (data) { window.channel = this; if (typeof data === 'string') window.sent.push(data); return send.call(this, data); }; })(); /* Gotowość (E15-05): napis przycisku, blokada kartki, stan przeciwnika i ramki „ready” wysłane przez stronę. */ window.statusText = (name) => docOf(name).querySelector('.status__text').textContent; window.opponent = (name, text) => waitUntil(() => statusText(name) === text, name + ': stanu „' + text + '” (było „' + statusText(name) + '”)', 5000); window.locked = (name, want) => { const d = docOf(name), b = d.querySelector('.fighter__ready'); expect(name + ': napis przycisku', b.textContent, want ? 'Keep drawing' : 'Ready'); expect(name + ': blokada kartki', d.querySelector('.fighter__sheet').classList.contains('sheet--locked'), want); for (const s of ['.supplies', '.pens', '.fighter__undo', '.fighter__clear']) expect(name + ': blokada ' + s, d.querySelector(s).inert, want); }; window.lit = (name) => docOf(name).querySelector('.fighter__ready').classList.contains('button--primary'); window.readyFrames = (name) => frame(name).contentWindow.sent.map((data) => JSON.parse(data)).filter((m) => m.type === 'ready' || m.type === 'ready-refused').map((m) => (m.type === 'ready' ? String(m.ready) : 'odmowa')).join(' '); window.connected = () => waitUntil(() => state('h1') === 'connected' && state('g1') === 'connected', 'połączenia hosta z gościem', 20000); /* Kartka hosta na całej stronie: rozmiar i cele dotyku. */ window.hostLayout = (minSheet) => { const s = q('.fighter__sheet').getBoundingClientRect(); if (Math.min(s.width, s.height) < minSheet) throw new Error('za mała kartka hosta: ' + Math.round(s.width) + '×' + Math.round(s.height) + ' px'); for (const b of document.querySelectorAll('.palette__part')) { const r = b.getBoundingClientRect(); if (r.width < 44 || r.height < 40) throw new Error('za mały przycisk części: ' + Math.round(r.width) + '×' + Math.round(r.height) + ' px'); if (b.scrollWidth > b.clientWidth || b.scrollHeight > b.clientHeight) throw new Error('ucięta nazwa: ' + b.dataset.part); } const p = q('.host__panel'); return 'kartka ' + Math.round(s.width) + '×' + Math.round(s.height) + ' px, panel ' + Math.round(p.getBoundingClientRect().height) + ' px' + (p.scrollHeight > p.clientHeight + 1 ? ' (przewija się: treść ' + p.scrollHeight + ' px)' : ''); };",
+  "steps": [
+    {
+      "label": "host otwiera pokój Pojedynku: obok kodu i QR stoi pusta kartka z paletą @ desktop",
+      "viewport": "desktop",
+      "goto": "./?duel",
+      "eval": "(async () => { forgetTab(); q('.start__mode--duel').click(); await waitUntil(() => state() === 'waiting' && roomCodeOf() && q('.room__qr svg'), 'pokoju hosta', 15000); expect('zdanie', message(), ''); expect('tusz', ink(), 100); expect('podpowiedź', q('.fighter__hint').hidden, false); expect('fokus', document.activeElement, q('.host__title')); return hostLayout(400); })()",
+      "checkOverflow": true,
+      "separate": [
+        ".host__panel",
+        ".fighter__sheet",
+        ".ink-meter",
+        ".palette__part",
+        ".pens",
+        ".fighter__undo",
+        ".fighter__clear",
+        ".fighter__ready"
+      ],
+      "shot": "lobby-host-desktop"
+    },
+    {
+      "label": "ten sam pokój na telefonie w pionie @ phone",
+      "viewport": "phone",
+      "eval": "(() => hostLayout(230))()",
+      "checkOverflow": true,
+      "separate": [
+        ".host__panel",
+        ".fighter__sheet",
+        ".ink-meter",
+        ".palette__part",
+        ".pens",
+        ".fighter__undo",
+        ".fighter__clear",
+        ".fighter__ready"
+      ],
+      "shot": "lobby-host-phone"
+    },
+    {
+      "label": "i w poziomie @ phone-landscape",
+      "viewport": "phone-landscape",
+      "eval": "(() => hostLayout(180))()",
+      "checkOverflow": true,
+      "separate": [
+        ".host__panel",
+        ".fighter__sheet",
+        ".ink-meter",
+        ".palette__part",
+        ".pens",
+        ".fighter__undo",
+        ".fighter__clear",
+        ".fighter__ready"
+      ],
+      "shot": "lobby-host-phone-landscape"
+    },
+    {
+      "label": "próba błędu pokoju w trakcie kreski: serwer milczy, a potem zrywa @ phone",
+      "viewport": "phone",
+      "goto": "./?duel",
+      "eval": "(async () => { window.WebSocket = function () { window.dropRoom = () => this.onclose?.({ code: 1006 }); this.close = () => {}; this.send = () => {}; }; q('.start__mode--duel').click(); await waitUntil(() => sheetOf() && window.dropRoom, 'kartki hosta i próby rejestracji'); q('.palette__part[data-part=spine]').click(); window.order = []; window.addEventListener('pointerdown', () => order.push('palec'), true); window.addEventListener('pointerup', () => order.push('puszczenie'), true); new MutationObserver(() => order.push('komunikat')).observe(q('.host__panel .notice'), { attributes: true, attributeFilter: ['hidden'] }); setTimeout(() => { order.push('zerwanie'); window.dropRoom(); }, 1000); return 'rejestracja pokoju wisi'; })()"
+    },
+    {
+      "label": "komunikat o pokoju czeka u hosta na koniec kreski — kartka nie ucieka spod palca",
+      "pointer": {
+        "type": "touch",
+        "target": ".fighter__sheet canvas",
+        "path": [
+          [
+            0.5,
+            0.15
+          ],
+          [
+            0.5,
+            0.85
+          ]
+        ],
+        "holdMs": 2000
+      },
+      "eval": "(async () => { await waitUntil(() => q('.host__panel .notice:not([hidden])'), 'komunikatu o pokoju', 3000); expect('panel pokoju schowany', q('.room').hidden, true); await frames2(); expect('kolejność', order.join(', '), 'palec, zerwanie, puszczenie, komunikat'); expectInk('', { 'początek kreski': [0.5, 0.2, 'spine'], 'środek kreski': [0.5, 0.46, 'spine'], 'koniec kreski pod palcem': [0.5, 0.8, 'spine'] }); return order.join(', '); })()",
+      "separate": [
+        ".host__panel",
+        ".fighter__sheet",
+        ".ink-meter",
+        ".palette__part",
+        ".pens",
+        ".fighter__undo",
+        ".fighter__clear",
+        ".fighter__ready"
+      ]
+    },
+    {
+      "label": "host i gość w ramkach: gość wchodzi linkiem",
+      "viewport": {
+        "width": 1480,
+        "height": 700,
+        "dpr": 1,
+        "mobile": false
+      },
+      "goto": "./",
+      "eval": "(async () => { forgetTab(); addFrame('h1', './?duel', 'left:16px;width:1040px;height:640px'); await waitUntil(() => docOf('h1')?.querySelector('.start__mode--duel'), 'ekranu startowego hosta'); docOf('h1').querySelector('.start__mode--duel').click(); await waitUntil(() => state('h1') === 'waiting' && linkOf('h1') && sheetOf('h1'), 'poczekalni hosta', 15000); window.code = roomCodeOf('h1'); addFrame('g1', linkOf('h1'), 'right:16px;width:360px;height:640px'); await waitUntil(() => sheetOf('g1'), 'kartki gościa'); await connected(); return 'pokój ' + code; })()"
+    },
+    {
+      "label": "host rysuje swojego zawodnika — u gościa kartka zostaje pusta",
+      "pointer": [
+        {
+          "type": "mouse",
+          "target": ".palette__part[data-part=spine]",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ],
+          "frame": "iframe[name=h1]"
+        },
+        {
+          "type": "mouse",
+          "target": ".fighter__sheet canvas",
+          "path": [
+            [
+              0.5,
+              0.35
+            ],
+            [
+              0.5,
+              0.65
+            ]
+          ],
+          "frame": "iframe[name=h1]"
+        },
+        {
+          "type": "mouse",
+          "target": ".palette__part[data-part=head]",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ],
+          "frame": "iframe[name=h1]"
+        },
+        {
+          "type": "mouse",
+          "target": ".fighter__sheet canvas",
+          "path": [
+            [
+              0.5,
+              0.35
+            ],
+            [
+              0.4,
+              0.27
+            ],
+            [
+              0.5,
+              0.18
+            ],
+            [
+              0.6,
+              0.27
+            ],
+            [
+              0.5,
+              0.35
+            ]
+          ],
+          "frame": "iframe[name=h1]"
+        }
+      ],
+      "eval": "(async () => { await advice('h1', 'Add an arm or a leg to fight with'); expectInk('h1', { kręgosłup: [0.5, 0.475, 'spine'], 'bok głowy': [0.45, 0.225, 'head'] }); expect('podpowiedź u gościa', docOf('g1').querySelector('.fighter__hint').hidden, false); expect('tusz gościa', ink('g1'), 100); window.hostPicture = await picture('h1'); return message('h1') + ', tusz hosta ' + ink('h1') + '%'; })()"
+    },
+    {
+      "label": "gość rysuje swojego — kreski idą do hosta, ale na jego kartce nic się nie zmienia",
+      "pointer": [
+        {
+          "type": "mouse",
+          "target": ".palette__part[data-part=spine]",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ],
+          "frame": "iframe[name=g1]"
+        },
+        {
+          "type": "mouse",
+          "target": ".fighter__sheet canvas",
+          "path": [
+            [
+              0.5,
+              0.35
+            ],
+            [
+              0.5,
+              0.65
+            ]
+          ],
+          "frame": "iframe[name=g1]"
+        },
+        {
+          "type": "mouse",
+          "target": ".palette__part[data-part=leg]",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ],
+          "frame": "iframe[name=g1]"
+        },
+        {
+          "type": "mouse",
+          "target": ".fighter__sheet canvas",
+          "path": [
+            [
+              0.5,
+              0.65
+            ],
+            [
+              0.3,
+              0.88
+            ]
+          ],
+          "frame": "iframe[name=g1]"
+        }
+      ],
+      "eval": "(async () => { await advice('g1', 'Now add a head'); await waitUntil(() => roles('guest') === 'spine leg', 'zapisu gościa', 3000); await waitUntil(() => frame('g1').contentWindow.sent.some((data) => data.includes('\"role\":\"leg\"')), 'nogi gościa w kanale do hosta', 3000); await new Promise((done) => setTimeout(done, 500)); if ((await picture('h1')) !== hostPicture) throw new Error('rysunek gościa zmienił kartkę hosta'); expect('zdanie hosta', message('h1'), 'Add an arm or a leg to fight with'); expect('zapis hosta', roles('host'), 'spine head'); expect('zapis Zabawy', saved('play'), null); expect('pokój w zapisie gościa', saved('guest').roomCode, code); return 'host: ' + roles('host') + '; gość: ' + roles('guest'); })()",
+      "shot": "lobby-both"
+    },
+    {
+      "label": "odświeżenie hosta: ten sam pokój, zawodnik wraca z powodem, dla którego nie może jeszcze walczyć",
+      "eval": "(async () => { await reload('h1'); await advice('h1', 'Add an arm or a leg to fight with'); await connected(); expect('kod', roomCodeOf('h1'), code); await waitUntil(() => docOf('h1').querySelector('.room__qr svg'), 'QR'); if ((await picture('h1')) !== hostPicture) throw new Error('kartka hosta inna niż przed odświeżeniem'); if (!docOf('h1').querySelector('.fighter__undo').disabled) throw new Error('Cofnij po odświeżeniu'); expect('część na starcie', docOf('h1').querySelector('.palette__part[aria-pressed=true]'), null); return 'kartka co do piksela ta sama, tusz ' + ink('h1') + '%'; })()"
+    },
+    {
+      "label": "odświeżenie gościa: jego zawodnik wraca, a kartka hosta zostaje bez zmian",
+      "eval": "(async () => { const before = await picture('g1'), left = ink('g1'); await reload('g1'); await advice('g1', 'Now add a head'); await connected(); if ((await picture('g1')) !== before) throw new Error('kartka gościa inna niż przed odświeżeniem'); expect('tusz gościa', ink('g1'), left); if ((await picture('h1')) !== hostPicture) throw new Error('migawka gościa zmieniła kartkę hosta'); return 'gość: ' + roles('guest') + ', tusz ' + left + '%'; })()"
+    },
+    {
+      "label": "po odświeżeniu host rysuje dalej i ma całego zawodnika",
+      "pointer": [
+        {
+          "type": "mouse",
+          "target": ".palette__part[data-part=arm]",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ],
+          "frame": "iframe[name=h1]"
+        },
+        {
+          "type": "mouse",
+          "target": ".fighter__sheet canvas",
+          "path": [
+            [
+              0.5,
+              0.42
+            ],
+            [
+              0.8,
+              0.5
+            ]
+          ],
+          "frame": "iframe[name=h1]"
+        }
+      ],
+      "eval": "(async () => { await advice('h1', 'No eyes yet. Want to add some?'); expectInk('h1', { ręka: [0.65, 0.46, 'arm'], kręgosłup: [0.5, 0.385, 'spine'] }); await waitUntil(() => roles('host') === 'spine head arm', 'zapisu hosta', 3000); return roles('host'); })()"
+    },
+    {
+      "label": "„Gotowy” przy niekompletnym zawodniku: kartka gościa mówi, czego brakuje, a host niczego nie dostaje",
+      "pointer": {
+        "type": "touch",
+        "target": ".fighter__ready",
+        "path": [
+          [
+            0.5,
+            0.5
+          ]
+        ],
+        "frame": "iframe[name=g1]"
+      },
+      "eval": "(async () => { await advice('g1', 'Now add a head'); locked('g1', false); expect('przycisk gościa wyróżniony', lit('g1'), false); expect('przycisk hosta z kompletnym zawodnikiem', lit('h1'), true); await new Promise((done) => setTimeout(done, 300)); expect('ramki gościa', readyFrames('g1'), 'false'); expect('stan u hosta', statusText('h1'), 'Opponent is drawing'); return message('g1'); })()"
+    },
+    {
+      "label": "gość dorysowuje głowę i potwierdza: kartka zablokowana, a host widzi, że przeciwnik jest gotowy",
+      "pointer": [
+        {
+          "type": "mouse",
+          "target": ".palette__part[data-part=head]",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ],
+          "frame": "iframe[name=g1]"
+        },
+        {
+          "type": "mouse",
+          "target": ".fighter__sheet canvas",
+          "path": [
+            [
+              0.5,
+              0.35
+            ],
+            [
+              0.4,
+              0.27
+            ],
+            [
+              0.5,
+              0.18
+            ],
+            [
+              0.6,
+              0.27
+            ],
+            [
+              0.5,
+              0.35
+            ]
+          ],
+          "frame": "iframe[name=g1]"
+        },
+        {
+          "type": "mouse",
+          "target": ".fighter__ready",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ],
+          "frame": "iframe[name=g1]"
+        },
+        {
+          "type": "mouse",
+          "target": ".fighter__sheet canvas",
+          "path": [
+            [
+              0.5,
+              0.42
+            ],
+            [
+              0.8,
+              0.5
+            ]
+          ],
+          "frame": "iframe[name=g1]"
+        }
+      ],
+      "eval": "(async () => { await advice('g1', 'Ready! Your opponent is still drawing'); locked('g1', true); await opponent('h1', 'Opponent is ready'); expect('stan u gościa', statusText('g1'), 'Opponent is drawing'); locked('h1', false); expect('zdanie hosta', message('h1'), 'No eyes yet. Want to add some?'); await new Promise((done) => setTimeout(done, 600)); expect('kreska po „Gotowy”', roles('guest'), 'spine leg head'); return 'gość: ' + message('g1') + '; host: ' + statusText('h1'); })()"
+    },
+    {
+      "label": "obaj gotowi",
+      "pointer": {
+        "type": "mouse",
+        "target": ".fighter__ready",
+        "path": [
+          [
+            0.5,
+            0.5
+          ]
+        ],
+        "frame": "iframe[name=h1]"
+      },
+      "eval": "(async () => { await advice('h1', 'Both fighters are ready!'); await advice('g1', 'Both fighters are ready!'); locked('h1', true); locked('g1', true); await opponent('g1', 'Opponent is ready'); return message('h1'); })()",
+      "shot": "lobby-ready"
+    },
+    {
+      "label": "zerwanie połączenia: gotowość zostaje u obu, a po powrocie znowu są gotowi",
+      "eval": "(async () => { frame('g1').contentWindow.channel.close(); await waitUntil(() => state('g1') !== 'connected' && state('h1') !== 'connected', 'zerwania', 5000); await advice('g1', 'Ready! Waiting for an opponent'); await advice('h1', 'Ready! Waiting for an opponent'); locked('g1', true); locked('h1', true); await connected(); await advice('h1', 'Both fighters are ready!'); await advice('g1', 'Both fighters are ready!'); return 'po powrocie: ' + statusText('h1'); })()"
+    },
+    {
+      "label": "odświeżenie gościa kasuje jego gotowość, ale nie rysunek ani gotowość hosta",
+      "eval": "(async () => { await reload('g1'); await connected(); await advice('h1', 'Ready! Your opponent is still drawing'); await opponent('h1', 'Opponent is drawing'); await opponent('g1', 'Opponent is ready'); locked('g1', false); locked('h1', true); expect('zawodnik gościa', roles('guest'), 'spine leg head'); expect('przycisk gościa wyróżniony', lit('g1'), true); return 'gość: ' + statusText('g1') + '; host: ' + message('h1'); })()"
+    },
+    {
+      "label": "host cofa gotowość i rysuje dalej",
+      "pointer": [
+        {
+          "type": "mouse",
+          "target": ".fighter__ready",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ],
+          "frame": "iframe[name=h1]"
+        },
+        {
+          "type": "mouse",
+          "target": ".palette__part[data-part=arm]",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ],
+          "frame": "iframe[name=h1]"
+        },
+        {
+          "type": "mouse",
+          "target": ".fighter__sheet canvas",
+          "path": [
+            [
+              0.5,
+              0.42
+            ],
+            [
+              0.2,
+              0.5
+            ]
+          ],
+          "frame": "iframe[name=h1]"
+        }
+      ],
+      "eval": "(async () => { await opponent('g1', 'Opponent is drawing'); locked('h1', false); await advice('h1', 'No eyes yet. Want to add some?'); expectInk('h1', { 'druga ręka': [0.41, 0.444, 'arm'] }); await waitUntil(() => roles('host') === 'spine head arm arm', 'zapisu hosta', 3000); return roles('host'); })()"
+    },
+    {
+      "label": "host odmawia: zawodnik, którego ma od gościa, stracił głowę — gość wraca do rysowania i wie dlaczego",
+      "pointer": {
+        "type": "mouse",
+        "target": ".fighter__ready",
+        "path": [
+          [
+            0.5,
+            0.5
+          ]
+        ],
+        "frame": "iframe[name=g1]"
+      },
+      "eval": "(async () => { await opponent('h1', 'Opponent is ready'); const warnings = [], log = frame('h1').contentWindow.console, warn = log.warn; log.warn = (text) => warnings.push(text); const w = frame('g1').contentWindow; const { guestId } = JSON.parse(w.sent.at(-1)); const head = saved('guest').drawing.strokes.find((s) => s.role === 'head').id; w.channel.send(JSON.stringify({ protocol: 1, type: 'stroke-remove', guestId, strokeId: head })); await advice('g1', \"This fighter can't fight. Try changing it\"); locked('g1', false); await opponent('h1', 'Opponent is drawing'); /* U siebie gość ma głowę, więc zgłasza gotowość jeszcze raz — teraz host ocenia zawodnika, którego naprawdę ma. */ frame('g1').contentDocument.querySelector('.fighter__ready').click(); await waitUntil(() => warnings.length === 2, 'drugiej odmowy', 4000); await advice('g1', \"This fighter can't fight. Try changing it\"); locked('g1', false); await opponent('h1', 'Opponent is drawing'); log.warn = warn; expect('wpisy w dzienniku hosta', warnings.join(' | '), '[network] Gotowy gość zmienia rysunek — odmawiam gotowości. | [network] Zawodnik gościa nie może walczyć — odmawiam gotowości.'); if (!readyFrames('h1').includes('odmowa')) throw new Error('host nie odmówił: ' + readyFrames('h1')); return message('g1') + ' (host wysłał: ' + readyFrames('h1') + ')'; })()"
+    },
+    {
+      "label": "gość wchodzi samym kodem: jego ekran powstaje po połączeniu, a od razu wie, że host jest gotowy",
+      "pointer": {
+        "type": "mouse",
+        "target": ".fighter__ready",
+        "path": [
+          [
+            0.5,
+            0.5
+          ]
+        ],
+        "frame": "iframe[name=h1]"
+      },
+      "eval": "(async () => { frame('g1').remove(); await waitUntil(() => state('h1') !== 'connected', 'wyjścia gościa', 20000); await advice('h1', 'Ready! Waiting for an opponent'); addFrame('g1', './?room=' + code, 'right:16px;width:360px;height:640px'); await waitUntil(() => sheetOf('g1'), 'kartki gościa', 15000); await connected(); await opponent('g1', 'Opponent is ready'); await advice('h1', 'Ready! Your opponent is still drawing'); locked('g1', false); return statusText('g1'); })()"
+    },
+    {
+      "label": "„Wstecz” i nowy pokój: host ma tego samego zawodnika, a pokój nowy kod",
+      "eval": "(async () => { const before = await picture('h1'); frame('h1').contentWindow.history.back(); await waitUntil(() => docOf('h1')?.querySelector('.start__mode--duel'), 'ekranu startowego', 5000); expect('kod w pamięci karty', sessionStorage.getItem(KEYS.room), null); docOf('h1').querySelector('.start__mode--duel').click(); await waitUntil(() => state('h1') === 'waiting' && roomCodeOf('h1') && docOf('h1').querySelector('.room__qr svg'), 'nowego pokoju', 15000); if (roomCodeOf('h1') === code) throw new Error('ten sam kod pokoju'); await advice('h1', 'No eyes yet. Want to add some?'); locked('h1', false); if ((await picture('h1')) !== before) throw new Error('kartka hosta inna w nowym pokoju'); return code + ' → ' + roomCodeOf('h1'); })()"
+    },
+    {
+      "label": "gość z linku do nowego pokoju zaczyna od pustej kartki",
+      "eval": "(async () => { frame('g1').remove(); addFrame('g1', linkOf('h1'), 'right:16px;width:360px;height:640px'); await waitUntil(() => sheetOf('g1'), 'kartki gościa'); await connected(); expect('podpowiedź', docOf('g1').querySelector('.fighter__hint').hidden, false); expect('tusz', ink('g1'), 100); return 'pusta kartka gościa w pokoju ' + roomCodeOf('h1'); })()"
+    }
+  ]
+}

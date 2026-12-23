@@ -1,0 +1,1334 @@
+{
+  "prelude": "/* Kartka zawodnika (E15): na razie u gościa, bez sieci — sygnalizacja jest zablokowana (browser-check), więc po chwili przychodzi komunikat o błędzie połączenia, opóźniony o 1 s jak w drawing.json. Moduł Pojedynku wczytuje się przez import(), dlatego pierwszy krok po goto czeka na kartkę (openSheet). */ const realFetch = window.fetch; window.fetch = (url, init) => String(url).includes('0.peerjs.com') ? new Promise((done) => setTimeout(done, 1000)).then(() => realFetch(url, init)) : realFetch(url, init); window.q = (s) => document.querySelector(s); window.waitUntil = (check, what, ms = 8000) => new Promise((done, fail) => { const start = Date.now(); const tick = () => { if (check()) done(Date.now() - start); else if (Date.now() - start > ms) fail(new Error('nie doczekałem się: ' + what)); else setTimeout(tick, 50); }; tick(); }); window.openSheet = () => waitUntil(() => q('.fighter__sheet canvas'), 'kartki zawodnika'); window.noticeShown = () => waitUntil(() => q('.guest__notice:not([hidden])'), 'komunikatu o połączeniu'); window.PART_COLORS = { joint: '#f4efe6', head: '#d55e00', spine: '#1b1d22', body: '#7a4210', arm: '#1f77d0', leg: '#00875f', eye: '#a3268f' }; window.chosenParts = () => [...document.querySelectorAll('.palette__part[aria-pressed=true]')].map((b) => b.dataset.part).join(','); window.chosenPen = () => [...document.querySelectorAll('.pen[aria-pressed=true]')].map((b) => b.dataset.pen).join(','); window.message = () => q('.sheet__message').textContent; /* Kolor tuszu w punkcie kartki (ułamki): najbliższy w pełni kryjący piksel w promieniu 4 px albo null, gdy tuszu nie ma. */ window.inkColor = (fx, fy) => { const c = q('.fighter__sheet canvas'), t = document.createElement('canvas'), n = 9; t.width = n; t.height = n; const g = t.getContext('2d'); const x = Math.min(c.width - n, Math.max(0, Math.round(fx * c.width) - 4)), y = Math.min(c.height - n, Math.max(0, Math.round(fy * c.height) - 4)); g.drawImage(c, x, y, n, n, 0, 0, n, n); const d = g.getImageData(0, 0, n, n).data; let best = null, far = Infinity; for (let i = 0; i < n * n; i += 1) { const r = Math.hypot((i % n) - 4, Math.floor(i / n) - 4); if (d[i * 4 + 3] === 255 && r < far) { far = r; best = '#' + [0, 1, 2].map((k) => d[i * 4 + k].toString(16).padStart(2, '0')).join(''); } } return best; }; /* Poświata kreski, której dotyczy wskazówka: półprzezroczysta czerwień obok tuszu. */ window.haloAt = (fx, fy) => { const c = q('.fighter__sheet canvas'), t = document.createElement('canvas'); t.width = 1; t.height = 1; const g = t.getContext('2d'); g.drawImage(c, Math.round(fx * c.width), Math.round(fy * c.height), 1, 1, 0, 0, 1, 1); const [r, gr, b, a] = g.getImageData(0, 0, 1, 1).data; return a > 60 && a < 130 && r > 180 && gr < 80 && b < 80; }; /* Zdanie zmienia się od razu, a płótno w najbliższej klatce — stąd dwie klatki czekania. */ window.advice = async (text) => { await waitUntil(() => message() === text, 'zdania „' + text + '” (było „' + message() + '”)', 3000); await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))); }; window.expectMessageOnStage = () => { const m = q('.sheet__message').getBoundingClientRect(), s = q('.guest__stage').getBoundingClientRect(); if (m.left < s.left || m.right > s.right || m.top < s.top || m.bottom > s.bottom) throw new Error('zdanie poza sceną: ' + [m.left, m.top, m.right, m.bottom].map(Math.round) + ' przy scenie ' + [s.left, s.top, s.right, s.bottom].map(Math.round)); }; window.inkAnywhere = () => { const c = q('.fighter__sheet canvas'), t = document.createElement('canvas'); t.width = c.width; t.height = c.height; const g = t.getContext('2d'); g.drawImage(c, 0, 0); return g.getImageData(0, 0, t.width, t.height).data.some((v, i) => i % 4 === 3 && v === 255); }; /* Krycie manekina na pustej kartce (E15-02): największe w okolicy punktu manekina — jego kwadrat 1000×1000 jest wpisany w kartkę i wyśrodkowany. Linia jest przerywana, więc okolica obejmuje kreskę i przerwę. */ window.guideAlpha = (gx, gy) => { const c = q('.fighter__sheet canvas'), t = document.createElement('canvas'), side = Math.min(c.width, c.height), n = Math.max(3, Math.round(side * 0.05)); t.width = n; t.height = n; const g = t.getContext('2d'); g.drawImage(c, Math.round((c.width - side) / 2 + (gx / 1000) * side - n / 2), Math.round((c.height - side) / 2 + (gy / 1000) * side - n / 2), n, n, 0, 0, n, n); return Math.max(...g.getImageData(0, 0, n, n).data.filter((v, i) => i % 4 === 3)); }; window.GUIDE = { head: [500, 180], spine: [500, 540], body: [440, 600], arm: [365, 550], leg: [405, 785], eye: [460, 266] }; window.guide = () => Object.fromEntries(Object.entries(GUIDE).map(([part, at]) => [part, guideAlpha(...at)])); window.expectGuide = (chosen) => { const g = guide(); for (const [part, alpha] of Object.entries(g)) { const strong = part === chosen; if (strong ? alpha < 150 || alpha === 255 : alpha < 30 || alpha > 130) throw new Error('manekin: ' + part + ' ma krycie ' + alpha + (strong ? ' — powinien być wyraźny' : ' — powinien być blady')); } return JSON.stringify(g); }; window.expectInk = (want) => { const wrong = Object.entries(want).filter(([, [fx, fy, part]]) => inkColor(fx, fy) !== (part && PART_COLORS[part])).map(([name, [fx, fy, part]]) => name + ': ' + inkColor(fx, fy) + ' zamiast ' + (part ? PART_COLORS[part] : 'pustego miejsca')); if (wrong.length) throw new Error('zły tusz — ' + wrong.join('; ')); }; window.ink = () => { const m = q('.ink-meter'), track = q('.ink-meter__track'), fill = q('.ink-meter__fill'), now = Number(m.getAttribute('aria-valuenow')); if (fill.style.width !== now + '%') throw new Error('pasek ' + fill.style.width + ' przy odczycie ' + now); if (track.getBoundingClientRect().width < 60) throw new Error('za krótki miernik: ' + track.getBoundingClientRect().width); expect('ostrzeżenie miernika', m.classList.contains('ink-meter--low'), now <= 15); return now; }; /* „Gotowy” (E15-05): napis przycisku, blokada kartki i narzędzi. */ window.locked = (want) => { expect('napis przycisku', q('.fighter__ready').textContent, want ? 'Keep drawing' : 'Ready'); expect('blokada kartki', q('.fighter__sheet').classList.contains('sheet--locked'), want); for (const s of ['.supplies', '.pens', '.fighter__undo', '.fighter__clear']) expect('blokada ' + s, q(s).inert, want); }; window.lit = () => q('.fighter__ready').classList.contains('button--primary'); window.picture = () => q('.fighter__sheet canvas').toDataURL(); window.box = () => { const r = q('.fighter__sheet').getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round).join(' '); }; window.OUT = 'Out of ink. Erase or undo to get more'; window.expect = (name, got, want) => { if (got !== want) throw new Error(name + ': ' + JSON.stringify(got) + ' zamiast ' + JSON.stringify(want)); };",
+  "steps": [
+    {
+      "label": "kartka zawodnika z paletą: siedem pozycji, żadna nie jest wybrana @ phone",
+      "viewport": "phone",
+      "goto": "./?room=K7QM&mode=duel",
+      "eval": "(async () => { await openSheet(); await noticeShown(); const parts = [...document.querySelectorAll('.palette__part')]; expect('części', parts.map((b) => b.dataset.part + '=' + b.textContent).join(' '), 'head=Head spine=Spine body=Body arm=Arm leg=Leg eye=Eyes eye-spot=Googly'); expect('wybrane na starcie', chosenParts(), ''); expect('pióro', chosenPen(), 'medium'); expect('podpowiedź', q('.fighter__hint').hidden ? null : q('.fighter__hint').textContent, 'Pick a body part, then draw it here'); expect('zdanie na kartce', message(), ''); for (const b of parts) { const r = b.getBoundingClientRect(); if (r.width < 44 || r.height < 48) throw new Error('za mały cel dotyku: ' + b.dataset.part + ' ' + Math.round(r.width) + '×' + Math.round(r.height)); if (b.scrollWidth > b.clientWidth) throw new Error('ucięta nazwa: ' + b.dataset.part); } const s = q('.fighter__sheet').getBoundingClientRect(); expect('tusz na starcie', ink(), 100); expect('miernik', q('.ink-meter').getAttribute('role') + ' ' + q('.ink-meter').getAttribute('aria-label') + ' ' + q('.ink-meter').textContent, 'meter Ink left Ink'); expectGuide(null); return 'siedem pozycji, manekin blady, kartka ' + Math.round(s.width) + '×' + Math.round(s.height) + ' px przy komunikacie'; })()",
+      "checkOverflow": true,
+      "separate": [
+        ".guest__bar",
+        ".guest__notice",
+        ".fighter__sheet",
+        ".ink-meter",
+        ".palette__part",
+        ".pens",
+        ".fighter__undo",
+        ".fighter__clear",
+        ".fighter__ready"
+      ],
+      "shot": "fighter-start"
+    },
+    {
+      "label": "rysowanie bez wybranej części: kreska nie powstaje, kartka mówi dlaczego",
+      "pointer": {
+        "type": "touch",
+        "target": ".fighter__sheet canvas",
+        "path": [
+          [
+            0.5,
+            0.35
+          ],
+          [
+            0.5,
+            0.65
+          ]
+        ]
+      },
+      "eval": "(() => { if (inkAnywhere()) throw new Error('powstała kreska bez części'); expect('zdanie na kartce', message(), 'Pick a body part first'); expect('tusz', ink(), 100); expectMessageOnStage(); if (q('.sheet__message').getAttribute('role') !== 'status') throw new Error('czytnik ekranu nie ogłosi zdania'); if (!q('.fighter__undo').disabled || !q('.fighter__clear').disabled) throw new Error('Cofnij albo Wyczyść włączone przy pustej kartce'); expectGuide(null); return '„' + message() + '”'; })()",
+      "separate": [
+        ".guest__bar",
+        ".guest__notice",
+        ".fighter__sheet",
+        ".ink-meter",
+        ".palette__part",
+        ".pens",
+        ".fighter__undo",
+        ".fighter__clear",
+        ".fighter__ready"
+      ],
+      "shot": "fighter-pick-first"
+    },
+    {
+      "label": "„Gotowy” na pustej kartce: mrugające zdanie mówi, od czego zacząć",
+      "pointer": {
+        "type": "touch",
+        "target": ".fighter__ready",
+        "path": [
+          [
+            0.5,
+            0.5
+          ]
+        ]
+      },
+      "eval": "(async () => { await advice('Draw the spine: a single line'); locked(false); expect('przycisk wyróżniony', lit(), false); q('.fighter__ready').click(); if (!q('.sheet__message').classList.contains('sheet__message--insist')) throw new Error('zdanie nie mruga'); await waitUntil(() => !q('.sheet__message').classList.contains('sheet__message--insist'), 'końca mrugania zdania', 3000); return message(); })()"
+    },
+    {
+      "label": "wybrana część wyraźniejsza na manekinie, po zmianie — nowa",
+      "pointer": [
+        {
+          "type": "touch",
+          "target": ".palette__part[data-part=head]",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        },
+        {
+          "type": "touch",
+          "target": ".palette__part[data-part=arm]",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        }
+      ],
+      "eval": "(() => { return 'ręka wyróżniona: ' + expectGuide('arm'); })()",
+      "shot": "fighter-guide-arm"
+    },
+    {
+      "label": "najpierw część, potem kreska: kreska ma kolor części, a po podniesieniu palca widać szkielet i następny krok",
+      "pointer": [
+        {
+          "type": "touch",
+          "target": ".palette__part[data-part=spine]",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        },
+        {
+          "type": "touch",
+          "target": ".fighter__sheet canvas",
+          "path": [
+            [
+              0.5,
+              0.35
+            ],
+            [
+              0.5,
+              0.65
+            ]
+          ]
+        }
+      ],
+      "eval": "(async () => { expect('wybrana część', chosenParts(), 'spine'); await advice('Now add a head'); expectInk({ kręgosłup: [0.5, 0.525, 'spine'], 'staw na końcu kręgosłupa': [0.5, 0.65, 'joint'], 'staw na szyi': [0.5, 0.35, 'joint'] }); if (guideAlpha(...GUIDE.leg) > 0 || guideAlpha(...GUIDE.head) > 0) throw new Error('manekin został po pierwszej kresce'); if (!q('.fighter__hint').hidden) throw new Error('podpowiedź na niepustej kartce'); return message(); })()",
+      "shot": "fighter-first-stroke"
+    },
+    {
+      "label": "tułów i głowa: szkielet rośnie, brakuje już tylko ręki albo nogi",
+      "pointer": [
+        {
+          "type": "touch",
+          "target": ".palette__part[data-part=body]",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        },
+        {
+          "type": "touch",
+          "target": ".fighter__sheet canvas",
+          "path": [
+            [
+              0.5,
+              0.36
+            ],
+            [
+              0.42,
+              0.5
+            ],
+            [
+              0.5,
+              0.64
+            ],
+            [
+              0.58,
+              0.5
+            ],
+            [
+              0.5,
+              0.36
+            ]
+          ]
+        },
+        {
+          "type": "touch",
+          "target": ".palette__part[data-part=head]",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        },
+        {
+          "type": "touch",
+          "target": ".fighter__sheet canvas",
+          "path": [
+            [
+              0.5,
+              0.35
+            ],
+            [
+              0.4,
+              0.27
+            ],
+            [
+              0.5,
+              0.18
+            ],
+            [
+              0.6,
+              0.27
+            ],
+            [
+              0.5,
+              0.35
+            ]
+          ]
+        }
+      ],
+      "eval": "(async () => { await advice('Add an arm or a leg to fight with'); expectInk({ 'staw na czubku głowy': [0.5, 0.18, 'joint'], tułów: [0.46, 0.57, 'body'] }); const m = q('.sheet__message').getBoundingClientRect(), s = q('.guest__stage').getBoundingClientRect(); if (m.height > 50) throw new Error('zdanie w kilku wierszach: ' + Math.round(m.height) + ' px'); expectMessageOnStage(); return message() + ' — ' + Math.round(m.width) + '×' + Math.round(m.height) + ' px'; })()",
+      "separate": [
+        ".guest__bar",
+        ".guest__notice",
+        ".fighter__sheet",
+        ".ink-meter",
+        ".palette__part",
+        ".pens",
+        ".fighter__undo",
+        ".fighter__clear",
+        ".fighter__ready"
+      ],
+      "shot": "fighter-advice"
+    },
+    {
+      "label": "cała postać dotykiem: każda część w swoim kolorze @ phone",
+      "pointer": [
+        {
+          "type": "touch",
+          "target": ".palette__part[data-part=arm]",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        },
+        {
+          "type": "touch",
+          "target": ".fighter__sheet canvas",
+          "path": [
+            [
+              0.5,
+              0.42
+            ],
+            [
+              0.8,
+              0.5
+            ]
+          ]
+        },
+        {
+          "type": "touch",
+          "target": ".fighter__sheet canvas",
+          "path": [
+            [
+              0.5,
+              0.42
+            ],
+            [
+              0.2,
+              0.5
+            ]
+          ]
+        },
+        {
+          "type": "touch",
+          "target": ".palette__part[data-part=leg]",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        },
+        {
+          "type": "touch",
+          "target": ".fighter__sheet canvas",
+          "path": [
+            [
+              0.5,
+              0.65
+            ],
+            [
+              0.3,
+              0.88
+            ]
+          ]
+        },
+        {
+          "type": "touch",
+          "target": ".fighter__sheet canvas",
+          "path": [
+            [
+              0.5,
+              0.65
+            ],
+            [
+              0.7,
+              0.88
+            ]
+          ]
+        },
+        {
+          "type": "touch",
+          "target": ".palette__part[data-part=eye]",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        },
+        {
+          "type": "touch",
+          "target": ".fighter__sheet canvas",
+          "path": [
+            [
+              0.46,
+              0.26
+            ],
+            [
+              0.48,
+              0.27
+            ]
+          ]
+        }
+      ],
+      "eval": "(async () => { expect('wybrana część', chosenParts(), 'eye'); await advice(''); /* z oczami kartka nic nie przypomina */ expectInk({ 'staw na dłoni': [0.8, 0.5, 'joint'], 'staw na stopie': [0.3, 0.88, 'joint'], kręgosłup: [0.5, 0.525, 'spine'], tułów: [0.46, 0.57, 'body'], 'bok głowy': [0.45, 0.225, 'head'], 'prawa ręka': [0.65, 0.46, 'arm'], 'lewa ręka — bez ponownego wyboru': [0.35, 0.46, 'arm'], 'lewa noga': [0.4, 0.765, 'leg'], 'prawa noga': [0.6, 0.765, 'leg'], oko: [0.47, 0.265, 'eye'], 'puste miejsce': [0.9, 0.9, null] }); const left = ink(); if (left < 35 || left > 75) throw new Error('po prostej postaci zostało ' + left + '% tuszu'); return 'sześć kolorów na miejscu, tuszu zostało ' + left + '%'; })()",
+      "checkOverflow": true,
+      "separate": [
+        ".guest__bar",
+        ".guest__notice",
+        ".fighter__sheet",
+        ".ink-meter",
+        ".palette__part",
+        ".pens",
+        ".fighter__undo",
+        ".fighter__clear",
+        ".fighter__ready"
+      ],
+      "shot": "fighter-parts"
+    },
+    {
+      "label": "„Gotowy” z całą postacią: kartka się nie rusza i nie przyjmuje ani pióra, ani gumki @ phone",
+      "eval": "(async () => { expect('przycisk wyróżniony', lit(), true); window.before = picture(); window.boxBefore = box(); return boxBefore; })()"
+    },
+    {
+      "label": "pióro i gumka po zablokowanej kartce, stuknięcia w zablokowane „Cofnij” i paletę",
+      "pointer": [
+        {
+          "type": "touch",
+          "target": ".fighter__ready",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        },
+        {
+          "type": "touch",
+          "target": ".fighter__sheet canvas",
+          "path": [
+            [
+              0.2,
+              0.2
+            ],
+            [
+              0.8,
+              0.8
+            ]
+          ]
+        },
+        {
+          "type": "touch",
+          "target": ".fighter__undo",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        },
+        {
+          "type": "touch",
+          "target": ".palette__part[data-part=head]",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        },
+        {
+          "type": "touch",
+          "target": ".fighter__ready",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        },
+        {
+          "type": "touch",
+          "target": ".pen[data-pen=eraser]",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        },
+        {
+          "type": "touch",
+          "target": ".fighter__ready",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        },
+        {
+          "type": "touch",
+          "target": ".fighter__sheet canvas",
+          "path": [
+            [
+              0.2,
+              0.2
+            ],
+            [
+              0.8,
+              0.8
+            ]
+          ]
+        }
+      ],
+      "eval": "(async () => { await advice('Ready! Waiting for an opponent'); locked(true); expect('przycisk wyróżniony', lit(), false); expect('kartka co do piksela', picture() === before, true); expect('miejsce kartki', box(), boxBefore); expect('koło gumki', q('.eraser-ring').hidden, true); expect('część', chosenParts(), 'eye'); expectMessageOnStage(); return message(); })()",
+      "checkOverflow": true,
+      "separate": [
+        ".guest__bar",
+        ".guest__notice",
+        ".fighter__sheet",
+        ".ink-meter",
+        ".palette__part",
+        ".pens",
+        ".fighter__undo",
+        ".fighter__clear",
+        ".fighter__ready"
+      ],
+      "shot": "fighter-ready"
+    },
+    {
+      "label": "gotowy po obrocie: w pasku zostaje samo „Keep drawing” @ phone-landscape",
+      "viewport": "phone-landscape",
+      "eval": "(async () => { locked(true); expectMessageOnStage(); window.boxBefore = box(); const b = q('.fighter__ready'), r = b.getBoundingClientRect(); if (r.height < 40 || b.scrollWidth > b.clientWidth) throw new Error('przycisk ' + Math.round(r.width) + '×' + Math.round(r.height) + ' px'); return 'przycisk ' + Math.round(r.width) + '×' + Math.round(r.height) + ' px'; })()",
+      "checkOverflow": true,
+      "separate": [
+        ".guest__bar",
+        ".guest__notice",
+        ".fighter__sheet",
+        ".ink-meter",
+        ".palette__part",
+        ".pens",
+        ".fighter__undo",
+        ".fighter__clear",
+        ".fighter__ready"
+      ],
+      "shot": "fighter-ready-landscape"
+    },
+    {
+      "label": "„Keep drawing” odblokowuje kartkę i jej nie przesuwa",
+      "pointer": [
+        {
+          "type": "touch",
+          "target": ".fighter__ready",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        },
+        {
+          "type": "touch",
+          "target": ".pen[data-pen=medium]",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        }
+      ],
+      "eval": "(async () => { await advice(''); locked(false); expect('miejsce kartki', box(), boxBefore); expect('przycisk wyróżniony', lit(), true); return boxBefore; })()"
+    },
+    {
+      "label": "obrót telefonu: paleta obok kartki, kreski zostają @ phone-landscape",
+      "viewport": "phone-landscape",
+      "eval": "(() => { expectInk({ kręgosłup: [0.5, 0.525, 'spine'], 'lewa noga': [0.4, 0.765, 'leg'], 'staw na dłoni': [0.8, 0.5, 'joint'] }); const p = q('.palette').getBoundingClientRect(), s = q('.fighter__sheet').getBoundingClientRect(); if (p.right > s.left) throw new Error('paleta nie stoi z lewej kartki'); for (const b of document.querySelectorAll('.palette__part')) { const r = b.getBoundingClientRect(); if (r.width < 44 || r.height < 40) throw new Error('za mały przycisk części: ' + Math.round(r.width) + '×' + Math.round(r.height) + ' px'); if (b.scrollWidth > b.clientWidth || b.scrollHeight > b.clientHeight) throw new Error('ucięta nazwa: ' + b.dataset.part); } const b = q('.palette__part').getBoundingClientRect(); return 'przycisk części ' + Math.round(b.width) + '×' + Math.round(b.height) + ' px, kartka ' + Math.round(s.width) + '×' + Math.round(s.height) + ' px, z komunikatem'; })()",
+      "checkOverflow": true,
+      "separate": [
+        ".guest__bar",
+        ".guest__notice",
+        ".fighter__sheet",
+        ".ink-meter",
+        ".palette__part",
+        ".pens",
+        ".fighter__undo",
+        ".fighter__clear",
+        ".fighter__ready"
+      ],
+      "shot": "fighter-parts-landscape"
+    },
+    {
+      "label": "Cofnij zdejmuje ostatnią kreskę, reszta zostaje w kolorach; ręka przecięta gumką jest luźna i świeci na czerwono @ phone",
+      "viewport": "phone",
+      "pointer": [
+        {
+          "type": "mouse",
+          "target": ".fighter__undo",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        },
+        {
+          "type": "mouse",
+          "target": ".fighter__undo",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        },
+        {
+          "type": "mouse",
+          "target": ".pen[data-pen=eraser]",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        },
+        {
+          "type": "mouse",
+          "target": ".fighter__sheet canvas",
+          "path": [
+            [
+              0.62,
+              0.4
+            ],
+            [
+              0.62,
+              0.52
+            ],
+            [
+              0.65,
+              0.52
+            ],
+            [
+              0.65,
+              0.4
+            ],
+            [
+              0.68,
+              0.4
+            ],
+            [
+              0.68,
+              0.52
+            ]
+          ]
+        }
+      ],
+      "eval": "(async () => { await advice('Join the loose arm to the body'); if (!haloAt(0.76, 0.503) || !haloAt(0.76, 0.477)) throw new Error('luźna ręka nie świeci'); if (haloAt(0.4, 0.78) || haloAt(0.4, 0.44)) throw new Error('świeci część, która jest połączona'); expectInk({ 'cofnięte oko': [0.47, 0.265, null], 'cofnięta noga': [0.6, 0.765, null], 'lewa noga': [0.4, 0.765, 'leg'], 'starty środek ręki': [0.65, 0.46, null], 'reszta ręki': [0.76, 0.49, 'arm'] }); expect('narzędzie', chosenPen(), 'eraser'); expect('część przy gumce', chosenParts(), 'eye'); return message(); })()",
+      "shot": "fighter-loose-arm"
+    },
+    {
+      "label": "zdanie po obrocie mieści się w jednym wierszu nad wąską kartką @ phone-landscape",
+      "viewport": "phone-landscape",
+      "eval": "(() => { expectMessageOnStage(); const m = q('.sheet__message').getBoundingClientRect(); if (m.height > 50) throw new Error('zdanie w kilku wierszach: ' + Math.round(m.height) + ' px'); const c = q('.fighter__sheet').getBoundingClientRect(); if (m.right > c.left + 0.4 * c.width) throw new Error('zdanie zasłania głowę na wąskiej kartce'); return Math.round(m.width) + '×' + Math.round(m.height) + ' px'; })()",
+      "separate": [
+        ".guest__bar",
+        ".guest__notice",
+        ".fighter__sheet",
+        ".ink-meter",
+        ".palette__part",
+        ".pens",
+        ".fighter__undo",
+        ".fighter__clear",
+        ".fighter__ready"
+      ],
+      "shot": "fighter-advice-landscape"
+    },
+    {
+      "label": "wybór części przy gumce wraca do ostatniego pióra — następny ruch rysuje @ phone",
+      "viewport": "phone",
+      "pointer": [
+        {
+          "type": "mouse",
+          "target": ".pen[data-pen=thick]",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        },
+        {
+          "type": "mouse",
+          "target": ".pen[data-pen=eraser]",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        },
+        {
+          "type": "mouse",
+          "target": ".palette__part[data-part=leg]",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        },
+        {
+          "type": "mouse",
+          "target": ".fighter__sheet canvas",
+          "path": [
+            [
+              0.5,
+              0.65
+            ],
+            [
+              0.7,
+              0.88
+            ]
+          ]
+        }
+      ],
+      "eval": "(() => { expect('pióro', chosenPen(), 'thick'); expect('część', chosenParts(), 'leg'); expectInk({ 'nowa noga': [0.6, 0.765, 'leg'], 'lewa noga': [0.4, 0.765, 'leg'] }); return 'z gumki do pióra: ' + chosenPen(); })()"
+    },
+    {
+      "label": "Wyczyść: pusta kartka z podpowiedzią, wybrana część zostaje",
+      "pointer": [
+        {
+          "type": "mouse",
+          "target": ".fighter__clear",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        },
+        {
+          "type": "mouse",
+          "target": ".confirm .button--danger",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        }
+      ],
+      "eval": "(async () => { if (inkAnywhere()) throw new Error('tusz po wyczyszczeniu'); if (q('.fighter__hint').hidden) throw new Error('brak podpowiedzi na pustej kartce'); expect('część', chosenParts(), 'leg'); expect('tusz po wyczyszczeniu', ink(), 100); await advice(''); expectGuide('leg'); return 'kartka pusta z manekinem, dalej ' + chosenParts(); })()"
+    },
+    {
+      "label": "świeża kartka @ desktop",
+      "viewport": "desktop",
+      "goto": "./?room=K7QN&mode=duel",
+      "eval": "(async () => { await openSheet(); await noticeShown(); expect('wybrane na starcie', chosenParts(), ''); expectGuide(null); const s = q('.fighter__sheet').getBoundingClientRect(); return 'kartka ' + Math.round(s.width) + '×' + Math.round(s.height) + ' px'; })()",
+      "shot": "fighter-guide-desktop"
+    },
+    {
+      "label": "mysz: gumka bez wybranej części nie prosi o część, a pióro prosi i mruga paletą @ desktop",
+      "pointer": [
+        {
+          "type": "mouse",
+          "target": ".pen[data-pen=eraser]",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        },
+        {
+          "type": "mouse",
+          "target": ".fighter__sheet canvas",
+          "path": [
+            [
+              0.3,
+              0.3
+            ],
+            [
+              0.6,
+              0.3
+            ]
+          ]
+        }
+      ],
+      "eval": "(async () => { expect('zdanie po gumce', message(), ''); q('.pen[data-pen=thin]').click(); const c = q('.fighter__sheet canvas'), r = c.getBoundingClientRect(); const at = { bubbles: true, button: 0, pointerId: 9, pointerType: 'mouse', isPrimary: true, clientX: r.left + 50, clientY: r.top + 50 }; c.dispatchEvent(new PointerEvent('pointerdown', at)); if (!q('.palette').classList.contains('palette--ask')) throw new Error('paleta nie mruga'); c.dispatchEvent(new PointerEvent('pointerup', at)); expect('zdanie po piórze', message(), 'Pick a body part first'); await waitUntil(() => !q('.palette').classList.contains('palette--ask'), 'końca mrugania palety', 3000); if (inkAnywhere()) throw new Error('kreska bez części'); return 'prośba o część tylko przy piórze'; })()"
+    },
+    {
+      "label": "postać myszą @ desktop",
+      "pointer": [
+        {
+          "type": "mouse",
+          "target": ".palette__part[data-part=spine]",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        },
+        {
+          "type": "mouse",
+          "target": ".fighter__sheet canvas",
+          "path": [
+            [
+              0.5,
+              0.35
+            ],
+            [
+              0.5,
+              0.65
+            ]
+          ]
+        },
+        {
+          "type": "mouse",
+          "target": ".palette__part[data-part=head]",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        },
+        {
+          "type": "mouse",
+          "target": ".fighter__sheet canvas",
+          "path": [
+            [
+              0.5,
+              0.35
+            ],
+            [
+              0.4,
+              0.27
+            ],
+            [
+              0.5,
+              0.18
+            ],
+            [
+              0.6,
+              0.27
+            ],
+            [
+              0.5,
+              0.35
+            ]
+          ]
+        },
+        {
+          "type": "mouse",
+          "target": ".palette__part[data-part=arm]",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        },
+        {
+          "type": "mouse",
+          "target": ".fighter__sheet canvas",
+          "path": [
+            [
+              0.5,
+              0.42
+            ],
+            [
+              0.8,
+              0.5
+            ]
+          ]
+        },
+        {
+          "type": "mouse",
+          "target": ".palette__part[data-part=leg]",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        },
+        {
+          "type": "mouse",
+          "target": ".fighter__sheet canvas",
+          "path": [
+            [
+              0.5,
+              0.65
+            ],
+            [
+              0.3,
+              0.88
+            ]
+          ]
+        }
+      ],
+      "eval": "(async () => { /* Zawodnik bez oczu może walczyć: kartka tylko o nich przypomina (D-34), a następny krok potwierdza gotowość. */ await advice('No eyes yet. Want to add some?'); expectMessageOnStage(); expect('przycisk wyróżniony', lit(), true); expectInk({ kręgosłup: [0.5, 0.525, 'spine'], 'bok głowy': [0.45, 0.225, 'head'], ręka: [0.65, 0.46, 'arm'], noga: [0.475, 0.679, 'leg'], 'staw na dłoni': [0.8, 0.5, 'joint'] }); return 'cztery kolory i szkielet'; })()",
+      "checkOverflow": true,
+      "separate": [
+        ".guest__bar",
+        ".guest__notice",
+        ".fighter__sheet",
+        ".ink-meter",
+        ".palette__part",
+        ".pens",
+        ".fighter__undo",
+        ".fighter__clear",
+        ".fighter__ready"
+      ],
+      "shot": "fighter-parts-desktop"
+    },
+    {
+      "label": "„Gotowy” drugim palcem w trakcie kreski czeka na jej koniec @ desktop",
+      "eval": "(async () => { const c = q('.fighter__sheet canvas'), r = c.getBoundingClientRect(); const at = (x, y) => ({ bubbles: true, button: 0, buttons: 1, pointerId: 1, pointerType: 'mouse', isPrimary: true, clientX: r.left + x * r.width, clientY: r.top + y * r.height }); c.dispatchEvent(new PointerEvent('pointerdown', at(0.5, 0.65))); c.dispatchEvent(new PointerEvent('pointermove', at(0.6, 0.765))); q('.fighter__ready').click(); locked(false); c.dispatchEvent(new PointerEvent('pointermove', at(0.7, 0.88))); c.dispatchEvent(new PointerEvent('pointerup', at(0.7, 0.88))); locked(true); await advice('Ready! Waiting for an opponent'); expectInk({ 'początek drugiej nogi': [0.53, 0.6845, 'leg'], 'jej koniec, narysowany po „Gotowy”': [0.67, 0.8455, 'leg'] }); return message(); })()",
+      "checkOverflow": true,
+      "separate": [
+        ".guest__bar",
+        ".guest__notice",
+        ".fighter__sheet",
+        ".ink-meter",
+        ".palette__part",
+        ".pens",
+        ".fighter__undo",
+        ".fighter__clear",
+        ".fighter__ready"
+      ],
+      "shot": "fighter-ready-desktop"
+    },
+    {
+      "label": "myszą z powrotem do rysowania @ desktop",
+      "pointer": {
+        "type": "mouse",
+        "target": ".fighter__ready",
+        "path": [
+          [
+            0.5,
+            0.5
+          ]
+        ]
+      },
+      "eval": "(async () => { await advice('No eyes yet. Want to add some?'); locked(false); return 'kartka odblokowana'; })()"
+    },
+    {
+      "label": "w trakcie kreski zdania nie widać, a potem wraca; oczy poza postacią @ desktop",
+      "pointer": [
+        {
+          "type": "mouse",
+          "target": ".palette__part[data-part=eye]",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        },
+        {
+          "type": "mouse",
+          "target": ".fighter__sheet canvas",
+          "path": [
+            [
+              0.12,
+              0.2
+            ],
+            [
+              0.14,
+              0.2
+            ]
+          ]
+        }
+      ],
+      "eval": "(async () => { await advice('Draw the eyes on your fighter'); expectMessageOnStage(); const seen = () => getComputedStyle(q('.sheet__message')).opacity; expect('krycie zdania', seen(), '1'); const c = q('.fighter__sheet canvas'), r = c.getBoundingClientRect(); const at = (x, y) => ({ bubbles: true, button: 0, buttons: 1, pointerId: 1, pointerType: 'mouse', isPrimary: true, clientX: r.left + x * r.width, clientY: r.top + y * r.height }); c.dispatchEvent(new PointerEvent('pointerdown', at(0.46, 0.26))); expect('krycie w trakcie kreski', seen(), '0'); c.dispatchEvent(new PointerEvent('pointermove', at(0.48, 0.26))); c.dispatchEvent(new PointerEvent('pointerup', at(0.48, 0.26))); expect('krycie po kresce', seen(), '1'); return message(); })()"
+    },
+    {
+      "label": "gotowe oczy: zdanie mówi, jak je postawić, a manekin nie wraca @ desktop",
+      "pointer": {
+        "type": "mouse",
+        "target": ".palette__part[data-part=eye-spot]",
+        "path": [
+          [
+            0.5,
+            0.5
+          ]
+        ]
+      },
+      "eval": "(async () => { expect('zdanie', message(), 'Tap for an eye, circle for a big one'); expect('część', chosenParts(), 'eye-spot'); for (let n = 0; n < 9 && !q('.fighter__undo').disabled; n += 1) { q('.fighter__undo').click(); await new Promise((done) => setTimeout(done, 250)); if (message() === 'No eyes yet. Want to add some?') break; } await advice('No eyes yet. Want to add some?'); window.inkBefore = ink(); return 'postać bez oczu, tusz ' + inkBefore + '%'; })()"
+    },
+    {
+      "label": "stuknięcie w głowę: oko widać od razu, tuszu nie ubywa, zawodnik dalej gotowy @ desktop",
+      "pointer": {
+        "type": "mouse",
+        "target": ".fighter__sheet canvas",
+        "path": [
+          [
+            0.475,
+            0.23
+          ]
+        ]
+      },
+      "eval": "(async () => { await advice(''); const s = q('.fighter__sheet').getBoundingClientRect(), unit = s.height / 1000 / s.width; expect('źrenica', inkColor(0.475, 0.23), PART_COLORS.spine); expect('obwódka', inkColor(0.475 - 27 * unit, 0.23), PART_COLORS.spine); expect('tusz', ink(), inkBefore); await new Promise((done) => setTimeout(done, 300)); expect('przycisk wyróżniony', lit(), true); return 'oko postawione, tusz ' + ink() + '%'; })()",
+      "shot": "fighter-ready-eye"
+    },
+    {
+      "label": "gotowe oko obok postaci świeci na czerwono dookoła @ desktop",
+      "pointer": {
+        "type": "mouse",
+        "target": ".fighter__sheet canvas",
+        "path": [
+          [
+            0.12,
+            0.2
+          ]
+        ]
+      },
+      "eval": "(async () => { await advice('Draw the eyes on your fighter'); const s = q('.fighter__sheet').getBoundingClientRect(), unit = s.height / 1000 / s.width; for (const side of [-1, 1]) if (!haloAt(0.12 + side * 39 * unit, 0.2)) throw new Error('brak poświaty wokół oka'); if (haloAt(0.475 - 39 * unit, 0.23)) throw new Error('świeci oko na głowie'); return message(); })()",
+      "shot": "fighter-loose-eye"
+    },
+    {
+      "label": "manekin na niskiej kartce telefonu w poziomie @ phone-landscape",
+      "viewport": "phone-landscape",
+      "goto": "./?room=K7QP&mode=duel",
+      "eval": "(async () => { await openSheet(); await noticeShown(); expectGuide(null); const s = q('.fighter__sheet').getBoundingClientRect(); return 'kartka ' + Math.round(s.width) + '×' + Math.round(s.height) + ' px przy komunikacie'; })()",
+      "checkOverflow": true,
+      "separate": [
+        ".guest__bar",
+        ".guest__notice",
+        ".fighter__sheet",
+        ".ink-meter",
+        ".palette__part",
+        ".pens",
+        ".fighter__undo",
+        ".fighter__clear",
+        ".fighter__ready"
+      ],
+      "shot": "fighter-guide-landscape"
+    },
+    {
+      "label": "tusz się kończy: kreska urywa się w połowie drogi palca, kartka mówi dlaczego @ phone",
+      "viewport": "phone",
+      "goto": "./?room=K7QR&mode=duel",
+      "eval": "(async () => { await openSheet(); await noticeShown(); q('.palette__part[data-part=spine]').click(); return 'nowa kartka, tusz ' + ink() + '%'; })()"
+    },
+    {
+      "label": "zygzak dłuższy niż cały tusz",
+      "pointer": {
+        "type": "touch",
+        "target": ".fighter__sheet canvas",
+        "path": [
+          [
+            0.05,
+            0.2
+          ],
+          [
+            0.95,
+            0.2
+          ],
+          [
+            0.95,
+            0.3
+          ],
+          [
+            0.05,
+            0.3
+          ],
+          [
+            0.05,
+            0.4
+          ],
+          [
+            0.95,
+            0.4
+          ],
+          [
+            0.95,
+            0.5
+          ],
+          [
+            0.05,
+            0.5
+          ],
+          [
+            0.05,
+            0.6
+          ],
+          [
+            0.95,
+            0.6
+          ],
+          [
+            0.95,
+            0.7
+          ],
+          [
+            0.05,
+            0.7
+          ],
+          [
+            0.05,
+            0.8
+          ],
+          [
+            0.95,
+            0.8
+          ],
+          [
+            0.95,
+            0.9
+          ],
+          [
+            0.05,
+            0.9
+          ]
+        ]
+      },
+      "eval": "(async () => { await advice(OUT); expect('tusz', ink(), 0); expectMessageOnStage(); const m = q('.sheet__message').getBoundingClientRect(); if (m.height > 50) throw new Error('zdanie w kilku wierszach: ' + Math.round(m.height) + ' px'); expectInk({ 'początek zygzaka': [0.5, 0.2, 'spine'], 'koniec drogi palca': [0.5, 0.9, null] }); await new Promise((done) => setTimeout(done, 600)); expect('zdanie po przeliczeniu podglądu', message(), OUT); return message(); })()",
+      "checkOverflow": true,
+      "separate": [
+        ".guest__bar",
+        ".guest__notice",
+        ".fighter__sheet",
+        ".ink-meter",
+        ".palette__part",
+        ".pens",
+        ".fighter__undo",
+        ".fighter__clear",
+        ".fighter__ready"
+      ],
+      "shot": "fighter-ink-out"
+    },
+    {
+      "label": "bez tuszu nowa kreska nie powstaje, a wybór części nie chowa powodu",
+      "pointer": [
+        {
+          "type": "touch",
+          "target": ".palette__part[data-part=leg]",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        },
+        {
+          "type": "touch",
+          "target": ".fighter__sheet canvas",
+          "path": [
+            [
+              0.3,
+              0.92
+            ],
+            [
+              0.7,
+              0.92
+            ]
+          ]
+        }
+      ],
+      "eval": "(() => { expectInk({ 'nowa kreska': [0.5, 0.92, null] }); expect('zdanie', message(), OUT); expect('tusz', ink(), 0); return message(); })()"
+    },
+    {
+      "label": "„Gotowy” bez tuszu i bez całej postaci mówi, czego brakuje, a nie o tuszu",
+      "pointer": {
+        "type": "touch",
+        "target": ".fighter__ready",
+        "path": [
+          [
+            0.5,
+            0.5
+          ]
+        ]
+      },
+      "eval": "(async () => { if (message() === OUT || message() === '') throw new Error('zdanie: „' + message() + '”'); locked(false); return message(); })()"
+    },
+    {
+      "label": "następna próba kreski znowu mówi o tuszu",
+      "pointer": {
+        "type": "touch",
+        "target": ".fighter__sheet canvas",
+        "path": [
+          [
+            0.3,
+            0.92
+          ],
+          [
+            0.7,
+            0.92
+          ]
+        ]
+      },
+      "eval": "(async () => { await advice(OUT); return message(); })()"
+    },
+    {
+      "label": "gotowe oko można postawić także bez tuszu; „Cofnij” je zdejmuje @ phone",
+      "pointer": [
+        {
+          "type": "touch",
+          "target": ".palette__part[data-part=eye-spot]",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        },
+        {
+          "type": "touch",
+          "target": ".fighter__sheet canvas",
+          "path": [
+            [
+              0.5,
+              0.94
+            ]
+          ]
+        }
+      ],
+      "eval": "(async () => { expect('oko', inkColor(0.5, 0.94), PART_COLORS.spine); expect('tusz', ink(), 0); await advice(OUT); q('.fighter__undo').click(); await new Promise((done) => setTimeout(done, 200)); expect('po cofnięciu', inkColor(0.5, 0.94), null); return 'oko bez tuszu'; })()"
+    },
+    {
+      "label": "zdanie i pusty miernik po obrocie @ phone-landscape",
+      "viewport": "phone-landscape",
+      "eval": "(() => { expectMessageOnStage(); expect('tusz', ink(), 0); const m = q('.ink-meter').getBoundingClientRect(), p = q('.palette').getBoundingClientRect(); if (m.bottom > p.top || p.top - m.bottom > 12) throw new Error('miernik nie stoi tuż nad paletą'); for (const b of document.querySelectorAll('.palette__part')) { const r = b.getBoundingClientRect(); if (r.width < 44 || r.height < 40) throw new Error('za mały przycisk części: ' + Math.round(r.width) + '×' + Math.round(r.height) + ' px'); } return 'miernik ' + Math.round(m.width) + '×' + Math.round(m.height) + ' px'; })()",
+      "checkOverflow": true,
+      "separate": [
+        ".guest__bar",
+        ".guest__notice",
+        ".fighter__sheet",
+        ".ink-meter",
+        ".palette__part",
+        ".pens",
+        ".fighter__undo",
+        ".fighter__clear",
+        ".fighter__ready"
+      ],
+      "shot": "fighter-ink-out-landscape"
+    },
+    {
+      "label": "gumka oddaje tusz i znowu można rysować @ phone",
+      "viewport": "phone",
+      "pointer": [
+        {
+          "type": "mouse",
+          "target": ".pen[data-pen=eraser]",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        },
+        {
+          "type": "touch",
+          "target": ".fighter__sheet canvas",
+          "path": [
+            [
+              0.05,
+              0.2
+            ],
+            [
+              0.95,
+              0.2
+            ]
+          ]
+        },
+        {
+          "type": "mouse",
+          "target": ".palette__part[data-part=leg]",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        },
+        {
+          "type": "touch",
+          "target": ".fighter__sheet canvas",
+          "path": [
+            [
+              0.3,
+              0.92
+            ],
+            [
+              0.6,
+              0.92
+            ]
+          ]
+        }
+      ],
+      "eval": "(async () => { await waitUntil(() => message() !== OUT, 'zniknięcia zdania o tuszu', 3000); expectInk({ 'nowa kreska': [0.45, 0.92, 'leg'], 'starta część zygzaka': [0.5, 0.2, null] }); const left = ink(); if (left < 3 || left > 20) throw new Error('po starciu i nowej kresce zostało ' + left + '%'); return 'tuszu zostało ' + left + '%, zdanie: ' + message(); })()"
+    },
+    {
+      "label": "Cofnij do pustej kartki oddaje cały tusz",
+      "pointer": [
+        {
+          "type": "mouse",
+          "target": ".fighter__undo",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        },
+        {
+          "type": "mouse",
+          "target": ".fighter__undo",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        },
+        {
+          "type": "mouse",
+          "target": ".fighter__undo",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        }
+      ],
+      "eval": "(async () => { expect('tusz', ink(), 100); if (inkAnywhere()) throw new Error('coś zostało na kartce'); await advice(''); return 'kartka pusta, tusz ' + ink() + '%'; })()"
+    },
+    {
+      "label": "powód widać od razu, gdy palec jest jeszcze na kartce; puszczenie niczego nie dopisuje @ desktop",
+      "viewport": "desktop",
+      "eval": "(async () => { const c = q('.fighter__sheet canvas'), r = c.getBoundingClientRect(); const at = (x, y) => ({ bubbles: true, button: 0, buttons: 1, pointerId: 1, pointerType: 'mouse', isPrimary: true, clientX: r.left + x * r.width, clientY: r.top + y * r.height }); const send = (type, x, y) => c.dispatchEvent(new PointerEvent(type, at(x, y))); send('pointerdown', 0.1, 0.1); send('pointermove', 0.9, 0.1); expect('krycie zdania w trakcie kreski', getComputedStyle(q('.sheet__message')).opacity, '0'); for (let i = 1; i < 20; i += 1) send('pointermove', i % 2 ? 0.1 : 0.9, 0.1 + i * 0.04); expect('zdanie pod palcem', message(), OUT); expect('krycie zdania, gdy tusz się skończył', getComputedStyle(q('.sheet__message')).opacity, '1'); expect('tusz', ink(), 0); send('pointerup', 0.5, 0.95); await advice(OUT); expectInk({ 'początek': [0.5, 0.1, 'leg'], 'miejsce puszczenia': [0.5, 0.95, null] }); return message(); })()",
+      "shot": "fighter-ink-out-desktop"
+    },
+    {
+      "label": "nowa strona do próby z komunikatem @ phone",
+      "viewport": "phone",
+      "goto": "./?room=K7QT&mode=duel",
+      "eval": "(async () => { await openSheet(); q('.palette__part[data-part=spine]').click(); if (!q('.guest__notice').hidden) throw new Error('komunikat przyszedł przed kreską — następny krok niczego nie sprawdzi'); return 'kartka bez komunikatu'; })()"
+    },
+    {
+      "label": "komunikat w trakcie kreski czeka na jej koniec — kartka nie ucieka spod palca",
+      "pointer": {
+        "type": "touch",
+        "target": ".fighter__sheet canvas",
+        "path": [
+          [
+            0.5,
+            0.15
+          ],
+          [
+            0.5,
+            0.85
+          ]
+        ],
+        "holdMs": 1500
+      },
+      "eval": "(() => { if (q('.guest__notice').hidden) throw new Error('komunikat o błędzie połączenia nie pojawił się'); expectInk({ 'początek kreski': [0.5, 0.16, 'spine'], 'środek kreski': [0.5, 0.5, 'spine'], 'koniec kreski pod palcem': [0.5, 0.84, 'spine'] }); return 'komunikat po puszczeniu, kreska cała'; })()",
+      "separate": [
+        ".guest__bar",
+        ".guest__notice",
+        ".fighter__sheet",
+        ".ink-meter",
+        ".palette__part",
+        ".pens",
+        ".fighter__undo",
+        ".fighter__clear",
+        ".fighter__ready"
+      ]
+    },
+    {
+      "label": "host na najmniejszym telefonie w poziomie: panel, kartka i wszystkie narzędzia na ekranie",
+      "viewport": {
+        "width": 568,
+        "height": 320,
+        "dpr": 1,
+        "mobile": true
+      },
+      "goto": "./?duel",
+      "eval": "(async () => { q('.start__mode--duel').click(); await waitUntil(() => q('.fighter__sheet'), 'kartki hosta', 5000); await new Promise((done) => setTimeout(done, 300)); for (const e of document.querySelectorAll('.host__panel, .fighter__sheet, .palette__part, .pens, .lobby__tools .button')) { const r = e.getBoundingClientRect(); if (r.left < 0 || r.top < 0 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5) throw new Error('poza ekranem: ' + (e.textContent.trim().slice(0, 20) || e.className)); if (e.matches('button') && e.scrollWidth > e.clientWidth) throw new Error('ucięty napis: ' + e.textContent); } const pen = q('.pen[data-pen=medium]'), p = pen.getBoundingClientRect(); for (const dy of [-19, 19]) if (document.elementFromPoint(p.x + p.width / 2, p.y + p.height / 2 + dy)?.closest('.pen') !== pen) throw new Error('pióro niższe niż 40 px dla palca'); const panel = q('.host__panel').getBoundingClientRect(), s = q('.fighter__sheet').getBoundingClientRect(); if (panel.height < 120) throw new Error('panel pokoju ma ' + Math.round(panel.height) + ' px'); return 'panel ' + Math.round(panel.width) + '×' + Math.round(panel.height) + ', kartka ' + Math.round(s.width) + '×' + Math.round(s.height) + ' px'; })()",
+      "checkOverflow": true,
+      "separate": [
+        ".host__panel",
+        ".fighter__sheet",
+        ".ink-meter",
+        ".palette__part",
+        ".pens",
+        ".fighter__undo",
+        ".fighter__clear",
+        ".fighter__ready"
+      ]
+    },
+    {
+      "label": "host na niskim telefonie w pionie: kod pokoju i kartka z narzędziami na ekranie",
+      "viewport": {
+        "width": 360,
+        "height": 560,
+        "dpr": 1,
+        "mobile": true
+      },
+      "goto": "./?duel",
+      "eval": "(async () => { q('.start__mode--duel').click(); await waitUntil(() => q('.fighter__sheet'), 'kartki hosta', 5000); await new Promise((done) => setTimeout(done, 300)); for (const e of document.querySelectorAll('.host__panel, .fighter__sheet, .palette__part, .pens, .lobby__tools .button')) { const r = e.getBoundingClientRect(); if (r.left < 0 || r.top < 0 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5) throw new Error('poza ekranem: ' + (e.textContent.trim().slice(0, 20) || e.className)); if (e.matches('button') && e.scrollWidth > e.clientWidth) throw new Error('ucięty napis: ' + e.textContent); } const pen = q('.pen[data-pen=medium]'), p = pen.getBoundingClientRect(); for (const dy of [-19, 19]) if (document.elementFromPoint(p.x + p.width / 2, p.y + p.height / 2 + dy)?.closest('.pen') !== pen) throw new Error('pióro niższe niż 40 px dla palca'); const panel = q('.host__panel').getBoundingClientRect(), s = q('.fighter__sheet').getBoundingClientRect(); if (panel.height < 120) throw new Error('panel pokoju ma ' + Math.round(panel.height) + ' px'); return 'panel ' + Math.round(panel.width) + '×' + Math.round(panel.height) + ', kartka ' + Math.round(s.width) + '×' + Math.round(s.height) + ' px'; })()",
+      "checkOverflow": true,
+      "separate": [
+        ".host__panel",
+        ".fighter__sheet",
+        ".ink-meter",
+        ".palette__part",
+        ".pens",
+        ".fighter__undo",
+        ".fighter__clear",
+        ".fighter__ready"
+      ]
+    }
+  ]
+}

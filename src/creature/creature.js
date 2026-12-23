@@ -35,8 +35,11 @@
 // Górę pasa silnik pisze kontenerowi w zmiennej CSS --ground-top (render/scene-ground.js), a rysuje go styl strony.
 // Wersja 10 (E14-02): fazy kroku ciała — prepare, begin, settle, finish — dla właściciela, który prowadzi kilka ciał
 // naraz (świat walki): zderzenie zawodników wchodzi między przebiegi poprawek. step() i ruch stworka bez zmian.
+// Wersja 11 (E15-06, D-34): oczy tylko tam, gdzie zaznaczył je gracz (drawing/eye-marks.js) — własne albo gotowe,
+// które w szkielecie mają strokeIndex −1. Znak gotowego oka nie jest tuszem, a stworek bez znaków nie ma oczu.
 
 import { createCanvas, sheetScale } from '../drawing/canvas.js';
+import { isInk } from '../drawing/ink.js';
 import { logger } from '../utils/logger.js';
 import { createBodyTrail } from './body-trail.js';
 import { cameraHold, inkHeight, maxCameraScale, placeCamera, sceneGround, visibleScene } from './camera.js';
@@ -91,7 +94,7 @@ export { createEnergy } from './physics/energy.js';
  * Tworzy stworka z migawki rysunku i osadza jego scenę (płótno) w kontenerze.
  * Wszystkie metody uchwytu są idempotentne; po `destroy()` każda jest pustą operacją (K-3).
  * @param {{ width: number, height: number, strokes: Array<{ points: number[], lineWidth: number }> }} snapshot
- *   migawka K-1 z co najmniej jedną kreską — mniej to błąd programisty (OŻYW sprawdza przed wywołaniem)
+ *   migawka K-1 z co najmniej jedną kreską tuszu — same znaki gotowych oczu (D-34) nie wystarczą — mniej to błąd programisty (OŻYW sprawdza przed wywołaniem)
  * @param {{ container: HTMLElement, config?: typeof CREATURE_CONFIG,
  *   clock?: { nextFrame: (callback: (time: number) => void) => () => void } }} options
  *   container — element sceny (rozmiar z CSS strony); config — parametry, wstrzykiwane w testach; clock — rytm pętli,
@@ -111,8 +114,8 @@ export { createEnergy } from './physics/energy.js';
  *   pose: () => (import('./pose.js').Pose | null) }}
  */
 export function createCreature(snapshot, { container, config = CREATURE_CONFIG, clock = SCREEN_CLOCK } = {}) {
-  if (!Array.isArray(snapshot?.strokes) || snapshot.strokes.length === 0) {
-    throw new TypeError('Stworek potrzebuje rysunku z co najmniej jedną kreską (K-3).');
+  if (!Array.isArray(snapshot?.strokes) || !snapshot.strokes.some(isInk)) {
+    throw new TypeError('Stworek potrzebuje rysunku z co najmniej jedną kreską tuszu (K-3).');
   }
   if (!container) throw new TypeError('Stworek potrzebuje kontenera sceny (K-3).');
 
@@ -172,7 +175,6 @@ export function createCreature(snapshot, { container, config = CREATURE_CONFIG, 
     strokes: rig.strokes,
     style: strokeStyle,
     eyes: eyes.eyes,
-    config,
     frame: view,
   });
   // Rozmiar sceny z ostatniego rysowania (piksele CSS; createCanvas podaje ten sam obiekt aż do zmiany
@@ -485,7 +487,7 @@ export function createCreature(snapshot, { container, config = CREATURE_CONFIG, 
       return false;
     },
     /**
-     * Szkielet dla lustra u gościa (K-3 wersja 5): węzły spoczynkowe osi i oczy wybrane z rysunku —
+     * Szkielet dla lustra u gościa (K-3 wersja 11): węzły spoczynkowe osi i oczy zaznaczone przez gracza —
      * zwykły obiekt gotowy do JSON, stały przez całe życie stworka. Null po destroy().
      */
     skeleton() {
@@ -502,8 +504,8 @@ export function createCreature(snapshot, { container, config = CREATURE_CONFIG, 
         time: shownAt,
         nodes: rig.nodes,
         widths: rig.widths,
-        // Powieki obu oczu zamykają się razem (blinking.js) — jedno otwarcie wystarczy.
-        open: eyes.eyes[0].openness,
+        // Powieki wszystkich oczu zamykają się razem (blinking.js) — jedno otwarcie wystarczy.
+        open: eyes.openness(),
         lookX: eyes.gazeX(),
         lookY: eyes.gazeY(),
         frame,

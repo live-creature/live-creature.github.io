@@ -86,6 +86,42 @@ test('rola wybrana na kartce trafia do nowej kreski, czytana na jej początku; b
   assert.deepEqual(play.drawing.snapshot().strokes, [{ id: 1, points: [0, 0], lineWidth: 7 }]);
 });
 
+test('odmowa przed kreską: dotknięcie nie rysuje i nie zajmuje wskaźnika, a pytanie pada przy każdym dotknięciu', () => {
+  let part = null;
+  let refusals = 0;
+  const { element, drawing, changes, send } = setup({
+    role: () => part ?? undefined,
+    allowed: () => {
+      if (part === null) refusals += 1;
+      return part !== null;
+    },
+  });
+  send('pointerdown', 0, 0);
+  part = 'head'; // wybór w trakcie odrzuconego ruchu nie zaczyna kreski w połowie drogi
+  send('pointermove', 10, 0);
+  send('pointerup', 20, 0);
+  assert.deepEqual(changes, []);
+  assert.equal(refusals, 1, 'jedno dotknięcie — jedna odmowa, a nie jedna na każdy ruch');
+  assert.equal(element.captured.size, 0);
+  send('pointerdown', 50, 50, { pointerId: 2 });
+  part = null; // zgoda dotyczy całej kreski
+  send('pointermove', 60, 50, { pointerId: 2 });
+  send('pointerup', 60, 50, { pointerId: 2 });
+  assert.deepEqual(drawing.strokes.map(({ role, points }) => [role, points]), [['head', [500, 500, 600, 500]]]);
+});
+
+test('odmowa nie dotyczy gumki', () => {
+  const path = [];
+  const { changes, send } = setup({
+    allowed: () => false,
+    eraser: { active: () => true, along: (segment) => path.push(segment), end: () => path.push('koniec') },
+  });
+  send('pointerdown', 0, 0);
+  send('pointerup', 10, 0);
+  assert.deepEqual(path, [[0, 0, 0, 0], [0, 0, 100, 0], 'koniec']);
+  assert.deepEqual(changes, []);
+});
+
 test('kolejne przeciągnięcia dają kolejne kreski', () => {
   const { drawing, send, points } = setup();
   send('pointerdown', 0, 0);

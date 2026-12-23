@@ -31,8 +31,7 @@ export function createFighterSkin(fighter) {
   const strokes = skins.flatMap((skin) => skin.strokes);
 
   // Oczy łańcucha wskazują jego kreski, a renderer dostaje kreski całej postaci — numery przesuwają się o kreski
-  // wcześniejszych łańcuchów. Łańcuch bez oczu nie dostaje układu: createEyeLayout dorysowałby mu własne, a zawodnik
-  // ma tylko oczy zaznaczone przez gracza.
+  // wcześniejszych łańcuchów. Łańcuch bez oczu nie potrzebuje układu.
   const layouts = [];
   let offset = 0;
   fighter.chains.forEach(({ axis, strokes: own, eyes }, index) => {

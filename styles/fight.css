@@ -1,57 +1,319 @@
-/* Pojedynek. Poczekalnia (E10-05, ui/fight-lobby-ui.js): miejsca na kartkę zawodnika i arenę — u hosta w polu obok
-   panelu pokoju (siatka .host z host.css), u gościa pod paskiem (.guest__stage z guest.css). Reszta widoku to klasy
-   Zabawy, więc pasek, panel, stan i komunikat wyglądają w obu trybach tak samo. */
+/* Pojedynek. Poczekalnia (E10-05, ui/fight-lobby-ui.js): kartka zawodnika (sheet.css) z miernikiem tuszu i paletą części —
+   u gościa pod paskiem, u hosta obok panelu pokoju. Reszta widoku to klasy Zabawy, więc pasek, panel, stan i komunikat
+   wyglądają w obu trybach tak samo. */
 
-/* Miejsca obok siebie, gdy każde ma co najmniej 160 px, inaczej jedno pod drugim; za niskie pole przewija się,
-   zamiast ucinać treść (widoki hosta i gościa mają overflow: hidden). */
-.lobby {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
-  align-content: center;
-  gap: var(--space-4);
-  width: 100%;
-  max-width: 760px;
-  max-height: 100%;
-  overflow: auto;
+/* Podpowiedź pod manekinem (ui/fighter-guide.js), który zostawia na nią dolny pas kartki — mniejsza niż w Zabawie, żeby
+   zmieściła się w nim w jednym wierszu. */
+.fighter__hint {
+  align-items: end;
+  padding: 1.5cqw; /* z szerokości kartki: na niskiej kartce telefonu w poziomie podpowiedź nie wchodzi na stopy */
+  font-size: clamp(0.8125rem, 4.8cqw, 1.25rem);
+  line-height: 1.2;
 }
 
-/* U hosta pole stoi na scenie-tle (pozycjonowanej), więc potrzebuje własnej warstwy — jak kartka Zabawy. */
-.host--lobby .lobby {
-  grid-area: stage;
-  align-self: center;
+/* Miernik tuszu i pod nim paleta części — między kartką a piórami, w rzędzie siatki gościa, w którym Zabawa ma stery.
+   Rzędy kurczą się razem z miejscem, a nie poza nie wystają. */
+.supplies {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, auto);
+  gap: 6px;
+}
+
+/* Ile tuszu zostało (ui/ink-meter.js, E15-03). */
+.ink-meter {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-dim);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1;
+  user-select: none;
+}
+
+.ink-meter__track {
+  flex: 1;
+  height: 10px;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface);
+}
+
+.ink-meter__fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--text-dim);
+  transition: width 120ms linear;
+}
+
+.ink-meter--low {
+  color: var(--state-waiting);
+}
+
+.ink-meter--low .ink-meter__track {
+  border-color: currentColor;
+}
+
+.ink-meter--low .ink-meter__fill {
+  background: currentColor;
+}
+
+/* Siedem części w jednym rzędzie: mniejsze napisy (D-41), a cele dotyku dalej ok. 40 px. */
+.supplies .palette {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--space-1);
+}
+
+.supplies .palette__part {
+  font-size: clamp(0.6875rem, 3vw, 0.8125rem);
+}
+
+/* „Gotowy” (ui/fighter-sheet-ui.js, E15-05) na końcu paska narzędzi: w pionie we własnym rzędzie pod piórami, bo obok
+   nich zostałoby mu ok. 50 px. Pozostałe przyciski mogą być węższe od swojej treści z odstępami, żeby na telefonie
+   320 px „Wyczyść” nie przeszło do osobnego rzędu. */
+.guest--lobby .guest__tools,
+.lobby__tools {
+  flex-wrap: wrap;
+}
+
+.guest--lobby .guest__tools .button,
+.lobby__tools .button {
+  min-width: 0;
+}
+
+.guest--lobby .guest__tools .fighter__ready,
+.lobby .lobby__tools .fighter__ready {
+  flex: 1 0 100%;
+  max-width: 32rem;
+}
+
+/* Gotowy zawodnik: kartka ma ramkę w kolorze „połączono”, a miernik i paleta przygasają razem z piórami (sheet.css). */
+.fighter__sheet.sheet--locked {
+  outline: 3px solid var(--state-connected);
+  outline-offset: -3px;
+}
+
+.supplies[inert] {
+  opacity: 0.45;
+}
+
+.guest--lobby .supplies {
+  grid-area: steer;
   justify-self: center;
+  width: 100%;
+  max-width: 32rem;
+  padding: 0 var(--space-3) var(--space-2);
+}
+
+/* W poziomie wysokość jest najcenniejsza (jak w guest.css): paleta staje z lewej, obok kartki, w dwóch kolumnach —
+   siedem przycisków jeden pod drugim byłoby na telefonie za niskich dla palca. Rzędy kurczą się, gdy komunikat zabierze
+   wysokość — wszystkie części zostają widoczne bez przewijania. */
+@media (orientation: landscape) {
+  .guest--lobby {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: "bar bar tools" "notice notice notice" "steer stage stage";
+  }
+
+  .guest--lobby .supplies {
+    align-content: center;
+    min-height: 0;
+    padding: 0 0 var(--space-3) var(--space-3);
+  }
+
+  /* „Gotowy” w tym samym rzędzie co pióra. Zablokowane pióra oddają miejsce napisowi „rysuj dalej”, a rząd ma dalej tę
+     samą wysokość, więc kartka się nie rusza. */
+  .guest--lobby .guest__tools,
+  .lobby__tools {
+    flex-wrap: nowrap;
+  }
+
+  .guest--lobby .guest__tools .fighter__ready,
+  .lobby .lobby__tools .fighter__ready {
+    flex: none;
+  }
+
+  .guest--lobby .guest__tools > [inert],
+  .lobby__tools > [inert] {
+    display: none;
+  }
+
+  .supplies .palette {
+    grid-template-columns: repeat(2, 4.25rem);
+    grid-template-rows: repeat(4, minmax(0, 60px));
+    gap: 6px;
+    min-height: 0;
+  }
+
+  .supplies .palette__part {
+    min-height: 0;
+    font-size: 0.8125rem;
+  }
+
+  /* Gotowe oczy same w ostatnim rzędzie: na całą szerokość palety. */
+  .supplies .palette__part:last-child {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Bardzo niski ekran (telefon w poziomie z paskiem adresu): cztery rzędy byłyby niższe niż 40 px, więc paleta ma trzy
+   kolumny. Kartkę i tak ogranicza tam wysokość, a nie szerokość. */
+@media (orientation: landscape) and (max-height: 340px) {
+  .supplies .palette {
+    grid-template-columns: repeat(3, 3.5rem);
+    grid-template-rows: repeat(3, minmax(0, 60px));
+  }
+}
+
+/* Kartka hosta obok panelu pokoju (siatka .host z host.css, bez rzędu OŻYW). W pionie pod nią paleta i pióra — jak
+   u gościa. Pole stoi na scenie-tle (pozycjonowanej), więc potrzebuje własnej warstwy — jak kartka Zabawy. */
+.host--lobby {
+  grid-template-columns: auto minmax(0, 1fr); /* także na wąskim telefonie w poziomie: host.css daje tam jedną kolumnę */
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-areas: 'panel stage';
+}
+
+.lobby {
+  grid-area: stage;
   position: relative;
+  z-index: 1;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto auto;
+  gap: var(--space-2);
+}
+
+.lobby__stage {
+  container-type: size; /* kartka liczy rozmiar z wolnej szerokości i wysokości (sheet.css) */
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+
+.lobby__tools {
+  display: flex;
+  justify-content: center;
+  gap: var(--space-2);
+}
+
+.lobby__tools .button {
+  flex: 1 1 0;
+  max-width: 220px;
+  padding: 0 var(--space-3);
+}
+
+.lobby .supplies {
+  justify-self: center;
+  width: 100%;
+  max-width: 32rem;
+}
+
+/* W poziomie jak u gościa: paleta z lewej, a pióra w niskim rzędzie nad nią i nad kartką. */
+@media (orientation: landscape) {
+  .lobby {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas: "tools tools" "supplies sheet";
+    column-gap: var(--space-3);
+  }
+
+  .lobby__stage {
+    grid-area: sheet;
+  }
+
+  .lobby__tools {
+    grid-area: tools;
+  }
+
+  .lobby__tools .button {
+    flex: none;
+    min-height: 40px;
+  }
+
+  .lobby .supplies {
+    grid-area: supplies;
+    align-content: center;
+    min-height: 0;
+  }
+}
+
+/* Host na telefonie. W pionie panel nad kartką — za wysoki przewija się, żeby kartka z paletą i piórami dostała resztę
+   ekranu, a na niskim ekranie kod pokoju dalej widać; w poziomie jest węższy, bo szerokość zabrałby kartce. */
+@media (orientation: portrait) and (max-width: 600px) {
+  .host--lobby {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, auto) minmax(min(27.5rem, 65dvh), 1fr);
+    grid-template-areas: 'panel' 'stage';
+  }
+}
+
+@media (orientation: landscape) and (max-height: 500px) {
+  .host--lobby .host__side {
+    width: clamp(200px, 36vw, 260px);
+  }
+}
+
+/* Mały telefon w poziomie: obok panelu pokoju pióra, „Cofnij”, „Wyczyść” i „Gotowy” mieszczą się w jednym rzędzie
+   dopiero z mniejszymi napisami (D-41), jak u gościa niżej. */
+@media (orientation: landscape) and (max-width: 740px) {
+  .lobby__tools .button {
+    padding: 0 var(--space-2);
+    font-size: 0.8125rem;
+  }
+
+  .lobby .pen {
+    width: 32px;
+  }
+}
+
+/* Telefon w poziomie: obok kodu, stanu przeciwnika i piór z „Gotowym” słowo „Room” już się nie mieści, więc zostaje
+   tylko dla czytnika ekranu — jak na wąskim telefonie w pionie (guest.css). */
+@media (orientation: landscape) and (max-width: 760px) {
+  .guest--lobby .guest__room-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .guest--lobby .guest__code {
+    margin-left: 0;
+  }
+}
+
+/* Najwęższe telefony w poziomie: mniejsze napisy (D-41), żeby stan przeciwnika mieścił się w pasku cały. Cele dotyku
+   zostają wysokie na 40 px. */
+@media (orientation: landscape) and (max-width: 639px) {
+  .guest--lobby .status {
+    font-size: 0.6875rem;
+  }
+
+  .guest--lobby .guest__tools .button {
+    padding: 0 var(--space-2);
+    font-size: 0.8125rem;
+  }
+
+  .guest--lobby .pen {
+    width: 32px;
+  }
+}
+
+/* Bez panelu wysuwanego kolumna paneli nie musi stać nad resztą widoku (host.css), a jej cień kładłby się na kartkę. */
+.host--lobby .host__side {
   z-index: 1;
 }
 
-.lobby__place {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  min-height: 120px;
-  padding: var(--space-4);
-  border: 2px dashed var(--border-strong);
-  border-radius: var(--radius);
-  text-align: center;
-}
-
-/* Kartka zawodnika jaśnieje jak papier (kartka gościa w Zabawie), arena zostaje ciemna jak scena. */
-.lobby__fighter {
-  background: color-mix(in srgb, var(--paper) 6%, transparent);
-}
-
-.lobby__arena {
-  background: color-mix(in srgb, var(--surface) 70%, transparent);
-}
-
-.lobby__title {
-  font: 700 1.25rem/1.2 var(--font-display);
-}
-
-.lobby__hint {
-  max-width: 26ch;
-  color: var(--text-dim);
-  font-size: 0.875rem;
+/* Kartka hosta potrzebuje tego samego co kartka gościa (guest.css): przeciągnięcie obok niej nie odświeża strony, a gest
+   dwoma palcami jej nie powiększa. */
+html:has(.host--lobby),
+html:has(.host--lobby) body {
+  overscroll-behavior: none;
+  touch-action: pan-x pan-y;
 }

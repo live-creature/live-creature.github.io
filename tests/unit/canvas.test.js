@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { APP_CONFIG } from '../../src/config/app-config.js';
 import {
   applySheetTransform,
   backingSize,
@@ -84,6 +85,32 @@ test('kolory ról (D-24): kreska w kolorze swojej części, bez znanej roli — 
   const { color } = STYLE;
   assert.deepEqual(colorsWith({ color, roleColors: { arm: '#0000ff', eye: '#ff00ff' } }), ['#0000ff', '#ff00ff', color, color]);
   assert.deepEqual(colorsWith(STYLE), [color, color, color, color]);
+});
+
+test('znak gotowego oka (D-34) widać jako oko: nad kreskami, w kolorze rysunku, z otworem w tuszu', () => {
+  const { ctx, calls } = recordingContext();
+  Object.defineProperty(ctx, 'globalCompositeOperation', { set: (value) => calls.push(['composite', value]) });
+  ctx.stroke = () => calls.push(['stroke', ctx.strokeStyle, ctx.lineWidth]);
+  ctx.fill = () => calls.push(['fill', ctx.fillStyle]);
+  const strokes = [
+    { points: [300, 200], lineWidth: 10, role: 'eye-spot' },
+    { points: [0, 0, 600, 400], lineWidth: 12, role: 'head' },
+  ];
+  drawStrokes(ctx, { width: 1000, height: 1000, strokes }, { width: 1000, height: 1000 }, { color: '#111111', roleColors: { head: '#ff0000' } });
+  const { radius, outlineFraction, pupilFraction } = APP_CONFIG.readyEye;
+  const outline = radius * outlineFraction;
+  const arc = (r) => ['arc', 300, 200, r, 0, 2 * Math.PI];
+  assert.deepEqual(calls.filter(([name]) => ['arc', 'fill', 'stroke', 'composite'].includes(name)), [
+    ['stroke', '#ff0000', 12],
+    ['composite', 'destination-out'],
+    arc(radius - outline / 2),
+    ['fill', '#111111'],
+    ['composite', 'source-over'],
+    arc(radius - outline / 2),
+    ['stroke', '#111111', outline],
+    arc(radius * pupilFraction),
+    ['fill', '#111111'],
+  ]);
 });
 
 test('kartka o innym kształcie niż płótno jest wpisana i wyśrodkowana, a nie rozciągnięta', () => {

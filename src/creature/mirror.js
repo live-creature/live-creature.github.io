@@ -1,5 +1,5 @@
 // Lustro stworka u gościa (E6-06, D-02): stworka liczy silnik hosta, a gość pokazuje jego pozę na tej
-// samej migawce i szkielecie co host (szkielet: oś i oczy wybrane przez parser hosta, creature-parser.js),
+// samej migawce i szkielecie co host (szkielet: oś i oczy z parsera hosta, creature-parser.js),
 // w kadrze pola hosta. Pozy podaje push kilkanaście razy na sekundę, a lustro odtwarza je z bufora
 // (render/pose-buffer.js) we własnej pętli requestAnimationFrame. Ta sama skóra (skin.js), te same oczy
 // (createEyeLayout) i ten sam renderer co u hosta, ale bez fizyki, zachowań i losowości — miejsce,
@@ -11,6 +11,7 @@
 // pokazanej pozy — silnik hosta wyrówna nim opóźnienie lustra (poke z seenAt).
 
 import { createCanvas, sceneToSheet, sheetScale, sheetToScene } from '../drawing/canvas.js';
+import { isInk } from '../drawing/ink.js';
 import { logger } from '../utils/logger.js';
 import { inkHeight, sceneGround } from './camera.js';
 import { CREATURE_CONFIG } from './creature-config.js';
@@ -86,7 +87,7 @@ export function sceneToFrame(frame, size, x, y) {
 /**
  * Lustro stworka hosta w kontenerze sceny gościa (K-3 wersja 5 — createCreatureMirror w creature.js).
  * @param {{ width: number, height: number, strokes: ReadonlyArray<{ points: ReadonlyArray<number>, lineWidth: number }> }} snapshot
- *   migawka K-1, z której host zrobił stworka — co najmniej jedna kreska
+ *   migawka K-1, z której host zrobił stworka — co najmniej jedna kreska tuszu
  * @param {{ container: HTMLElement, skeleton: Parameters<typeof describeWithSkeleton>[1], config?: typeof CREATURE_CONFIG }} options
  *   container — element sceny (rozmiar z CSS strony); skeleton — szkielet hosta; config — w testach
  * @returns {{ push: (pose: unknown) => boolean, start: () => void, stop: () => void, isRunning: () => boolean,
@@ -103,8 +104,8 @@ export function sceneToFrame(frame, size, x, y) {
  *   to pusta operacja (przeliczenia — null)
  */
 export function createMirror(snapshot, { container, skeleton, config = CREATURE_CONFIG } = {}) {
-  if (!Array.isArray(snapshot?.strokes) || snapshot.strokes.length === 0) {
-    throw new TypeError('Lustro stworka potrzebuje rysunku z co najmniej jedną kreską (K-3).');
+  if (!Array.isArray(snapshot?.strokes) || !snapshot.strokes.some(isInk)) {
+    throw new TypeError('Lustro stworka potrzebuje rysunku z co najmniej jedną kreską tuszu (K-3).');
   }
   if (!container) throw new TypeError('Lustro stworka potrzebuje kontenera sceny (K-3).');
   const body = createMirrorBody(snapshot, skeleton, config);
@@ -120,7 +121,6 @@ export function createMirror(snapshot, { container, skeleton, config = CREATURE_
     // Ten sam atrament co kartka gościa i stworek hosta (zmienna --ink z miejsca osadzenia).
     style: { color: getComputedStyle(container).getPropertyValue('--ink').trim() || config.scene.fallbackInk },
     eyes: body.eyes,
-    config,
     frame,
   });
   // Czas hosta pokazanej pozy (próbka bufora) — null, dopóki lustro nie ma pozy z hosta.

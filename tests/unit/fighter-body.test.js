@@ -16,7 +16,7 @@ const inkOf = (skin) => skin.strokes.flatMap(({ points }) => [...points]);
 const farthest = (points, others) => points.reduce((most, value, i) => Math.max(most, Math.abs(value - others[i])), 0);
 
 test('każdy rysunek staje na podłożu tam, gdzie go narysowano: kreski nie zmieniają miejsca', () => {
-  assert.equal(fighters.length, 6);
+  assert.equal(fighters.length, 7);
   for (const [name, fighter] of fighters) {
     const body = createFighterBody(fighter);
     const skin = createFighterSkin(fighter);

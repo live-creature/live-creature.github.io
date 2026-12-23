@@ -3,18 +3,17 @@
 // samą funkcją (te same gładkie krzywe, kropki jako koła, grubość każdej kreski): ożywiony rysunek
 // wygląda dokładnie jak na kartce, różni się tylko pozą.
 // Oczy (E5-07): mrugnięcie ściska oko wokół jego bieżącego środka wzdłuż kierunku powiek z blinking.js
-// (obraca się razem z głową, nie stoi w pionie ekranu) — kreskę narysowanego oka albo oko dorysowane.
-// Oko dorysowane to otwór w tuszu, przez który widać tło sceny, z obwódką i źrenicą w kolorze tuszu:
+// (obraca się razem z głową, nie stoi w pionie ekranu) — kreskę narysowanego oka albo oko gotowe.
+// Oko gotowe (D-34) to otwór w tuszu, przez który widać tło sceny, z obwódką i źrenicą w kolorze tuszu:
 // jest widoczne także na tuszu ciała i przy każdym zestawie kolorów sceny. Wzrok: źrenica oka
-// dorysowanego i cała kreska oka narysowanego przesuwają się o lookX/lookY z blinking.js.
+// gotowego i cała kreska oka narysowanego przesuwają się o lookX/lookY z blinking.js.
 // Kadr (E6-06): lustro u gościa wpisuje w swoją scenę kadr — widoczną scenę hosta w jednostkach rysunku —
 // żeby gość widział stworka w tym miejscu pola hosta, w którym ten naprawdę jest. U hosta w scenę wpisany
 // jest prostokąt kamery (E8-05, camera.js): przy 100% wielkości to kartka.
 // Wszystko, co klatkowe, jest nadpisywane w miejscu (poza w rig.strokes, stan oczu z blinking.js, kadr
 // lustra) — klatka niczego nie tworzy (§4.4).
 
-import { applySheetTransform, drawStroke } from '../../drawing/canvas.js';
-import { CREATURE_CONFIG } from '../creature-config.js';
+import { applySheetTransform, drawReadyEye, drawStroke } from '../../drawing/canvas.js';
 
 /**
  * Ściska rysowanie wokół środka oka wzdłuż kierunku powiek: macierz I + (otwarcie − 1)·l·lᵀ
@@ -42,21 +41,19 @@ function squeezeAlongLids(ctx, eye) {
  *   style: { color: string },
  *   eyes?: Array<{ strokeIndex: number, x: number, y: number, radius: number, openness: number,
  *     lidX?: number, lidY?: number, lookX?: number, lookY?: number, pupils?: number[] }>,
- *   config?: typeof CREATURE_CONFIG,
  *   frame?: { x: number, y: number, width: number, height: number },
  * }} options wymiary kartki z migawki K-1 (skala stworka), zdeformowane kreski z rig-a,
- *   styl atramentu sceny, stan oczu z blinking.js (aktualizowany w miejscu) i parametry wyglądu oczu;
+ *   styl atramentu sceny i stan oczu z blinking.js (aktualizowany w miejscu);
  *   frame — prostokąt w jednostkach rysunku wpisywany w scenę zamiast kartki (kadr lustra u gościa,
  *   kamera u hosta — obaj nadpisują go w miejscu, renderer czyta przy każdym rysowaniu); bez niego — kartka
  * @returns {{ draw: (ctx: CanvasRenderingContext2D, size: { width: number, height: number }) => void }}
  *   draw pasuje do wywołania z createCanvas: scena w pikselach CSS, kartka (albo kadr) wpisana
  *   i wyśrodkowana.
  */
-export function createCreatureRenderer({ width, height, strokes, style, eyes = [], config = CREATURE_CONFIG, frame }) {
+export function createCreatureRenderer({ width, height, strokes, style, eyes = [], frame }) {
   // Wpisywany prostokąt: kadr lustra, kamera hosta albo kartka. Kamera przy 100% to kartka z rogiem
   // w zerze, a przesunięcie o zero nie zmienia przekształcenia — obraz co do piksela jak przed E8-05.
   const view = frame ?? { width, height };
-  const { outlineFraction, pupilFraction } = config.eyes;
   // Rola kresek narysowanych oczu — raz, nie w klatce: obrys oka albo jego źrenica (blinking.js
   // podaje numery kresek źrenic). Obrys ze źrenicą stoi w miejscu, a patrzy sama źrenica;
   // oko bez źrenicy przesuwa się całe.
@@ -100,7 +97,7 @@ export function createCreatureRenderer({ width, height, strokes, style, eyes = [
           drawStroke(ctx, strokes[i]);
         }
       }
-      // Oczy dorysowane (rysunek ich nie miał), w skali ciała, nad kreskami.
+      // Gotowe oczy, nad kreskami.
       for (let i = 0; i < eyes.length; i += 1) {
         const eye = eyes[i];
         if (eye.strokeIndex >= 0) continue;
@@ -109,25 +106,7 @@ export function createCreatureRenderer({ width, height, strokes, style, eyes = [
           ctx.save();
           squeezeAlongLids(ctx, eye);
         }
-        // Wnętrze: otwór w tuszu — widać przez niego tło sceny, jakie by nie było. Brzeg otworu
-        // leży pod środkiem obwódki: gdyby pokrywał się z jej zewnętrznym brzegiem, wygładzanie
-        // krawędzi zostawiałoby wokół oka cienką jasną kreskę na tuszu ciała.
-        const outline = eye.radius * outlineFraction;
-        const ring = eye.radius - outline / 2;
-        ctx.globalCompositeOperation = 'destination-out';
-        ctx.beginPath();
-        ctx.arc(eye.x, eye.y, ring, 0, 2 * Math.PI);
-        ctx.fill();
-        ctx.globalCompositeOperation = 'source-over';
-        // Obwódka mieści się w promieniu oka, źrenica w środku.
-        ctx.lineWidth = outline;
-        ctx.beginPath();
-        ctx.arc(eye.x, eye.y, ring, 0, 2 * Math.PI);
-        ctx.stroke();
-        // Źrenica przesunięta w stronę spojrzenia (blinking.js trzyma ją wewnątrz obwódki).
-        ctx.beginPath();
-        ctx.arc(eye.x + (eye.lookX ?? 0), eye.y + (eye.lookY ?? 0), eye.radius * pupilFraction, 0, 2 * Math.PI);
-        ctx.fill();
+        drawReadyEye(ctx, eye);
         if (blinking) ctx.restore();
       }
       ctx.restore();

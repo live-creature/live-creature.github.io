@@ -85,6 +85,10 @@ const SAMPLES = [
   ['guest', { type: 'poke', guestId: GUEST_ID, x: 500, y: 400, mode: 'spring', reach: 0, seenAt: 0 }],
   ['guest', { type: 'point', guestId: GUEST_ID, x: 512.3, y: -40 }],
   ['guest', { type: 'point', guestId: GUEST_ID }], // palec zszedł z lustra
+  // Poczekalnia Pojedynku (E15-05): gotowość w obie strony i odmowa hosta.
+  ['guest', { type: 'ready', guestId: GUEST_ID, ready: true }],
+  ['host', { type: 'ready', guestId: GUEST_ID, ready: false }],
+  ['host', { type: 'ready-refused', guestId: GUEST_ID }],
 ];
 
 test('identyfikator gościa: losowy, poprawny i niepowtarzalny', () => {
@@ -132,12 +136,12 @@ test('każdy typ wiadomości przechodzi przez ramkę bez zmian, z wersją protok
 
 test('nadawca wiadomości dobrze zbudowanej, ale nie swojej, nie jest przyjmowany', () => {
   for (const [sender, message] of SAMPLES) {
-    if (['bye', 'ping', 'pong'].includes(message.type)) continue;
+    if (['bye', 'ping', 'pong', 'ready'].includes(message.type)) continue;
     const other = sender === 'guest' ? 'host' : 'guest';
     const result = createMessageDecoder({ sender: other }).decode(encodeMessage(message)[0]);
     assert.equal(result.error, 'wrong-direction', message.type);
   }
-  // Statusy i pożegnanie wolno wysłać obu stronom.
+  // Statusy, pożegnanie i gotowość wolno wysłać obu stronom.
   for (const sender of ['guest', 'host']) {
     const result = createMessageDecoder({ sender }).decode(encodeMessage({ type: 'ping', guestId: GUEST_ID, seq: 7 })[0]);
     assert.equal(result.status, 'message');
@@ -196,6 +200,9 @@ test('błędna wiadomość własna to błąd programu: wysyłanie rzuca TypeErro
     { type: 'poke', guestId: GUEST_ID, x: 1, y: 1, mode: 'push', reach: 10, seenAt: -1 },
     { type: 'point', guestId: GUEST_ID, x: 5 },
     { type: 'point', guestId: GUEST_ID, x: 5, y: Number.NaN },
+    // Gotowość (E15-05).
+    { type: 'ready', guestId: GUEST_ID },
+    { type: 'ready', guestId: GUEST_ID, ready: 1 },
     // Tryb pokoju (E10-03).
     { type: 'welcome', guestId: GUEST_ID, mode: 'Duel' },
     { type: 'welcome', guestId: GUEST_ID, mode: '' },
@@ -294,14 +301,17 @@ test('stworek z sieci (E6-06): pola szkieletu i pozy sprawdzone co do liczby, a 
   const cases = [
     [creature({ skeleton: undefined }), 'migawka i szkielet idą razem'],
     [creature({ alive: false }), 'migawka tylko z żywym stworkiem'],
-    [creature({ drawing: { ...SMALL_DRAWING, strokes: [] }, skeleton: { ...SKELETON, eyes: [] } }), 'stworek z pustego rysunku'],
+    [creature({ drawing: { ...SMALL_DRAWING, strokes: [] }, skeleton: { ...SKELETON, eyes: [] } }), 'stworek z rysunku bez tuszu'],
+    [creature({ drawing: { ...SMALL_DRAWING, strokes: [{ id: 1, points: [120, 300], role: 'eye-spot' }] }, skeleton: { ...SKELETON, eyes: [] } }), 'stworek z rysunku bez tuszu'],
     [creature({ skeleton: eye({ strokeIndex: 5 }) }), 'oko spoza kresek migawki'],
+    [creature({ skeleton: eye({ strokeIndex: -2 }) }), 'nieprawidłowe oko'],
+    [creature({ drawing: { ...SMALL_DRAWING, strokes: [{ id: 3, points: [1, 1], role: 'eye-spot' }, SMALL_DRAWING.strokes[1]] } }), 'oko spoza kresek migawki'],
     [creature({ skeleton: eye({ s: 1.2 }) }), 'nieprawidłowe oko'],
     [creature({ skeleton: eye({ radius: 0 }) }), 'nieprawidłowe oko'],
     [creature({ skeleton: eye({ d: '5' }) }), 'nieprawidłowe oko'],
     [creature({ skeleton: eye({ pupils: [1, , 0] }) }), 'nieprawidłowe oko'], // eslint-disable-line no-sparse-arrays
     [creature({ skeleton: eye({ inner: -1 }) }), 'nieprawidłowe oko'],
-    [creature({ skeleton: { ...SKELETON, eyes: Array(17).fill(SKELETON.eyes[0]) } }), 'nieprawidłowa lista oczu'],
+    [creature({ skeleton: { ...SKELETON, eyes: {} } }), 'nieprawidłowa lista oczu'],
     [creature({ skeleton: { ...SKELETON, spine: [...SKELETON.spine.slice(0, 7), null] } }), 'nieprawidłowy kręgosłup'],
     [creature({ skeleton: { ...SKELETON, spine: Array(130).fill(1) } }), 'nieprawidłowy kręgosłup'],
     [creature({ skeleton: [] }), 'oczekiwano obiektu'],
@@ -328,6 +338,16 @@ test('stworek z sieci (E6-06): pola szkieletu i pozy sprawdzone co do liczby, a 
   const extra = { ...SKELETON, note: 'x', eyes: [{ ...SKELETON.eyes[0], color: 'red' }] };
   const decoded = decoder.decode(creature({ skeleton: extra }));
   assert.deepEqual(decoded.message.skeleton, SKELETON);
+  // Oko to osobna kreska rysunku, więc oczu nie może być więcej niż kresek (K-1).
+  const crowd = { ...SKELETON, eyes: Array(APP_CONFIG.drawing.maxStrokes + 1).fill(SKELETON.eyes[0]) };
+  const crowded = { type: 'creature', guestId: GUEST_ID, alive: true, number: 2, drawing: SMALL_DRAWING, skeleton: crowd };
+  assert.throws(() => encodeMessage(crowded), /nieprawidłowa lista oczu/);
+  // Gotowe oko (D-34) nie wskazuje kreski, a jego znak zostaje w rysunku — lustro liczy kreski bez znaków.
+  const ready = { strokeIndex: -1, s: 0.1, d: 40, radius: 30, pupils: [], inner: 0, pupilRadius: 0 };
+  const drawing = { ...SMALL_DRAWING, strokes: [{ id: 3, points: [400, 260], role: 'eye-spot' }, ...SMALL_DRAWING.strokes] };
+  const { message } = decoder.decode(creature({ drawing, skeleton: { ...SKELETON, eyes: [...SKELETON.eyes, ready] } }));
+  assert.deepEqual(message.skeleton.eyes, [...SKELETON.eyes, ready]);
+  assert.equal(message.drawing.strokes[0].role, 'eye-spot');
   // Poza hosta mieści się w jednej małej ramce: kilkanaście na sekundę nie zatka łącza.
   const spine = Array.from({ length: 14 }, (_, i) => -1234.5 - i * 101.3);
   const girth = Array.from({ length: 7 }, (_, i) => 0.8765 + i * 0.0123);
@@ -400,12 +420,13 @@ test('pełny stan stworka z największym rysunkiem: w częściach, w limicie wia
   const drawing = largestDrawing();
   const skeleton = {
     spine: Array.from({ length: 2 * 64 }, (_, i) => -123456.789 - i),
-    eyes: Array.from({ length: 16 }, (_, i) => ({
+    // Oko to osobna kreska, więc najgorszy rysunek to same własne oczy.
+    eyes: Array.from({ length: drawing.strokes.length }, (_, i) => ({
       strokeIndex: i,
       s: 0.123456789,
       d: -98765.4321,
       radius: 1234.5678,
-      pupils: Array.from({ length: 16 }, (_, k) => 999 - k),
+      pupils: [],
       inner: 1234.5678,
       pupilRadius: 123.456,
     })),

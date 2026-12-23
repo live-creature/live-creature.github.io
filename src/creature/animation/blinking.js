@@ -1,6 +1,5 @@
-// Oczy stworka (E4-05): oczy wybrane z rysunku przez parser (E5-07: wybór poprzedza tam ustalenie
-// głowy) albo dorysowane własne, i mruganie. Gdy rysunek oczu nie ma — stworek dostaje dwa, w skali
-// ciała, przy głowie.
+// Oczy stworka (E4-05) i mruganie. Oczy zaznacza gracz (D-34, eye-marks.js): własne to kreski rysunku, gotowe rysuje
+// aplikacja. Stworek bez zaznaczonych oczu ich nie ma, ale wzrok i mruganie liczą się dalej — to część pozy (K-3).
 // Oczy jadą za szkieletem (rig.locate), więc mrugają i falują razem z ciałem. Mruganie (E5-07):
 //   - powieka opada szybciej, niż się podnosi, a czasem zaraz po mrugnięciu przychodzi drugie;
 //   - odstęp mrugnięć jest losowy (równy wyglądałby mechanicznie); źródło losowości jest
@@ -9,14 +8,17 @@
 //   - powieki zamykają się prostopadle do linii łączącej parę oczu (pojedyncze oko — w pionie
 //     rysunku) i obracają się razem z głową: kierunek jest zapamiętany względem kręgosłupa.
 // Wzrok (E5-07): dokąd oczy patrzą, liczy gaze.js (wskazany punkt, ruch głowy, zerknięcia); tutaj
-// spojrzenie zamienia się na przesunięcie — źrenicy w oku dorysowanym, a całej kreski w oku
+// spojrzenie zamienia się na przesunięcie — źrenicy w oku gotowym, a całej kreski w oku
 // narysowanym (nieznacznie, żeby nie wyjechało z twarzy).
 // Czas pochodzi z zegara symulacji rig-a: zatrzymany stworek nie mruga i nie wodzi wzrokiem.
 // Układ oczu i ich ustawienie w pozie (createEyeLayout) są wspólne z lustrem u gościa (E6-06, D-02):
 // tam powieki i wzrok przychodzą z pozy hosta, a mruganie i gaze.js zostają po stronie hosta.
 
+import { APP_CONFIG } from '../../config/app-config.js';
 import { CREATURE_CONFIG } from '../creature-config.js';
 import { createGaze } from './gaze.js';
+
+const { outlineFraction, pupilFraction } = APP_CONFIG.readyEye;
 
 /** Gładkie przejście 0→1 z zerową prędkością na końcach — powieka nie szarpie. */
 function ease(x) {
@@ -24,26 +26,7 @@ function ease(x) {
 }
 
 /**
- * Oczy stworka w układzie osi (s, d, promień): wybrane z rysunku przez parser, a gdy rysunek oczu
- * nie ma — dwa dorysowane przy głowie (strokeIndex −1). Jedno źródło dla oczu i dla sylwetki
- * do trafienia (rig.js): u chudego stworka dorysowane oczy leżą poza tuszem.
- * @param {import('../creature-parser.js').CreatureDescription} description
- * @param {typeof CREATURE_CONFIG} [config]
- * @returns {ReadonlyArray<{ strokeIndex: number, s: number, d: number, radius: number }>}
- */
-export function chooseEyes(description, config = CREATURE_CONFIG) {
-  if (description.eyes.length > 0) return description.eyes;
-  const { length } = description.axis;
-  const radius = config.eyes.radiusFraction * length;
-  const half = (config.eyes.spacingFraction * length) / 2;
-  return [
-    { strokeIndex: -1, s: config.eyes.placement, d: -half, radius },
-    { strokeIndex: -1, s: config.eyes.placement, d: half, radius },
-  ];
-}
-
-/**
- * Układ oczu (E6-06): oczy wybrane z rysunku albo dorysowane, zasięg ich spojrzenia i kierunek
+ * Układ oczu (E6-06): oczy z opisu postaci (pusta lista — bez oczu), zasięg ich spojrzenia i kierunek
  * zamykania powiek — oraz ustawienie ich w bieżącej pozie. Wspólny dla oczu żywego stworka
  * (createEyes liczy do niego mruganie i wzrok) i lustra u gościa (D-02: powieki i wzrok przychodzą
  * z pozy hosta), więc obie strony mają te same oczy i tak samo je rysują.
@@ -64,8 +47,7 @@ export function chooseEyes(description, config = CREATURE_CONFIG) {
 export function createEyeLayout(description, config = CREATURE_CONFIG) {
   const { axis } = description;
 
-  // Oczy z rysunku wybrał parser; pusta lista znaczy, że trzeba je dorysować.
-  const eyes = chooseEyes(description, config).map(({ strokeIndex, s, d, radius, pupils = [], inner = 0, pupilRadius = 0 }) => ({
+  const eyes = description.eyes.map(({ strokeIndex, s, d, radius, pupils = [], inner = 0, pupilRadius = 0 }) => ({
     strokeIndex,
     // Kreski źrenic narysowanego oka (parser): mrugają razem z nim, a patrzenie przesuwa tylko je.
     pupils,
@@ -81,13 +63,13 @@ export function createEyeLayout(description, config = CREATURE_CONFIG) {
     lidY: 1,
     lookX: 0,
     lookY: 0,
-    // Największe przesunięcie w stronę spojrzenia. Oko dorysowane: źrenica dochodzi do wewnętrznego
+    // Największe przesunięcie w stronę spojrzenia. Oko gotowe: źrenica dochodzi do wewnętrznego
     // brzegu obwódki. Oko narysowane ze źrenicą: źrenica prawie do wewnętrznej krawędzi oka.
     // Oko narysowane bez źrenicy: cała kreska o ułamek swojej grubości — niezależnie od wielkości
     // oka (promień z przekątnej ramki zawyżał to przesunięcie dla kółek; ustalenie audytu E5).
     travel:
       strokeIndex < 0
-        ? radius * (1 - config.eyes.outlineFraction - config.eyes.pupilFraction)
+        ? radius * (1 - outlineFraction - pupilFraction)
         : pupils.length > 0
           ? Math.max(0, inner - pupilRadius) * config.gaze.pupilReach
           : description.strokes[strokeIndex].lineWidth * config.gaze.drawnEyeShift,
@@ -144,16 +126,18 @@ export function createEyeLayout(description, config = CREATURE_CONFIG) {
  *   update: (time: number) => void,
  *   lookAt: (x: number, y: number) => void,
  *   lookAhead: () => void,
+ *   openness: () => number,
  *   gazeX: () => number,
  *   gazeY: () => number,
  *   eyes: Array<{ strokeIndex: number, s: number, d: number, radius: number, x: number, y: number,
  *     dirX: number, dirY: number, openness: number, lidX: number, lidY: number, lookX: number, lookY: number,
  *     travel: number, pupils: number[] }>,
  * }} eyes — stan dla renderera, nadpisywany w miejscu (§4.4): strokeIndex ≥ 0 to oko narysowane
- *   (mrugnięcie ściska jego kreskę i kreski jego źrenic — pupils), -1 — dorysowane; openness
+ *   (mrugnięcie ściska jego kreskę i kreski jego źrenic — pupils), -1 — gotowe; openness
  *   1 → minOpen → 1; lidX/lidY — jednostkowy kierunek, wzdłuż którego powieki ściskają oko;
  *   lookX/lookY — przesunięcie w stronę spojrzenia w jednostkach rysunku, najwyżej o travel:
- *   źrenicy (oko dorysowane albo narysowane ze źrenicą) albo całej kreski (narysowane bez źrenicy).
+ *   źrenicy (oko gotowe albo narysowane ze źrenicą) albo całej kreski (narysowane bez źrenicy).
+ *   Funkcja openness — bieżące otwarcie powiek, wspólne dla wszystkich oczu, także gdy stworek ich nie ma;
  *   lookAt — każe patrzeć na punkt w jednostkach rysunku (zachowania z E6), lookAhead — zwalnia wzrok;
  *   gazeX/gazeY — bieżące spojrzenie, wektor w kole jednostkowym (gaze.js): część pozy dla lustra u gościa
  *   (E6-06), które zamienia je na przesunięcia oczu tym samym układem (createEyeLayout).
@@ -181,15 +165,18 @@ export function createEyes(
   // Odruch: gwałtowna zmiana prędkości węzła kręgosłupa najbliższego oczom to „szarpnięcie głową”.
   // Liczy się zmiana, nie sama prędkość — stworek jadący szybko i równo nie mruga bez przerwy
   // (ustalenie audytu E5).
+  // Bez oczu miarą jest sama głowa (węzeł 0).
   let meanS = 0;
-  for (const eye of eyes) meanS += eye.s;
-  const eyeNode = Math.round((meanS / eyes.length) * (rig.chain.count - 1));
+  for (const eye of eyes) meanS += eye.s / eyes.length;
+  const eyeNode = Math.round(meanS * (rig.chain.count - 1));
   const startleAccel = startleAccelAxes * axis.length;
   // Szturchnięcie rozpoznaje licznik trafień, a nie szarpnięcie: lekkie stuknięcie daleko od głowy rusza nią słabiej
   // niż kroki w marszu (pomiar E12-06), a stworek ma mrugnąć po każdym.
   let seenPokes = rig.pokes?.() ?? 0;
   let headVelX = rig.chain.velocities[2 * eyeNode];
   let headVelY = rig.chain.velocities[2 * eyeNode + 1];
+
+  let openness = 1;
 
   // Wzrok: spojrzenie liczy gaze.js; tutaj trzymamy wskazany punkt i zegar do kroku czasu.
   const gaze = createGaze(config.gaze, { random: gazeRandom });
@@ -216,7 +203,7 @@ export function createEyes(
       seenPokes = pokes;
       if (blinkStart < 0 && time - lastBlinkEnd >= startleRefractoryS && startled) blinkStart = time;
     }
-    let openness = 1;
+    openness = 1;
     if (blinkStart >= 0) {
       const phase = (time - blinkStart) / durationS;
       if (phase >= 1) {
@@ -248,8 +235,13 @@ export function createEyes(
       centerX += eyes[i].x;
       centerY += eyes[i].y;
     }
-    centerX /= eyes.length;
-    centerY /= eyes.length;
+    if (eyes.length > 0) {
+      centerX /= eyes.length;
+      centerY /= eyes.length;
+    } else {
+      centerX = rig.chain.positions[2 * eyeNode];
+      centerY = rig.chain.positions[2 * eyeNode + 1];
+    }
     gaze.update(
       dt,
       velocities[2 * eyeNode] / axis.length,
@@ -281,6 +273,7 @@ export function createEyes(
     lookAhead() {
       hasTarget = false;
     },
+    openness: () => openness,
     gazeX: () => gaze.x,
     gazeY: () => gaze.y,
   };

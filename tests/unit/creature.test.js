@@ -21,6 +21,8 @@ test('rysunek bez kresek to błąd programisty (K-3): OŻYW ma sprawdzić przed 
   assert.throws(() => createCreature(undefined, { container }), TypeError);
   assert.throws(() => createCreature({}, { container }), TypeError);
   assert.throws(() => createCreature({ version: 1, width: 1000, height: 1000, strokes: [] }, { container }), TypeError);
+  const marksOnly = { ...SNAPSHOT, strokes: [{ id: 1, points: [100, 100], lineWidth: 9.5, role: 'eye-spot' }] };
+  assert.throws(() => createCreature(marksOnly, { container }), /kreską tuszu/, 'same znaki gotowych oczu (D-34)');
 });
 
 test('brak kontenera sceny to błąd programisty (K-3)', () => {

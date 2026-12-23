@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseDrawing } from '../../src/creature/creature-parser.js';
 import { createRig } from '../../src/creature/rig.js';
-import { createEyes, chooseEyes } from '../../src/creature/animation/blinking.js';
+import { createEyes } from '../../src/creature/animation/blinking.js';
 import { createPoke } from '../../src/creature/physics/poke.js';
 import { CREATURE_CONFIG } from '../../src/creature/creature-config.js';
 
@@ -31,12 +31,15 @@ function segment(x0, y0, x1, y1, n) {
 }
 
 /** Wąż: pozioma kreska grubości 12 od x = 100 do 900 na y = 500; głowa z lewej, +d w dół. */
-function describeSnake() {
+function describeSnake(...readyEyes) {
   return parseDrawing({
     version: 1,
     width: 1000,
     height: 1000,
-    strokes: [{ id: 1, points: segment(100, 500, 900, 500, 60), lineWidth: 12 }],
+    strokes: [
+      { id: 1, points: segment(100, 500, 900, 500, 60), lineWidth: 12 },
+      ...readyEyes.map((points, i) => ({ id: i + 2, points, lineWidth: 12, role: 'eye-spot' })),
+    ],
   });
 }
 
@@ -112,12 +115,12 @@ test('wnętrze narysowanego obrysu też jest stworkiem, a punkt za obrysem nie',
   assert.ok(stands(rig));
 });
 
-test('dorysowane oczy chudego stworka należą do sylwetki, ale nie wydłużają jej za głowę', () => {
-  // Wąż bez oczu dostaje dwa przy głowie, daleko poza kreską grubości 12 — to najbardziej oczywisty
+test('gotowe oczy chudego stworka należą do sylwetki, ale nie wydłużają jej za głowę', () => {
+  // Wąż z gotowymi oczami przy głowie, daleko poza kreską grubości 12 — to najbardziej oczywisty
   // cel dla palca, a stuknięcie w środek oka chybiało.
-  const description = describeSnake();
+  const description = describeSnake([228, 428], [228, 572]);
   const rig = createRig(description, CALM);
-  const added = chooseEyes(description);
+  const added = description.eyes;
   assert.deepEqual(
     added.map(({ strokeIndex }) => strokeIndex),
     [-1, -1],
@@ -424,11 +427,11 @@ test('odruch mrugania: stuknięty stworek zamyka oczy od razu, gdziekolwiek go d
     for (let frame = 0; frame < 120; frame += 1) {
       rig.update(FRAME_MS);
       eyes.update(rig.time());
-      if (eyes.eyes[0].openness < 1) return rig.time() - start;
+      if (eyes.openness() < 1) return rig.time() - start;
     }
     return Infinity;
   };
-  // Oczy dorysowane przy głowie: 16% osi od góry (y ≈ 228).
+  // Przy głowie: 16% osi od góry (y ≈ 228).
   assert.ok(blinkAfterPoke(497, 228) < 0.1, 'mrugnięcie zaraz po stuknięciu przy głowie');
   assert.ok(blinkAfterPoke(490, 800) < 0.1, 'mrugnięcie po stuknięciu w dolną część ciała');
   assert.equal(blinkAfterPoke(null), Infinity, 'bez stuknięcia nie ma odruchu');

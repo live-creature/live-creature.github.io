@@ -38,14 +38,14 @@ test('rysunek wraca po odświeżeniu: ten sam pokój — te same kreski, kartka 
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const storage = memoryStorage();
   const before = guestDrawing();
-  const kept = keepDrawing(before, { roomCode: 'K7QM', storage });
+  const kept = keepDrawing(before, { key: KEY, roomCode: 'K7QM', storage });
   assert.equal(kept.restored, false, 'w pustej karcie nie ma czego przywracać');
   drawStroke(before, 50, 60);
   drawStroke(before, 200, 300);
   kept.destroy();
 
   const after = createDrawing();
-  const again = keepDrawing(after, { roomCode: 'K7QM', storage });
+  const again = keepDrawing(after, { key: KEY, roomCode: 'K7QM', storage });
   assert.equal(again.restored, true);
   assert.deepEqual(after.snapshot(), before.snapshot());
 });
@@ -54,11 +54,11 @@ test('inny pokój zaczyna od pustej kartki, a zapis poprzedniego zostaje do pier
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const storage = memoryStorage();
   const first = guestDrawing();
-  keepDrawing(first, { roomCode: 'K7QM', storage }).save();
+  keepDrawing(first, { key: KEY, roomCode: 'K7QM', storage }).save();
   drawStroke(first, 10, 10);
 
   const other = createDrawing();
-  const kept = keepDrawing(other, { roomCode: 'AB23', storage });
+  const kept = keepDrawing(other, { key: KEY, roomCode: 'AB23', storage });
   assert.equal(kept.restored, false);
   assert.equal(other.isEmpty, true);
   assert.equal(storage.saved().roomCode, 'K7QM');
@@ -71,7 +71,7 @@ test('zapis po skończonej kresce, najwyżej raz na saveDelayMs; punkty w trakci
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const storage = memoryStorage();
   const drawing = guestDrawing();
-  keepDrawing(drawing, { roomCode: 'K7QM', storage });
+  keepDrawing(drawing, { key: KEY, roomCode: 'K7QM', storage });
   const id = drawing.beginStroke(10, 10);
   for (let i = 1; i <= 50; i += 1) drawing.addPoint(id, 10 + i * 3, 10 + i * 2);
   t.mock.timers.tick(5 * saveDelayMs);
@@ -93,7 +93,7 @@ test('save() zapisuje od razu, także kreskę w trakcie, i odwołuje zaległy za
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const storage = memoryStorage();
   const drawing = guestDrawing();
-  const kept = keepDrawing(drawing, { roomCode: 'K7QM', storage });
+  const kept = keepDrawing(drawing, { key: KEY, roomCode: 'K7QM', storage });
   drawStroke(drawing, 10, 10);
   const id = drawing.beginStroke(300, 300);
   drawing.addPoint(id, 320, 330);
@@ -108,7 +108,7 @@ test('destroy zapisuje zaległą zmianę i kończy śledzenie', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const storage = memoryStorage();
   const drawing = guestDrawing();
-  const kept = keepDrawing(drawing, { roomCode: 'K7QM', storage });
+  const kept = keepDrawing(drawing, { key: KEY, roomCode: 'K7QM', storage });
   drawStroke(drawing, 10, 10);
   kept.destroy();
   assert.equal(storage.writes, 1);
@@ -133,20 +133,20 @@ test('zły zapis w karcie jest pomijany: pusta kartka, bez wyjątku', (t) => {
   ];
   for (const stored of cases) {
     const drawing = createDrawing();
-    const kept = keepDrawing(drawing, { roomCode: 'K7QM', storage: memoryStorage({ [KEY]: stored }) });
+    const kept = keepDrawing(drawing, { key: KEY, roomCode: 'K7QM', storage: memoryStorage({ [KEY]: stored }) });
     assert.equal(kept.restored, false, stored);
     assert.equal(drawing.isEmpty, true, stored);
   }
   assert.equal(warnings.mock.callCount() > 0, true, 'nieprawidłowy rysunek zostawia ślad w dzienniku');
   const drawing = createDrawing();
-  assert.equal(keepDrawing(drawing, { roomCode: 'K7QM', storage: memoryStorage({ [KEY]: JSON.stringify({ roomCode: 'K7QM', drawing: valid }) }) }).restored, true);
+  assert.equal(keepDrawing(drawing, { key: KEY, roomCode: 'K7QM', storage: memoryStorage({ [KEY]: JSON.stringify({ roomCode: 'K7QM', drawing: valid }) }) }).restored, true);
 });
 
 test('bez magazynu albo z magazynem, który rzuca: rysowanie działa, nic nie wraca', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const warnings = t.mock.method(console, 'warn', () => {});
   const none = guestDrawing();
-  const kept = keepDrawing(none, { roomCode: 'K7QM', storage: null });
+  const kept = keepDrawing(none, { key: KEY, roomCode: 'K7QM', storage: null });
   assert.equal(kept.restored, false);
   drawStroke(none, 10, 10);
   kept.save();
@@ -160,10 +160,39 @@ test('bez magazynu albo z magazynem, który rzuca: rysowanie działa, nic nie wr
     },
   };
   const drawing = guestDrawing();
-  const failing = keepDrawing(drawing, { roomCode: 'K7QM', storage: blocked });
+  const failing = keepDrawing(drawing, { key: KEY, roomCode: 'K7QM', storage: blocked });
   assert.equal(failing.restored, false);
   drawStroke(drawing, 10, 10);
   assert.doesNotThrow(() => t.mock.timers.tick(saveDelayMs));
   assert.equal(drawing.strokes.length, 1);
   assert.equal(warnings.mock.callCount(), 1, 'nieudany zapis zgłoszony raz');
+});
+
+test('każdy klucz to osobny rysunek: zawodnik hosta, zawodnik gościa i kartka Zabawy w jednej karcie', () => {
+  const storage = memoryStorage();
+  const saved = ['live-creature.hostFighter', 'live-creature.guestFighter', KEY].map((key, i) => {
+    const drawing = guestDrawing();
+    drawStroke(drawing, 100 * (i + 1), 50);
+    keepDrawing(drawing, { key, roomCode: 'K7QM', storage }).save();
+    return { key, snapshot: drawing.snapshot() };
+  });
+  for (const { key, snapshot } of saved) {
+    const drawing = createDrawing();
+    assert.equal(keepDrawing(drawing, { key, roomCode: 'K7QM', storage }).restored, true);
+    assert.deepEqual(drawing.snapshot(), snapshot, key);
+  }
+});
+
+test('zawodnik hosta nie należy do pokoju: wraca bez kodu, a rysunku z pokoju host nie weźmie za swój', () => {
+  const key = 'live-creature.hostFighter';
+  const storage = memoryStorage();
+  const fighter = guestDrawing();
+  fighter.endStroke(fighter.beginStroke(20, 30, { role: 'head' }));
+  keepDrawing(fighter, { key, storage }).save();
+  const again = createDrawing();
+  assert.equal(keepDrawing(again, { key, storage }).restored, true);
+  assert.deepEqual(again.snapshot(), fighter.snapshot(), 'z rolami części');
+
+  keepDrawing(fighter, { key, roomCode: 'K7QM', storage }).save();
+  assert.equal(keepDrawing(createDrawing(), { key, storage }).restored, false);
 });

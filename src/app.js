@@ -225,7 +225,7 @@ export function startApp(root) {
 function openHostScreen(root, modeModule, { mode, debug = false }) {
   const storage = tabStorage();
   const sound = openScreenSound(storage);
-  const screen = modeModule.openHost(root, { sound });
+  const screen = modeModule.openHost(root, { storage, sound });
   let session = null;
   let unsubscribe = () => {};
   // Droga połączenia z przyjętym gościem (E9-03): w trybie diagnostycznym stoi w miejscu „Gość połączony”, żeby

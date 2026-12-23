@@ -15,7 +15,10 @@
 // fizyki). O tym, czyje polecenia dochodzą do stworka, decyduje play-mode.js — widok przy sterach u gościa tylko
 // wyłącza swoje przyciski trybów.
 
+import { APP_CONFIG } from '../config/app-config.js';
 import { createCanvas, drawStrokes } from '../drawing/canvas.js';
+import { hasEyes } from '../drawing/eye-marks.js';
+import { isInk } from '../drawing/ink.js';
 import { t } from '../i18n/i18n.js';
 import { createDrawer } from './drawer.js';
 import { behaviorLabel, createModeButton, POKE_MODES, pressMode } from './mode-buttons.js';
@@ -159,6 +162,7 @@ export function createHostView(
   // kartce hosta kreska jest proporcjonalnie tak samo gruba jak u gościa.
   const strokeStyle = {
     color: getComputedStyle(view).getPropertyValue('--ink').trim(),
+    roleColors: APP_CONFIG.creatureRoleColors,
   };
   const stage = view.querySelector('.host__stage');
   const sheetHint = view.querySelector('.host__sheet-hint');
@@ -200,13 +204,19 @@ export function createHostView(
   };
   const hostSteersHint = hintVariant(t('host.hostSteers', { animate: t('host.animate') }));
   const guestSteersHint = hintVariant(t('host.guestSteers', { animate: t('host.animate') }));
+  // Same znaki gotowych oczu to jeszcze nie stworek (D-34).
+  const canAnimate = () => drawing.strokes.some(isInk);
+  // Rysunek bez oczu też ożywa: podpowiedź tylko o tym mówi, póki gość może je jeszcze dorysować (D-34).
+  const readyHint = () => (hasEyes(drawing.strokes) ? 'host.animateReady' : 'host.animateNoEyes');
   const showAnimateState = () => {
-    const next = `${drawing.isEmpty ? 'empty' : 'ready'}|${creatureShown}|${guestSteers}`;
+    const ready = canAnimate();
+    const hint = ready ? readyHint() : 'host.animateWaiting';
+    const next = `${hint}|${creatureShown}|${guestSteers}`;
     if (next === animateState) return;
     animateState = next;
-    animateButton.disabled = drawing.isEmpty;
+    animateButton.disabled = !ready;
     if (!creatureShown) {
-      animateHint.textContent = t(drawing.isEmpty ? 'host.animateWaiting' : 'host.animateReady');
+      animateHint.textContent = t(hint);
       return;
     }
     if (hostSteersHint.parentNode !== animateHint) animateHint.replaceChildren(hostSteersHint, guestSteersHint);
@@ -214,7 +224,7 @@ export function createHostView(
     guestSteersHint.classList.toggle('host__hint-off', !guestSteers);
   };
   animateButton.addEventListener('click', () => {
-    if (!drawing.isEmpty) onAnimate?.();
+    if (canAnimate()) onAnimate?.();
   });
 
   // Panel trybów (E6-05, D-06), widoczny tylko przy stworku. Wciśnięty przycisk zachowania to tryb,

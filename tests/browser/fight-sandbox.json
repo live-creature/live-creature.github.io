@@ -10,7 +10,7 @@
       },
       "goto": "./dev/fight-sandbox.html",
       "wait": 500,
-      "eval": "must(fightSandbox.rival() === 'stickman', 'domyślny przeciwnik: patyczak') + '; ' + must(rival('') === '', 'kroki sterowania idą bez przeciwnika') + '; ' + must(document.querySelector('.sandbox__create').disabled && document.querySelector('.sandbox__undo').disabled, 'bez rysunku nie ma czego tworzyć ani cofać') + '; ' + must(document.querySelectorAll('[data-part]').length === 6, 'paleta: pięć części i gotowe oczy')",
+      "eval": "must(fightSandbox.rival() === 'stickman', 'domyślny przeciwnik: patyczak') + '; ' + must(rival('') === '', 'kroki sterowania idą bez przeciwnika') + '; ' + must(document.querySelector('.sandbox__create').disabled && document.querySelector('.sandbox__undo').disabled, 'bez rysunku nie ma czego tworzyć ani cofać') + '; ' + must(document.querySelectorAll('[data-part]').length === 7, 'paleta: sześć części i gotowe oczy')",
       "checkOverflow": true,
       "separate": [
         ".palette",
@@ -272,7 +272,7 @@
     },
     {
       "label": "rysunki testowe: zawodnik albo czytelny powód",
-      "eval": "(async () => { const expected = { stickman: 'spine head arm arm leg leg', squat: 'spine head arm arm leg leg', longArms: 'spine head arm arm leg leg', noArms: 'spine head leg leg', dragon: 'spine head head head leg leg leg leg', fourArmsFourLegs: 'spine head arm arm arm arm leg leg leg leg', detachedArm: '' }; const options = [...document.querySelector('.sandbox__examples').options].map((o) => o.value).filter(Boolean); must(options.join() === Object.keys(expected).join(), 'lista rysunków: ' + options); const seen = []; for (const name of options) { const text = load(name); must(roles() === expected[name], name + ': ' + roles()); await frames2(); must((inkGrid('.pane--scene') !== null) === (expected[name] !== ''), name + ': obraz areny'); must(expected[name] !== '' || /Ręka nie łączy się/.test(text), name + ': ' + text); seen.push(name); } return seen.join(', '); })()"
+      "eval": "(async () => { const expected = { stickman: 'spine head arm arm leg leg', squat: 'spine head arm arm leg leg', roundBody: 'spine head arm arm leg leg', longArms: 'spine head arm arm leg leg', noArms: 'spine head leg leg', dragon: 'spine head head head leg leg leg leg', fourArmsFourLegs: 'spine head arm arm arm arm leg leg leg leg', detachedArm: '' }; const options = [...document.querySelector('.sandbox__examples').options].map((o) => o.value).filter(Boolean); must(options.join() === Object.keys(expected).join(), 'lista rysunków: ' + options); const seen = []; for (const name of options) { const text = load(name); must(roles() === expected[name], name + ': ' + roles()); await frames2(); must((inkGrid('.pane--scene') !== null) === (expected[name] !== ''), name + ': obraz areny'); must(expected[name] !== '' || /Ręka nie łączy się/.test(text), name + ': ' + text); seen.push(name); } return seen.join(', '); })()"
     },
     {
       "label": "smok w rentgenie",

@@ -66,6 +66,21 @@ test('starcie od dotknięcia do puszczenia to jedna czynność; cofnięcie przyw
   assert.equal(history.canUndo, false);
 });
 
+test('gotowe oko (D-34) cofa się jak kreska, a starte wraca całe — z miejscem, wielkością i rolą', () => {
+  const { drawing, history } = setup();
+  const eye = drawing.beginStroke(300, 300, { lineWidth: 9.5, role: APP_CONFIG.eyeSpotRole });
+  for (const [x, y] of [[400, 300], [400, 400], [300, 400]]) drawing.addPoint(eye, x, y);
+  drawing.endStroke(eye);
+  const drawn = picture(drawing);
+  erase(history, [360, 360, 380, 360]); // środek kółka: żadna jego kreska nie jest pod gumką
+  assert.equal(drawing.isEmpty, true);
+  history.undo();
+  assert.deepEqual(picture(drawing), drawn);
+  history.undo();
+  assert.equal(drawing.isEmpty, true);
+  assert.equal(history.canUndo, false);
+});
+
 test('cofanie kolejnych starć przywraca każdy wcześniejszy stan — także kawałki pocięte drugi raz', () => {
   const { drawing, history } = setup();
   draw(drawing, [0, 500, 1000, 500]);

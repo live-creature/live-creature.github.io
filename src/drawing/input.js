@@ -32,19 +32,24 @@ const SURFACE_STYLE = Object.freeze({ touchAction: 'none', userSelect: 'none' })
 /**
  * Podpina rysowanie do elementu kartki (płótna wypełniającego kartkę).
  * @param {HTMLElement} element
- * @param {ReturnType<typeof import('./strokes.js').createDrawing>} drawing
- * @param {{ minSpacingPx?: number, lineWidth?: () => number, role?: () => string | undefined, eraser?: EraserHandlers }} [options]
+ * @param {Pick<ReturnType<typeof import('./strokes.js').createDrawing>,
+ *   'width' | 'height' | 'beginStroke' | 'addPoint' | 'endStroke'>} drawing model rysunku albo pióro z limitem tuszu, które
+ *   ma to samo wejście (ink.js)
+ * @param {{ minSpacingPx?: number, lineWidth?: () => number, role?: () => string | undefined, allowed?: () => boolean,
+ *   eraser?: EraserHandlers }} [options]
  *   minSpacingPx — najmniejszy odstęp punktów w pikselach ekranu (smoothing.js); lineWidth — grubość pióra
  *   w jednostkach rysunku, czytana na początku każdej kreski (bez niej kreska ma grubość domyślną modelu);
  *   role — rola nowej kreski (K-1): część ciała wybrana na kartce zawodnika (D-24), czytana jak grubość;
  *   bez niej kreska nie ma roli (Zabawa, D-03);
+ *   allowed — czy wolno zacząć kreskę, pytane przy każdym dotknięciu piórem: kartka zawodnika bez wybranej części
+ *   nie rysuje (D-24), a dlaczego, mówi ten, kto odmawia; gumki to nie dotyczy;
  *   eraser — gumka (np. historia z history.js); bez niej wejście tylko rysuje
  * @returns {{ destroy: () => void }}
  */
 export function attachPointerInput(
   element,
   drawing,
-  { minSpacingPx = APP_CONFIG.drawing.minPointSpacingPx, lineWidth, role, eraser } = {},
+  { minSpacingPx = APP_CONFIG.drawing.minPointSpacingPx, lineWidth, role, allowed, eraser } = {},
 ) {
   let pointerId = null; // wskaźnik, który teraz rysuje albo ściera
   let pointerType = ''; // jego rodzaj: mouse, touch albo pen
@@ -112,6 +117,7 @@ export function attachPointerInput(
       eraserAt = [x, y];
       eraser.along([x, y, x, y], event.pointerType);
     } else {
+      if (allowed && !allowed()) return;
       const id = drawing.beginStroke(x, y, { lineWidth: lineWidth?.(), role: role?.() });
       if (id === null) return;
       strokeId = id;

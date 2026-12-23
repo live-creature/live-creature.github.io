@@ -17,7 +17,6 @@ import { createBreathing } from './animation/breathing.js';
 import { createSquashStretch } from './animation/squash-stretch.js';
 import { createSway } from './animation/sway.js';
 import { lifeTempo } from './animation/tempo.js';
-import { chooseEyes } from './animation/blinking.js';
 import { createBody } from './body.js';
 import { createAim } from './physics/aim.js';
 import { CREATURE_CONFIG } from './creature-config.js';
@@ -72,12 +71,12 @@ import { outlineSupports } from './physics/supports.js';
  *   względem rysunku i zakres między ścianami.
  */
 export function createRig(description, config = CREATURE_CONFIG) {
-  // Cel szturchnięcia to tusz i dorysowane oczy (rysunek bez oczu): u chudego stworka leżą poza tuszem, a to
-  // najbardziej oczywisty cel dla palca. Wpisane jako punkty brzegu koła, gęściej niż pasma sylwetki, z zerową
+  // Cel szturchnięcia to tusz i gotowe oczy (D-34): mogą leżeć poza tuszem, a to najbardziej oczywisty cel dla palca.
+  // Wpisane jako punkty brzegu koła, gęściej niż pasma sylwetki, z zerową
   // grubością kreski — grubość wydłużałaby sylwetkę za głową i ogonem.
   const targets = [...description.strokes];
-  const addedEyes = chooseEyes(description, config).filter(({ strokeIndex }) => strokeIndex < 0);
-  for (const eye of addedEyes) {
+  const readyEyes = description.eyes.filter(({ strokeIndex }) => strokeIndex < 0);
+  for (const eye of readyEyes) {
     const pins = [];
     for (let k = -4; k <= 4; k += 1) {
       const s = eye.s + (k / 4) * (eye.radius / description.axis.length);
@@ -105,8 +104,8 @@ export function createRig(description, config = CREATURE_CONFIG) {
           axis: description.axis,
           strokes: targets,
           supports: outlineSupports(description.strokes, config.body.supports),
-          // Dorysowane oczy wystają poza tusz: bez tego przy ścianie brzeg sceny je ucinał (pomiar E12-05).
-          guards: addedEyes,
+          // Gotowe oczy wystają poza tusz: bez tego przy ścianie brzeg sceny je ucinał (pomiar E12-05).
+          guards: readyEyes,
           maxBend,
         },
       ],
@@ -230,8 +229,9 @@ export function createRig(description, config = CREATURE_CONFIG) {
   const fittedFrame = { minX: 0, minY: 0, maxX: 0, maxY: 0 }; // bez alokacji w kroku fizyki (§4.4)
 
   /**
-   * Ramka tuszu ciała o mnożniku grubości `girth` (1 — ciało z rysunku) w miejscu z rysunku: tusz
-   * odsunięty w poprzek osi rośnie o (girth − 1) swojego zasięgu, w każdą stronę osobno. Pisana do out.
+   * Ramka ciała o mnożniku grubości `girth` (1 — ciało z rysunku) w miejscu z rysunku: tusz odsunięty w poprzek
+   * osi rośnie o (girth − 1) swojego zasięgu, w każdą stronę osobno, a gotowe oczy, które mogą wystawać poza niego,
+   * odsuwają się razem z nim. Pisana do out.
    */
   function frameFor(girth, out = { minX: 0, minY: 0, maxX: 0, maxY: 0 }) {
     const extra = girth - 1;
@@ -240,6 +240,16 @@ export function createRig(description, config = CREATURE_CONFIG) {
     out.minY = bounds.minY - extra * reachLowY;
     out.maxX = bounds.maxX + extra * reachHighX;
     out.maxY = bounds.maxY + extra * reachHighY;
+    const { headX, headY, dirX, dirY, normX, normY, length } = description.axis;
+    for (let i = 0; i < readyEyes.length; i += 1) {
+      const { s, d, radius } = readyEyes[i];
+      const x = headX + s * length * dirX + d * girth * normX;
+      const y = headY + s * length * dirY + d * girth * normY;
+      out.minX = Math.min(out.minX, x - radius);
+      out.minY = Math.min(out.minY, y - radius);
+      out.maxX = Math.max(out.maxX, x + radius);
+      out.maxY = Math.max(out.maxY, y + radius);
+    }
     return out;
   }
 
@@ -252,22 +262,14 @@ export function createRig(description, config = CREATURE_CONFIG) {
     }
     if (widest === fittedGirth) return;
     fittedGirth = widest;
-    frameFor(widest, fittedFrame);
     fitWalk(widest);
   }
 
-  /** Zakres marszu: ramka tuszu razem z dorysowanymi oczami, które mogą wystawać poza nią. */
+  /** Zakres marszu dla ciała o tym mnożniku grubości. */
   function fitWalk(girth) {
-    const { headX, dirX, normX, length } = description.axis;
-    let { minX, maxX } = fittedFrame;
-    for (const { s, d, radius } of addedEyes) {
-      const x = headX + s * length * dirX + d * girth * normX;
-      minX = Math.min(minX, x - radius);
-      maxX = Math.max(maxX, x + radius);
-    }
-    stride.setFrame(minX, maxX, fittedFrame.maxY - fittedFrame.minY);
+    frameFor(girth, fittedFrame);
+    stride.setFrame(fittedFrame.minX, fittedFrame.maxX, fittedFrame.maxY - fittedFrame.minY);
   }
-  frameFor(1, fittedFrame);
   fitWalk(1);
 
   // Falowanie tylko odkształca ciało (body.flex): nie przesuwa go ani nie przechyla. Poziom pokrętła idzie przez

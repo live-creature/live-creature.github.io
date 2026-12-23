@@ -12,8 +12,13 @@
 //    więc z dala od cięcia kreska wygląda dokładnie tak samo; zmienia się tylko łuk przy samym cięciu.
 // 2. Ponowne cięcie kawałka niczego w nim nie przesuwa — kreska nie „wygładza się” z każdym ruchem gumki.
 // Krzywa ścina rogi łamanej o ułamek odstępu punktów; przy zasięgu gumki to niezauważalne.
+//
+// Gotowe oko (D-34) znika w całości, gdy gumka dotknie jego obwódki. Gracz widzi oko, a nie kreskę, która je wskazała:
+// pocięta kreska przesuwałaby je i zmieniała jego wielkość.
 
 import { APP_CONFIG } from '../config/app-config.js';
+import { readyEyeOf } from './eye-marks.js';
+import { isInk } from './ink.js';
 
 const { coordinateDecimals, eraserRadius } = APP_CONFIG.drawing;
 
@@ -164,17 +169,24 @@ export function eraseFromStroke(points, path, reach) {
   return pieces;
 }
 
+// Oko to dla gumki kropka wielkości oka: znika cała albo wcale.
+const eraseReadyEye = (eye, path, radius) => eraseFromStroke([eye.x, eye.y], path, radius + eye.radius);
+
 /**
  * Kreski dotknięte gumką przesuniętą po odcinku drogi, z kawałkami, które z nich zostają.
- * @param {ReadonlyArray<{ id: number, points: ReadonlyArray<number>, lineWidth: number }>} strokes kreski K-1
+ * @param {ReadonlyArray<{ id: number, points: ReadonlyArray<number>, lineWidth: number, role?: string }>} strokes
+ *   kreski K-1
  * @param {readonly [number, number, number, number]} path odcinek drogi gumki [ax, ay, bx, by]
  * @param {number} [radius] promień gumki w jednostkach rysunku
- * @returns {Array<{ id: number, pieces: number[][] }>} w kolejności kresek; pieces jak w eraseFromStroke
+ * @returns {Array<{ id: number, pieces: number[][] }>} w kolejności kresek; pieces jak w eraseFromStroke, a dla
+ *   gotowego oka zawsze pusta lista
  */
 export function findErasures(strokes, path, radius = DEFAULT_RADIUS) {
   const found = [];
   for (const stroke of strokes) {
-    const pieces = eraseFromStroke(stroke.points, path, radius + stroke.lineWidth / 2);
+    const pieces = isInk(stroke)
+      ? eraseFromStroke(stroke.points, path, radius + stroke.lineWidth / 2)
+      : eraseReadyEye(readyEyeOf(stroke), path, radius);
     if (pieces) found.push({ id: stroke.id, pieces });
   }
   return found;

@@ -7,13 +7,17 @@
 // zamknięciem widoku nie idzie do hosta). Nic nie robi przy imporcie (§4.1).
 
 import { playAnimate } from '../audio/sounds.js';
-import { keepDrawing } from '../drawing/drawing-storage.js';
+import { isInk } from '../drawing/ink.js';
 import { createDrawing } from '../drawing/strokes.js';
 import { BEHAVIOR_NAMES, createCreature, createCreatureMirror } from '../creature/creature.js';
 import { createGuestCreatureSession, createHostCreatureSession } from '../network/creature-session.js';
 import { createGuestView } from '../ui/guest-ui.js';
 import { createHostView } from '../ui/host-ui.js';
 import { createPageClock } from './page-clock.js';
+import { keepInTab } from './tab-drawing.js';
+
+// Rysunek gościa Zabawy w pamięci karty; zawodnicy Pojedynku mają własne klucze (fight-mode.js).
+const DRAWING_KEY = 'live-creature.guestDrawing';
 
 // Zegar strony dla stworka i jego sesji (E7-00): klatki silnika, takt póz hosta i klatki pompy punktu gościa. Nie staje,
 // gdy okna nie widać (page-clock.js, E12-06). Sesja stworka i silnik nie znają przeglądarki — dostają go stąd, a w testach
@@ -64,7 +68,7 @@ export function openHost(root, { sound }) {
     // powstał — rysunek, którego silnik nie przyjął, zostawia scenę bez zmian. Nowy stworek wita się dźwiękiem
     // ożywienia (E8-02): kliknięcie OŻYW jest gestem, więc zagra nawet jako pierwszy dźwięk na ekranie.
     onAnimate: () => {
-      if (drawing.isEmpty || !creatures.animate(drawing.snapshot())) return;
+      if (!drawing.strokes.some(isInk) || !creatures.animate(drawing.snapshot())) return;
       view.setCreatureVisible(true);
       playAnimate(sound.audio);
     },
@@ -127,13 +131,12 @@ export function openHost(root, { sound }) {
  *   destroy: () => void,
  * }} drawing — rysunek gościa, który połączenie wysyła hostowi; attach — sesja stworka słucha połączenia i przez nie
  *   wysyła (odpięcie w wyniku); setStatus, showNotice, hideNotice — stan połączenia nad kartką (podaje app.js);
- *   stop — koniec sesji stworka i zapisu przy ukryciu strony, przed zamknięciem połączenia; destroy — ostatni zapis
- *   rysunku i koniec widoku
+ *   stop — koniec sesji stworka, przed zamknięciem połączenia; destroy — ostatni zapis rysunku i koniec widoku
  */
 export function openGuest(root, { roomCode, storage, sound }) {
   const drawing = createDrawing();
   // Rysunek tej karty sprzed odświeżenia (D-05) — zanim powstanie widok i połączenie, które wyśle go hostowi.
-  const kept = keepDrawing(drawing, { roomCode, storage });
+  const kept = keepInTab(drawing, { key: DRAWING_KEY, roomCode, storage });
 
   // Widok powstaje pierwszy: lustro i stery sięgają po sesję stworka dopiero przy zdarzeniu.
   const view = createGuestView(root, {
@@ -166,15 +169,6 @@ export function openGuest(root, { roomCode, storage, sound }) {
     announceCreature: () => playAnimate(sound.audio),
   });
 
-  // Ukrycie karty i odświeżenie zapisują rysunek od razu: ukrytą kartę Android może wyrzucić z pamięci bez kolejnego
-  // zdarzenia. Powrót na kartę obsługuje app.js (ponowna próba połączenia).
-  const saveNow = () => kept.save();
-  const onVisibility = () => {
-    if (document.visibilityState !== 'visible') saveNow();
-  };
-  window.addEventListener('pagehide', saveNow);
-  document.addEventListener('visibilitychange', onVisibility);
-
   return {
     drawing,
     attach: (connection) => creatures.attach(connection),
@@ -182,8 +176,6 @@ export function openGuest(root, { roomCode, storage, sound }) {
     showNotice: view.showNotice,
     hideNotice: view.hideNotice,
     stop() {
-      window.removeEventListener('pagehide', saveNow);
-      document.removeEventListener('visibilitychange', onVisibility);
       // Czekająca klatka pompy i lustro (jego pętla, §4.4) kończą się, zanim zniknie widok, a sesja zamknięta przez
       // własny koniec nie rusza już widoku.
       creatures.destroy();

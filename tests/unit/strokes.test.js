@@ -117,7 +117,7 @@ test('nieprawidłowa rola to błąd programu', () => {
 
 test('części ciała zawodnika z konfiguracji (D-24) to poprawne role K-1, każda w innym kolorze', () => {
   const parts = Object.entries(APP_CONFIG.fighterPartColors);
-  assert.deepEqual(parts.map(([role]) => role), ['head', 'spine', 'arm', 'leg', 'eye']);
+  assert.deepEqual(parts.map(([role]) => role), ['head', 'spine', 'body', 'arm', 'leg', 'eye']);
   const drawing = createDrawing();
   for (const [role] of parts) drawing.beginStroke(5, 5, { role });
   assert.deepEqual(drawing.snapshot().strokes.map((stroke) => stroke.role), parts.map(([role]) => role));

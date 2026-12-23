@@ -760,12 +760,14 @@ export function createGuestSession({ guestId = createGuestId(), drawing: initial
     },
 
     /**
-     * Wysyła wiadomość do hosta; `guestId` dopisuje sesja.
+     * Wysyła wiadomość do hosta; `guestId` dopisuje sesja. Host dostaje ją po wszystkich wcześniejszych zmianach
+     * rysunku — także tych, które czekały na wolne łącze — więc wiadomość może mówić coś o rysunku („Gotowy”).
      * @param {{ type: string, [field: string]: unknown }} message
      * @returns {boolean} false przed powitaniem i po rozłączeniu
      */
     send(message) {
       if (state !== 'connected') return false;
+      transport?.sendPending();
       return sendOver(link, { ...message, guestId });
     },
 

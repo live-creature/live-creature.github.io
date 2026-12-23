@@ -1,0 +1,455 @@
+{
+  "signaling": true,
+  "prelude": "/* Oczy w Zabawie (E15-06, D-34): host to strona, a gość — ramka <iframe> na niej, jak w live-drawing.json. Oczy sprawdza się na obrazie: wzór otworów w tuszu to liczba zamkniętych pustych miejsc (wnętrze ciała, wnętrze własnego oka, otwór gotowego oka wokół źrenicy) — ta sama na kartce, w podglądzie hosta, u stworka i w lustrze, a przy mrugnięciu otwór gotowego oka znika na chwilę. */ window.GUEST_ID_KEY = 'live-creature.guestId'; window.q = (s) => document.querySelector(s); window.waitUntil = (check, what, ms = 12000) => new Promise((done, fail) => { const start = Date.now(); const tick = () => { let ok = false; try { ok = check(); } catch {} if (ok) done(Date.now() - start); else if (Date.now() - start > ms) fail(new Error('nie doczekałem się: ' + what)); else setTimeout(tick, 50); }; tick(); }); window.hostState = () => q('.host__status [role=status]')?.dataset.state; window.guestFrame = () => q('iframe[name=g1]'); window.guestDoc = () => guestFrame()?.contentDocument; window.guestState = () => guestDoc()?.querySelector('.guest__status [role=status]')?.dataset.state; window.openGuest = (code) => { sessionStorage.removeItem(GUEST_ID_KEY); sessionStorage.removeItem('live-creature.guestDrawing'); const f = document.createElement('iframe'); f.name = 'g1'; f.src = './?room=' + code + '&mode=play'; f.style.cssText = 'position:fixed;top:16px;right:16px;width:360px;height:620px;border:0;z-index:10;box-shadow:0 0 0 2px #556'; document.body.append(f); }; /* Porównanie kartek: obie zmniejszone do tej samej siatki (proporcje kartki hosta). Komórka wyraźnie z tuszem po jednej stronie i wyraźnie pusta po drugiej to różnica; krawędzie kresek (wygładzanie) się nie liczą. */ window.hostCanvas = () => q('.host__sheet canvas'); window.hostCanvas = () => q('.host__sheet canvas'); window.guestCanvas = () => guestDoc().querySelector('.guest__sheet canvas'); window.gq = (s) => guestDoc().querySelector(s); window.expect = (what, got, want) => { if (got !== want) throw new Error(what + ': ' + got + ' zamiast ' + want); }; window.pause = (ms) => new Promise((done) => setTimeout(done, ms)); window.creatureCanvas = () => q('.host__creature canvas'); window.mirrorCanvas = () => gq('.guest__creature canvas'); window.copyOf = (canvas) => { const t = document.createElement('canvas'); t.width = canvas.width; t.height = canvas.height; const g = t.getContext('2d', { willReadFrequently: true }); g.drawImage(canvas, 0, 0); return g.getImageData(0, 0, t.width, t.height); }; /* Kolor w punkcie kartki (ułamki) albo null, gdy widać papier. */ window.colorAt = (canvas, fx, fy) => { const { width, height, data } = copyOf(canvas); const i = 4 * (Math.round(fy * height) * width + Math.round(fx * width)); return data[i + 3] < 128 ? null : '#' + [0, 1, 2].map((k) => data[i + k].toString(16).padStart(2, '0')).join(''); }; /* Zamknięte puste miejsca w tuszu: spójne obszary bez tuszu, które nie dochodzą do brzegu płótna; najmniejsze (kilka pikseli) to szczeliny wygładzania. */ window.holeSizes = (canvas) => { const { width: w, height: h, data } = copyOf(canvas); const seen = new Uint8Array(w * h); const stack = []; const sizes = []; for (let start = 0; start < w * h; start += 1) { if (seen[start] || data[start * 4 + 3] > 100) continue; let size = 0, edge = false; seen[start] = 1; stack.push(start); while (stack.length) { const i = stack.pop(); size += 1; const x = i % w, y = (i - x) / w; if (x === 0 || y === 0 || x === w - 1 || y === h - 1) edge = true; for (const [n, ok] of [[i - 1, x > 0], [i + 1, x < w - 1], [i - w, y > 0], [i + w, y < h - 1]]) if (ok && !seen[n] && data[n * 4 + 3] <= 100) { seen[n] = 1; stack.push(n); } } if (!edge && size > 12) sizes.push(size); } return sizes.sort((a, b) => b - a); }; window.holes = (canvas) => holeSizes(canvas).length; /* Ile pikseli mają razem otwory oczu: wszystkie poza największym, czyli wnętrzem ciała. */ window.eyeOpening = (canvas) => holeSizes(canvas).slice(1).reduce((sum, size) => sum + size, 0); window.bothHoles = () => holes(guestCanvas()) + '/' + holes(hostCanvas()); window.expectHoles = async (count, what) => { await waitUntil(() => bothHoles() === count + '/' + count, what + ' (otwory gość/host: ' + count + '/' + count + ')', 4000).catch((error) => { throw new Error(error.message + ', jest ' + bothHoles()); }); return bothHoles(); }; window.chosen = () => [...guestDoc().querySelectorAll('.palette__part[aria-pressed=true]')].map((b) => b.dataset.part).join(','); window.message = () => gq('.sheet__message').textContent; window.NO_EYES = 'No eyes yet. Want to add some?'; window.hostHint = () => q('.host__hint').textContent;",
+  "steps": [
+    {
+      "label": "host tworzy pokój",
+      "viewport": {
+        "width": 1600,
+        "height": 720,
+        "dpr": 1,
+        "mobile": false
+      },
+      "goto": "./",
+      "eval": "(async () => { q('.start__create').click(); await waitUntil(() => hostState() === 'waiting', 'pokoju hosta'); window.roomCode = q('.room__code').textContent; if (!q('.host__stage').hidden) throw new Error('kartka widoczna przed gościem'); return 'pokój ' + roomCode; })()",
+      "checkOverflow": true,
+      "separate": [
+        ".host__panel",
+        ".host__sheet",
+        ".host__actions"
+      ]
+    },
+    {
+      "label": "gość dołącza: paleta z ciałem, własnymi i gotowymi oczami, wybrane ciało",
+      "eval": "(async () => { openGuest(roomCode); await waitUntil(() => guestState() === 'connected' && hostState() === 'connected' && !q('.host__stage').hidden, 'połączenia'); expect('paleta', [...guestDoc().querySelectorAll('.palette__part')].map((b) => b.dataset.part + '=' + b.textContent).join(' | '), 'body=Body | eye=Draw eyes | eye-spot=Googly eyes'); expect('wybrane', chosen(), 'body'); const r = gq('.guest__sheet').getBoundingClientRect(); return 'kartka ' + Math.round(r.width) + '×' + Math.round(r.height); })()",
+      "checkOverflow": true,
+      "separate": [
+        ".host__panel",
+        ".host__sheet",
+        ".host__actions",
+        "iframe[name=g1]"
+      ]
+    },
+    {
+      "label": "same gotowe oczy to jeszcze nie stworek: OŻYW czeka na ciało",
+      "pointer": [
+        {
+          "type": "mouse",
+          "frame": "iframe[name=g1]",
+          "target": ".palette__part[data-part=eye-spot]",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        }
+      ],
+      "eval": "(() => { expect('wybrane', chosen(), 'eye-spot'); expect('zdanie', message(), 'Tap for an eye, circle for a big one'); return message(); })()"
+    },
+    {
+      "label": "stuknięcie: oko widać od razu na kartce i u hosta",
+      "pointer": {
+        "type": "mouse",
+        "frame": "iframe[name=g1]",
+        "target": ".guest__sheet canvas",
+        "path": [
+          [
+            0.42,
+            0.3
+          ]
+        ]
+      },
+      "eval": "(async () => { await expectHoles(1, 'jednego oka na obu kartkach'); expect('zdanie po pierwszym oku', message(), ''); for (const [name, c] of [['gość', guestCanvas()], ['host', hostCanvas()]]) { expect('źrenica: ' + name, colorAt(c, 0.42, 0.3), '#1b1d22'); expect('papier wokół źrenicy: ' + name, colorAt(c, 0.42 + 0.018, 0.3), null); expect('obwódka: ' + name, colorAt(c, 0.42 + 0.0267, 0.3), '#1b1d22'); } if (!q('.host__animate').disabled) throw new Error('OŻYW czynny bez ciała'); return 'oko 1/1, OŻYW nieczynny'; })()"
+    },
+    {
+      "label": "„Wyczyść”: nowy stworek zaczyna od ciała",
+      "eval": "(async () => { gq('.guest__clear').click(); gq('dialog.confirm button[value=confirm]').click(); await waitUntil(() => !gq('dialog.confirm')?.open, 'zamknięcia okna'); await expectHoles(0, 'pustej kartki'); expect('wybrane', chosen(), 'body'); return 'kartka pusta, wybrane ciało'; })()"
+    },
+    {
+      "label": "ciało atramentem: OŻYW czynny",
+      "pointer": {
+        "type": "mouse",
+        "frame": "iframe[name=g1]",
+        "target": ".guest__sheet canvas",
+        "path": [
+          [
+            0.77,
+            0.4
+          ],
+          [
+            0.7537,
+            0.5026
+          ],
+          [
+            0.7068,
+            0.5928
+          ],
+          [
+            0.635,
+            0.6598
+          ],
+          [
+            0.5469,
+            0.6954
+          ],
+          [
+            0.4531,
+            0.6954
+          ],
+          [
+            0.365,
+            0.6598
+          ],
+          [
+            0.2932,
+            0.5928
+          ],
+          [
+            0.2463,
+            0.5026
+          ],
+          [
+            0.23,
+            0.4
+          ],
+          [
+            0.2463,
+            0.2974
+          ],
+          [
+            0.2932,
+            0.2072
+          ],
+          [
+            0.365,
+            0.1402
+          ],
+          [
+            0.4531,
+            0.1046
+          ],
+          [
+            0.5469,
+            0.1046
+          ],
+          [
+            0.635,
+            0.1402
+          ],
+          [
+            0.7068,
+            0.2072
+          ],
+          [
+            0.7537,
+            0.2974
+          ],
+          [
+            0.77,
+            0.4
+          ]
+        ],
+        "steps": 6
+      },
+      "eval": "(async () => { await expectHoles(1, 'ciała'); expect('kolor ciała', colorAt(guestCanvas(), 0.77, 0.4), '#1b1d22'); await waitUntil(() => !q('.host__animate').disabled, 'czynnego OŻYW', 3000); expect('podpowiedź OŻYW', hostHint(), 'No eyes yet, but you can bring it to life anyway.'); expect('zdanie zaraz po kresce', message(), ''); return bothHoles(); })()"
+    },
+    {
+      "label": "przerwa w rysowaniu: kartka przypomina o oczach, a OŻYW dalej działa",
+      "eval": "(async () => { const ms = await waitUntil(() => message() === NO_EYES, 'przypomnienia o oczach', 7000); const m = gq('.sheet__message').getBoundingClientRect(), s = gq('.guest__stage').getBoundingClientRect(); if (m.height > 50 || m.left < s.left || m.right > s.right) throw new Error('zdanie ' + Math.round(m.width) + '×' + Math.round(m.height) + ' px nie mieści się w jednym wierszu sceny'); if (q('.host__animate').disabled) throw new Error('OŻYW nieczynny bez oczu'); return 'przypomnienie po ' + ms + ' ms, ' + Math.round(m.width) + '×' + Math.round(m.height) + ' px'; })()",
+      "shot": "eyes-reminder"
+    },
+    {
+      "label": "własne oko ze źrenicą: w kolorze oczu u gościa i u hosta",
+      "pointer": [
+        {
+          "type": "mouse",
+          "frame": "iframe[name=g1]",
+          "target": ".palette__part[data-part=eye]",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        },
+        {
+          "type": "mouse",
+          "frame": "iframe[name=g1]",
+          "target": ".guest__sheet canvas",
+          "path": [
+            [
+              0.45,
+              0.3
+            ],
+            [
+              0.4441,
+              0.3201
+            ],
+            [
+              0.4274,
+              0.3362
+            ],
+            [
+              0.4034,
+              0.3451
+            ],
+            [
+              0.3766,
+              0.3451
+            ],
+            [
+              0.3526,
+              0.3362
+            ],
+            [
+              0.3359,
+              0.3201
+            ],
+            [
+              0.33,
+              0.3
+            ],
+            [
+              0.3359,
+              0.2799
+            ],
+            [
+              0.3526,
+              0.2638
+            ],
+            [
+              0.3766,
+              0.2549
+            ],
+            [
+              0.4034,
+              0.2549
+            ],
+            [
+              0.4274,
+              0.2638
+            ],
+            [
+              0.4441,
+              0.2799
+            ],
+            [
+              0.45,
+              0.3
+            ]
+          ],
+          "steps": 4
+        },
+        {
+          "type": "mouse",
+          "frame": "iframe[name=g1]",
+          "target": ".guest__sheet canvas",
+          "path": [
+            [
+              0.39,
+              0.3
+            ]
+          ]
+        }
+      ],
+      "eval": "(async () => { await expectHoles(2, 'własnego oka'); for (const c of [guestCanvas(), hostCanvas()]) { expect('własne oko', colorAt(c, 0.45, 0.3), '#a3268f'); expect('własna źrenica', colorAt(c, 0.39, 0.3), '#a3268f'); expect('ciało', colorAt(c, 0.77, 0.4), '#1b1d22'); } expect('zdanie przy oku', message(), ''); expect('podpowiedź OŻYW', hostHint(), \"Bring the guest's drawing to life.\"); return bothHoles(); })()"
+    },
+    {
+      "label": "gotowe oko z kółka ma jego wielkość",
+      "pointer": [
+        {
+          "type": "mouse",
+          "frame": "iframe[name=g1]",
+          "target": ".palette__part[data-part=eye-spot]",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        },
+        {
+          "type": "mouse",
+          "frame": "iframe[name=g1]",
+          "target": ".guest__sheet canvas",
+          "path": [
+            [
+              0.69,
+              0.3
+            ],
+            [
+              0.6831,
+              0.3234
+            ],
+            [
+              0.6636,
+              0.3422
+            ],
+            [
+              0.6356,
+              0.3526
+            ],
+            [
+              0.6044,
+              0.3526
+            ],
+            [
+              0.5764,
+              0.3422
+            ],
+            [
+              0.5569,
+              0.3234
+            ],
+            [
+              0.55,
+              0.3
+            ],
+            [
+              0.5569,
+              0.2766
+            ],
+            [
+              0.5764,
+              0.2578
+            ],
+            [
+              0.6044,
+              0.2474
+            ],
+            [
+              0.6356,
+              0.2474
+            ],
+            [
+              0.6636,
+              0.2578
+            ],
+            [
+              0.6831,
+              0.2766
+            ],
+            [
+              0.69,
+              0.3
+            ]
+          ],
+          "steps": 4
+        }
+      ],
+      "eval": "(async () => { await expectHoles(3, 'gotowego oka z kółka'); const c = guestCanvas(); expect('źrenica', colorAt(c, 0.62, 0.3), '#1b1d22'); expect('obwódka na miejscu kółka', colorAt(c, 0.62 + 0.068, 0.3), '#1b1d22'); expect('otwór', colorAt(c, 0.62 + 0.045, 0.3), null); await pause(4600); expect('zdanie po przerwie przy narysowanych oczach', message(), ''); return bothHoles(); })()",
+      "shot": "eyes-sheet"
+    },
+    {
+      "label": "gumka na obwódce ściera całe gotowe oko",
+      "pointer": [
+        {
+          "type": "mouse",
+          "frame": "iframe[name=g1]",
+          "target": ".pen[data-pen=eraser]",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        },
+        {
+          "type": "mouse",
+          "frame": "iframe[name=g1]",
+          "target": ".guest__sheet canvas",
+          "path": [
+            [
+              0.62,
+              0.3693577981651376
+            ]
+          ]
+        }
+      ],
+      "eval": "(async () => { await expectHoles(2, 'starcia całego oka'); expect('źrenica', colorAt(guestCanvas(), 0.62, 0.3), null); return bothHoles(); })()"
+    },
+    {
+      "label": "„Cofnij” przywraca starte oko, a wybór w palecie — pióro",
+      "pointer": [
+        {
+          "type": "mouse",
+          "frame": "iframe[name=g1]",
+          "target": ".guest__undo",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        },
+        {
+          "type": "mouse",
+          "frame": "iframe[name=g1]",
+          "target": ".palette__part[data-part=eye-spot]",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        }
+      ],
+      "eval": "(async () => { await expectHoles(3, 'oka po cofnięciu'); expect('pióro', gq('.pen[aria-pressed=true]').dataset.pen, 'medium'); return bothHoles(); })()"
+    },
+    {
+      "label": "trzecie oko stuknięciem i „Cofnij”",
+      "pointer": [
+        {
+          "type": "mouse",
+          "frame": "iframe[name=g1]",
+          "target": ".guest__sheet canvas",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        }
+      ],
+      "eval": "(async () => { await expectHoles(4, 'trzeciego oka'); gq('.guest__undo').click(); await expectHoles(3, 'cofnięcia'); return bothHoles(); })()"
+    },
+    {
+      "label": "OŻYW: stworek u hosta i w lustrze ma oba oczy",
+      "eval": "(async () => { q('.host__animate').click(); await waitUntil(() => mirrorCanvas() && creatureCanvas(), 'stworka i lustra', 5000); await waitUntil(() => holes(creatureCanvas()) === 3 && holes(mirrorCanvas()) === 3, 'oczu u obu', 6000).catch((error) => { throw new Error(error.message + ', jest ' + holes(creatureCanvas()) + '/' + holes(mirrorCanvas())); }); if (gq('.palette').getClientRects().length) throw new Error('paleta przy lustrze'); return 'otwory ' + holes(creatureCanvas()) + '/' + holes(mirrorCanvas()); })()",
+      "checkOverflow": true,
+      "shot": "eyes-creature"
+    },
+    {
+      "label": "oczy mrugają u hosta i w lustrze: ich otwory na chwilę się zamykają",
+      "eval": "(async () => { const eyes = { host: creatureCanvas(), lustro: mirrorCanvas() }; const wide = Object.fromEntries(Object.entries(eyes).map(([name, c]) => [name, eyeOpening(c)])); const least = { ...wide }; const start = performance.now(); while (performance.now() - start < 12000) { for (const [name, c] of Object.entries(eyes)) { const now = eyeOpening(c); wide[name] = Math.max(wide[name], now); least[name] = Math.min(least[name], now); } if (Object.keys(eyes).every((name) => least[name] < wide[name] / 2)) break; await new Promise((done) => requestAnimationFrame(done)); } const text = Object.keys(eyes).map((name) => name + ' ' + least[name] + ' z ' + wide[name] + ' px').join(', '); for (const name of Object.keys(eyes)) if (!(least[name] < wide[name] / 2)) throw new Error('bez mrugnięcia przez 12 s: ' + text); await waitUntil(() => eyeOpening(creatureCanvas()) > wide.host * 0.8, 'otwartych oczu po mrugnięciu', 3000); return 'mrugnięcie po ' + Math.round(performance.now() - start) + ' ms: ' + text; })()"
+    },
+    {
+      "label": "„Rysuj dalej”: kartka z oczami i paleta wracają",
+      "pointer": {
+        "type": "mouse",
+        "frame": "iframe[name=g1]",
+        "target": ".guest__draw",
+        "path": [
+          [
+            0.5,
+            0.5
+          ]
+        ]
+      },
+      "eval": "(async () => { await waitUntil(() => gq('.palette').getClientRects().length > 0 && holes(guestCanvas()) === 3, 'kartki z oczami', 3000); return 'paleta i ' + holes(guestCanvas()) + ' otwory'; })()"
+    },
+    {
+      "label": "„Cofnij” zabiera oczy: przypomnienie wraca po przerwie",
+      "eval": "(async () => { for (let n = 0; n < 3; n += 1) gq('.guest__undo').click(); /* u hosta kartkę zasłania teraz stworek */ await waitUntil(() => holes(guestCanvas()) === 1, 'samego ciała', 3000); expect('zdanie zaraz po cofnięciu', message(), ''); const ms = await waitUntil(() => message() === NO_EYES, 'przypomnienia o oczach', 7000); return 'przypomnienie po ' + ms + ' ms'; })()"
+    },
+    {
+      "label": "wybór gotowych oczu tuż przed przypomnieniem: zostaje zdanie, jak je postawić",
+      "eval": "(async () => { gq('.palette__part[data-part=body]').click(); expect('zdanie po wyborze', message(), ''); gq('.palette__part[data-part=eye-spot]').click(); await pause(4600); expect('zdanie', message(), 'Tap for an eye, circle for a big one'); return message(); })()"
+    },
+    {
+      "label": "odświeżony gość ma rysunek bez oczu: przypomnienie też przychodzi, a stworek bez oczu ożywa",
+      "eval": "(async () => { const old = guestDoc(); guestFrame().contentWindow.location.reload(); await waitUntil(() => guestDoc() !== old && guestState() === 'connected' && hostState() === 'connected', 'powrotu gościa'); await waitUntil(() => message() === NO_EYES, 'przypomnienia o oczach', 7000); q('.host__animate').click(); await waitUntil(() => creatureCanvas() && holes(creatureCanvas()) === 1, 'stworka bez oczu', 5000); return 'stworek z ' + holes(creatureCanvas()) + ' otworem — bez oczu'; })()"
+    }
+  ]
+}

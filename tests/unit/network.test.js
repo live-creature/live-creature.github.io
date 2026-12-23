@@ -585,6 +585,31 @@ test('stery gościa (E6-07): polecenia gościa idą do aplikacji hosta obok rysu
   await settle();
 });
 
+test('wiadomość gościa o rysunku (E15-05): host ma już wszystkie wcześniejsze kreski, także przy zatkanym łączu', async (t) => {
+  const { hostDrawing, guestDrawing } = drawingPair();
+  const { net, host, guest } = await connectedPair(t, { hostDrawing, guestDrawing });
+  const seen = [];
+  host.subscribe((event) => {
+    if (event.type === 'message') seen.push({ ready: event.message.ready, picture: picture(hostDrawing) });
+  });
+  net.pairs[0].guestSide.buffered = sendHighWaterBytes + 1;
+  drawStroke(guestDrawing, 50, 50);
+  drawStroke(guestDrawing, 150, 80);
+  await pass(t, pointBatchMs);
+  assert.equal(hostDrawing.strokes.length, 0, 'kreski czekają na wolne łącze');
+  assert.equal(guest.send({ type: 'ready', ready: true }), true);
+  const whenReady = picture(guestDrawing);
+  drawStroke(guestDrawing, 250, 90); // kreska po wiadomości czeka dalej
+  await pass(t, pointBatchMs);
+  assert.deepEqual(seen, [{ ready: true, picture: whenReady }]);
+  assert.equal(hostDrawing.strokes.length, 2);
+  net.pairs[0].guestSide.buffered = 0;
+  await pass(t, pointBatchMs);
+  assert.deepEqual(picture(hostDrawing), picture(guestDrawing));
+  guest.close();
+  await settle();
+});
+
 test('gość wychodzi (bye): host wraca do czekania i nie ma do kogo wysyłać', async (t) => {
   const { host, hostLog, guest, guestLog } = await connectedPair(t);
   guest.close();

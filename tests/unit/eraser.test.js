@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { APP_CONFIG } from '../../src/config/app-config.js';
 import { capsuleRange, eraseFromStroke, findErasures } from '../../src/drawing/eraser.js';
 import { traceSmoothPath } from '../../src/drawing/smoothing.js';
 
@@ -158,4 +159,21 @@ test('findErasures zwraca tylko dotknięte kreski, w kolejności rysunku', () =>
       [5, 0],
     ],
   );
+});
+
+test('gotowe oko (D-34) znika w całości, gdy gumka dotknie jego obwódki, a nie dopiero kreski, która je wskazała', () => {
+  const { radius } = APP_CONFIG.readyEye;
+  const tap = { id: 1, points: [500, 500], lineWidth: 9.5, role: 'eye-spot' };
+  const ring = Array.from({ length: 25 }, (_, i) => [200 + 80 * Math.cos(i / 4), 200 + 80 * Math.sin(i / 4)]).flat();
+  const circle = { id: 2, points: ring, lineWidth: 10, role: 'eye-spot' };
+  const near = (x, y) => findErasures([tap, circle], [x, y, x, y], 20);
+  assert.deepEqual(near(500 + radius + 19, 500), [{ id: 1, pieces: [] }]);
+  assert.deepEqual(near(500 + radius + 21, 500), []);
+  // Środek kółka jest daleko od kreski, a brzeg — tylko jej kawałkiem: oba ścierają całe oko.
+  assert.deepEqual(near(200, 200), [{ id: 2, pieces: [] }]);
+  assert.deepEqual(near(285, 200), [{ id: 2, pieces: [] }]);
+  // Ta sama kreska jako własne oko jest zwykłym tuszem: ze środka gumka jej nie sięga, a na brzegu ją przecina.
+  const own = { ...circle, role: 'eye' };
+  assert.deepEqual(findErasures([own], [200, 200, 200, 200], 20), []);
+  assert.ok(findErasures([own], [285, 200, 285, 200], 20)[0].pieces.length > 0);
 });

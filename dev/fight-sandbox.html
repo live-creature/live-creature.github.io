@@ -144,6 +144,7 @@
     const PARTS = [
       ['head', 'Głowa'],
       ['spine', 'Kręgosłup'],
+      ['body', 'Tułów'],
       ['arm', 'Ręka'],
       ['leg', 'Noga'],
       ['eye', 'Oczy własne'],
@@ -170,31 +171,12 @@
     const drawing = createDrawing();
     const strokeStyle = { color: getComputedStyle(document.documentElement).getPropertyValue('--ink').trim(), roleColors: colors };
     const HALO = { color: 'rgba(214, 40, 28, 0.35)', extra: 34 };
-    // Podgląd gotowego oka na kartce: miejsce dokładne, wielkość stuknięcia przybliżona — właściwą liczy parser
-    // z wielkości całej postaci.
-    const READY_EYE_PREVIEW = 24;
     let highlighted = [];
-    function drawReadyEye(ctx, { points, lineWidth }) {
-      const xs = points.filter((_, i) => i % 2 === 0);
-      const ys = points.filter((_, i) => i % 2 === 1);
-      const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-      const radius = Math.max(READY_EYE_PREVIEW, (Math.max(right - left, bottom - top) + lineWidth) / 2);
-      const [x, y] = [(left + right) / 2, (top + bottom) / 2];
-      ctx.strokeStyle = colors.eye;
-      ctx.fillStyle = colors.eye;
-      ctx.lineWidth = radius * 0.2;
-      ctx.beginPath();
-      ctx.arc(x, y, radius * 0.9, 0, 2 * Math.PI);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(x, y, radius * 0.4, 0, 2 * Math.PI);
-      ctx.fill();
-    }
     const sheetBox = find('.sheet');
     const sheet = createCanvas(sheetBox, {
       label: 'Kartka do rysowania',
       draw(ctx, size) {
-        const { width, height, strokes } = drawing;
+        const { strokes } = drawing;
         if (highlighted.length > 0) {
           ctx.save();
           applySheetTransform(ctx, drawing, size);
@@ -205,11 +187,7 @@
           for (const index of highlighted) drawStroke(ctx, { ...strokes[index], lineWidth: strokes[index].lineWidth + HALO.extra });
           ctx.restore();
         }
-        drawStrokes(ctx, { width, height, strokes: strokes.filter(({ role }) => role !== EYE_SPOT) }, size, strokeStyle);
-        ctx.save();
-        applySheetTransform(ctx, drawing, size);
-        for (const stroke of strokes) if (stroke.role === EYE_SPOT) drawReadyEye(ctx, stroke);
-        ctx.restore();
+        drawStrokes(ctx, drawing, size, strokeStyle);
       },
     });
     const history = createHistory(drawing); // przed słuchaczem kartki, który czyta canUndo (history.js)
@@ -230,11 +208,11 @@
 
     // --- Zawodnik i powody odmowy. ---
     const MISSING = {
-      spine: 'Brakuje kręgosłupa — narysuj tułów.',
+      spine: 'Brakuje kręgosłupa — narysuj go jedną kreską.',
       head: 'Brakuje głowy.',
       limb: 'Brakuje ręki albo nogi — tylko nimi można uderzyć.',
     };
-    const DETACHED = { spine: 'Kawałek tułowia', head: 'Głowa', arm: 'Ręka', leg: 'Noga', eye: 'Oko' };
+    const DETACHED = { spine: 'Kawałek kręgosłupa', body: 'Tułów', head: 'Głowa', arm: 'Ręka', leg: 'Noga', eye: 'Oko' };
     const describe = (problem) => {
       if (problem.type === 'missing') return MISSING[problem.part];
       if (problem.type === 'detached') return `${DETACHED[problem.part]} nie łączy się z resztą — dorysuj połączenie (zaznaczone na czerwono).`;
@@ -556,6 +534,7 @@
     const EXAMPLES = {
       stickman: 'Patyczak',
       squat: 'Przysadzisty',
+      roundBody: 'Z tułowiem',
       longArms: 'Długie ręce',
       noArms: 'Bez rąk',
       dragon: 'Smok z trzema głowami',

@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { APP_CONFIG } from '../../src/config/app-config.js';
 import { FIGHT_CONFIG } from '../../src/fight/fight-config.js';
 import { findParts } from '../../src/fight/fighter-parts.js';
 import { drawingOf, FIGHTER_DRAWINGS, line, oval } from './fighter-drawings.js';
@@ -23,6 +24,7 @@ test('rysunki testowe: każda postać ma tyle części, ile narysował gracz', (
   const expected = {
     stickman: '1 spine, 1 head, 2 arm, 2 leg',
     squat: '1 spine, 1 head, 2 arm, 2 leg',
+    roundBody: '1 spine, 1 head, 2 arm, 2 leg',
     longArms: '1 spine, 1 head, 2 arm, 2 leg',
     noArms: '1 spine, 1 head, 2 leg',
     dragon: '1 spine, 3 head, 4 leg',
@@ -67,7 +69,7 @@ test('część oderwana od ciała to odmowa ze wskazaniem kreski, a nie domyślo
   assert.deepEqual(arm(90), [{ type: 'detached', part: 'arm', strokes: [2] }]);
 });
 
-test('oderwana dłoń, głowa, oko i drugi tułów: każdy powód osobno', () => {
+test('oderwana dłoń, głowa, oko i drugi kręgosłup: każdy powód osobno', () => {
   const hand = withBody(['arm', line(500, 430, 620, 520)], ['arm', oval(800, 700, 50)]);
   assert.deepEqual(hand.problems, [{ type: 'detached', part: 'arm', strokes: [3] }]);
 
@@ -114,6 +116,45 @@ test('jedna kreska przez ciało to dwie części, przecięta na środku ciała �
     assert.ok(xs.includes(outer), `dłoń przy ${outer}`);
     assert.ok(xs.some((x) => Math.abs(x - 500) < 10), 'bark na kręgosłupie');
   }
+});
+
+test('tułów (D-24): porusza się z kręgosłupem, a części zaczepiają się na jego brzegu', () => {
+  const limbs = [
+    ['arm', line(300, 520, 150, 700)],
+    ['arm', line(700, 520, 850, 700)],
+    ['leg', line(420, 775, 400, 1120)],
+    ['leg', line(580, 775, 600, 1120)],
+  ];
+  const drawn = findParts(drawingOf(...TORSO, ['body', oval(500, 560, 205, 230)], ...limbs));
+  assert.deepEqual(drawn.problems, []);
+  assert.equal(count(drawn), '1 spine, 1 head, 2 arm, 2 leg', 'tułów nie jest osobną częścią szkieletu');
+  const indexes = (pieces) => pieces.map((piece) => piece.strokeIndex);
+  assert.deepEqual([indexes(drawn.parts[0].pieces), indexes(drawn.parts[0].carried)], [[0], [2]]);
+  assert.ok(drawn.parts.slice(1).every((part) => part.parent === 0));
+
+  // Bez tułowia te same ręce wiszą w powietrzu: zaczepia je właśnie jego brzeg.
+  assert.deepEqual(findParts(drawingOf(...TORSO, ...limbs)).problems.map(({ part }) => part), ['arm', 'arm', 'leg', 'leg']);
+});
+
+test('tułów narysowany dookoła łączy się z kręgosłupem, którego nigdzie nie dotyka, a narysowany obok jest oderwany', () => {
+  const spine = ['spine', line(500, 560, 500, 640)];
+  const others = [['head', oval(500, 270, 80)], ['leg', line(450, 845, 430, 1150)]];
+  // Razem z łatą na brzuchu, która leży daleko i od kręgosłupa, i od brzegu tułowia.
+  const around = findParts(drawingOf(spine, ['body', oval(500, 600, 220, 250)], ['body', line(385, 590, 395, 610)], ...others));
+  assert.deepEqual(around.problems, []);
+  assert.deepEqual(around.parts[0].carried.map((piece) => piece.strokeIndex), [1, 2]);
+
+  // Tułów obok bywa największą kreską, ale ciałem jest to, co ma kręgosłup.
+  const beside = findParts(drawingOf(spine, ['body', oval(850, 600, 120, 250)], ['head', oval(500, 480, 80)], ['leg', line(500, 640, 430, 1150)]));
+  assert.deepEqual(beside.problems, [{ type: 'detached', part: 'body', strokes: [1] }]);
+  assert.deepEqual(beside.parts[0].pieces.map((piece) => piece.strokeIndex), [0]);
+  assert.deepEqual(beside.parts[0].carried, []);
+});
+
+test('sam tułów bez kręgosłupa: jedyny powód to brak kręgosłupa', () => {
+  const result = findParts(drawingOf(['head', oval(500, 260, 85)], ['body', oval(500, 560, 150, 215)], ['leg', line(500, 775, 400, 1120)]));
+  assert.deepEqual(result.problems, [{ type: 'missing', part: 'spine' }]);
+  assert.equal(count(result), '1 head, 1 leg', 'podgląd pokazuje narysowane części');
 });
 
 test('nogi, które tylko się krzyżują albo stoją na wspólnej linii, zostają osobno', () => {
@@ -309,11 +350,13 @@ test('gotowe oczy (D-34): stuknięcie daje miejsce, kółko także wielkość; z
   assert.deepEqual(problems, []);
   assert.deepEqual(eyes.map(({ strokeIndex, pupils, part }) => [strokeIndex, pupils, part]), [[-1, [], 1], [-1, [], 1]]);
   assert.deepEqual([eyes[0].x, eyes[0].y], [470, 250]);
-  assert.ok(eyes[0].radius > 15 && eyes[0].radius < 40, `z ustawień: ${eyes[0].radius}`);
+  assert.equal(eyes[0].radius, APP_CONFIG.readyEye.radius, 'tak duże jak na kartce');
   assert.ok(Math.abs(eyes[1].radius - 45) < 4, `z kółka: ${eyes[1].radius}`);
   const ink = parts.flatMap((part) => [...part.pieces, ...part.carried]).map((piece) => piece.strokeIndex);
   assert.equal(ink.includes(3) || ink.includes(4), false);
   assert.deepEqual(withBody(limb, ['eye-spot', [900, 250]]).problems, [{ type: 'detached', part: 'eye', strokes: [3] }]);
+  const drawn = withBody(limb, ['eye', oval(900, 250, 40)], ['eye', [900, 250]]);
+  assert.deepEqual(drawn.problems, [{ type: 'detached', part: 'eye', strokes: [3, 4] }], 'oderwane oko razem ze źrenicą');
 });
 
 test('wynik nie zależy od kolejności kresek', () => {

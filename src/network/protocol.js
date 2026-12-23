@@ -4,6 +4,7 @@
 // transport przenosi tylko napisy.
 
 import { APP_CONFIG } from '../config/app-config.js';
+import { isInk } from '../drawing/ink.js';
 import { isValidLineWidth, isValidRole, validateSnapshot } from '../drawing/strokes.js';
 import { randomString } from '../utils/random.js';
 
@@ -34,7 +35,6 @@ const MAX_COORDINATE = shortSide * Math.max(maxAspect, 1 / minAspect);
 const NAME_PATTERN = /^[a-z][a-z0-9-]*$/;
 const MAX_NAME_LENGTH = 32;
 const MAX_SPINE_NODES = 64;
-const MAX_EYES = 16;
 const MAX_SCENE_COORDINATE = 1e6;
 const MAX_GIRTH = 10;
 
@@ -64,9 +64,9 @@ function isNumberList(value, { minLength, maxLength, low, high, pairs = false })
   for (let i = 0; i < value.length; i += 1) if (!isNumberIn(value[i], low, high)) return false;
   return true;
 }
-/** Lista numerów kresek migawki (źrenice oka), najwyżej `maxLength`. */
-function isStrokeIndexList(value, maxLength) {
-  if (!Array.isArray(value) || value.length > maxLength) return false;
+/** Lista numerów kresek tuszu (źrenice oka). */
+function isStrokeIndexList(value) {
+  if (!Array.isArray(value) || value.length > maxStrokes) return false;
   for (let i = 0; i < value.length; i += 1) if (!isStrokeIndex(value[i])) return false;
   return true;
 }
@@ -146,19 +146,20 @@ const frameField = field((value) =>
 );
 const isEye = (eye) =>
   isPlainObject(eye) &&
-  isStrokeIndex(eye.strokeIndex) &&
+  (eye.strokeIndex === -1 || isStrokeIndex(eye.strokeIndex)) && // −1 — gotowe oko aplikacji (D-34)
   isNumberIn(eye.s, 0, 1) &&
   isSceneNumber(eye.d) &&
   isNumberIn(eye.radius, Number.MIN_VALUE, MAX_SCENE_COORDINATE) &&
-  isStrokeIndexList(eye.pupils, MAX_EYES) &&
+  isStrokeIndexList(eye.pupils) &&
   isNumberIn(eye.inner, 0, MAX_SCENE_COORDINATE) &&
   isNumberIn(eye.pupilRadius, 0, MAX_SCENE_COORDINATE);
-// Szkielet stworka (K-3 wersja 5): oś i oczy z analizy rysunku u hosta; dalej idą tylko jego pola.
+// Szkielet stworka (K-3 wersja 11): oś i oczy z analizy rysunku u hosta; dalej idą tylko jego pola. Każde oko to
+// osobny znak gracza na rysunku, więc jest ich najwyżej tyle, ile kresek.
 const skeletonField = field(
   (value) => {
     if (!isPlainObject(value)) return 'oczekiwano obiektu';
     if (!isNumberList(value.spine, SPINE)) return 'nieprawidłowy kręgosłup';
-    if (!Array.isArray(value.eyes) || value.eyes.length > MAX_EYES) return 'nieprawidłowa lista oczu';
+    if (!Array.isArray(value.eyes) || value.eyes.length > maxStrokes) return 'nieprawidłowa lista oczu';
     for (let i = 0; i < value.eyes.length; i += 1) if (!isEye(value.eyes[i])) return 'nieprawidłowe oko';
     return null;
   },
@@ -170,15 +171,15 @@ const skeletonField = field(
 
 /**
  * Pełny stan stworka (E6-06): migawka i szkielet idą razem — lustro buduje z nich stworka — i tylko
- * z żywym stworkiem o numerze; stworek z pustego rysunku nie istnieje (K-3), a oko ze szkieletu wskazuje
- * kreskę migawki. Bez migawki to zmiana trybu albo „brak stworka”.
+ * z żywym stworkiem o numerze; stworek bez tuszu nie istnieje (K-3), a narysowane oko ze szkieletu wskazuje
+ * kreskę tuszu z migawki, licząc bez znaków gotowych oczu. Bez migawki to zmiana trybu albo „brak stworka”.
  */
 function checkCreature({ alive, number, drawing, skeleton }) {
   if ((drawing === undefined) !== (skeleton === undefined)) return 'migawka i szkielet idą razem';
   if (drawing === undefined) return null;
   if (alive !== true || number === undefined) return 'migawka tylko z żywym stworkiem i jego numerem';
-  const count = drawing.strokes.length;
-  if (count === 0) return 'stworek z pustego rysunku';
+  const count = drawing.strokes.filter(isInk).length;
+  if (count === 0) return 'stworek z rysunku bez tuszu';
   for (const { strokeIndex, pupils } of skeleton.eyes) {
     if (strokeIndex >= count || pupils.some((index) => index >= count)) return 'oko spoza kresek migawki';
   }
@@ -276,6 +277,10 @@ const MESSAGE_TYPES = Object.freeze({
     fields: { x: optional(sceneCoordinateField), y: optional(sceneCoordinateField) },
     check: checkPoint,
   },
+  // Poczekalnia Pojedynku (E15-05): gotowość nadawcy — gość podaje ją po każdym połączeniu, a host odpowiada swoją —
+  // i odmowa hosta, gdy z rysunku gościa nie da się walczyć.
+  ready: { from: ANY, fields: { ready: flagField } },
+  'ready-refused': { from: HOST, fields: {} },
 });
 
 const typeSpec = (type) => (typeof type === 'string' && Object.hasOwn(MESSAGE_TYPES, type) ? MESSAGE_TYPES[type] : null);

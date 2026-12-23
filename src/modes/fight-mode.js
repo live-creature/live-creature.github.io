@@ -1,19 +1,29 @@
-// Tryb Pojedynek (D-22, §1.5): gra 1 na 1. Od E10-05 — poczekalnia: pokój, stan połączenia i miejsca na kartkę
-// zawodnika i arenę (ui/fight-lobby-ui.js); zawodnika, walkę, kartkę i sieć meczu dokładają etapy 11–17. app.js wczytuje
-// ten moduł przez import() dopiero przy wejściu w tryb, więc strona Zabawy go nie pobiera. Ekrany mają ten sam kształt
-// co w Zabawie (modes/play-mode.js), więc pokój, trasy i stan połączenia app.js prowadzi jednym kodem dla obu trybów.
+// Tryb Pojedynek (D-22, §1.5): gra 1 na 1. Na razie — poczekalnia (E10-05) z pokojem, stanem połączenia i kartką, na
+// której host i gość rysują każdy swojego zawodnika i potwierdzają gotowość (E15, ui/fighter-sheet-ui.js,
+// network/fight-session.js); arenę i walkę dokładają etapy 16–17.
+// app.js wczytuje ten moduł przez import() dopiero przy wejściu w tryb, więc strona Zabawy go nie pobiera. Ekrany
+// mają ten sam kształt co w Zabawie (modes/play-mode.js), więc pokój, trasy i stan połączenia app.js prowadzi jednym
+// kodem dla obu trybów.
 // Nic nie robi przy imporcie (§4.1).
 
 import { createDrawing } from '../drawing/strokes.js';
+import { canFight } from '../fight/fighter-entry.js';
+import { previewFighter } from '../fight/fighter-preview.js';
+import { createGuestFightSession, createHostFightSession } from '../network/fight-session.js';
 import { createLobbyGuestView, createLobbyHostView } from '../ui/fight-lobby-ui.js';
+import { keepInTab } from './tab-drawing.js';
 
-// Poczekalnia niczego z sieci jeszcze nie słucha — stan pokoju pokazuje app.js — więc nie ma czego odpinać.
-const nothingToDetach = () => {};
+// Zawodnicy w pamięci karty (D-05), osobno od rysunku Zabawy: tamten nie ma ról, więc zawodnik z niego nie powstanie.
+const HOST_FIGHTER_KEY = 'live-creature.hostFighter';
+const GUEST_FIGHTER_KEY = 'live-creature.guestFighter';
 
 /**
- * Ekran hosta Pojedynku: poczekalnia z pokojem. Sesja pokoju wymienia z gościem rysunek (K-2), więc ekran daje jej
- * model, którego poczekalnia nie pokazuje — rysunek zawodnika przyjdzie z kartką (E15).
+ * Ekran hosta Pojedynku: poczekalnia z pokojem i kartką zawodnika. Rysunki są dwa: na kartce host rysuje własnego
+ * zawodnika, a sesja pokoju wypełnia osobny model zawodnikiem gościa (K-2) — walkę liczy host, ale do areny go nie
+ * pokazuje (D-37). Zawodnik hosta należy do karty, a nie do pokoju: wraca po odświeżeniu, także gdy pokój dostał przy
+ * tym nowy kod, i czeka na następny pokój w tej karcie.
  * @param {HTMLElement} root
+ * @param {{ storage: Storage | null }} options storage — pamięć karty z app.js (null, gdy przeglądarka jej nie daje)
  * @returns {{
  *   drawing: ReturnType<typeof createDrawing>,
  *   attach: (session: object) => () => void,
@@ -25,30 +35,42 @@ const nothingToDetach = () => {};
  *   focus: () => void,
  *   stop: () => void,
  *   destroy: () => void,
- * }} jak ekran hosta Zabawy (play-mode.js)
+ * }} jak ekran hosta Zabawy (play-mode.js); drawing — zawodnik gościa z sieci
  */
-export function openHost(root) {
-  const drawing = createDrawing();
-  const view = createLobbyHostView(root);
+export function openHost(root, { storage }) {
+  const guestFighter = createDrawing();
+  const fighter = createDrawing();
+  const kept = keepInTab(fighter, { key: HOST_FIGHTER_KEY, storage });
+  const view = createLobbyHostView(root, {
+    drawing: fighter,
+    preview: previewFighter,
+    canFight,
+    onReady: (ready) => session.setReady(ready),
+  });
+  const session = createHostFightSession({ guestDrawing: guestFighter, canFight, show: view.showLobby });
   return {
-    drawing,
-    attach: () => nothingToDetach,
+    drawing: guestFighter,
+    attach: session.attach,
     setStatus: view.setStatus,
     setRoom: view.setRoom,
     setRoomVisible: view.setRoomVisible,
     showNotice: view.showNotice,
     hideNotice: view.hideNotice,
     focus: view.focus,
-    stop: () => {},
-    destroy: view.destroy,
+    stop: session.destroy,
+    destroy() {
+      kept.destroy();
+      view.destroy();
+    },
   };
 }
 
 /**
- * Ekran gościa Pojedynku: poczekalnia z kodem pokoju i stanem połączenia. Rysunek dla połączenia jak u hosta — pusty
- * model, którego poczekalnia nie pokazuje.
+ * Ekran gościa Pojedynku: poczekalnia z kartką zawodnika. Kreski mają role części ciała (K-1, D-24) i idą do hosta tym
+ * samym kanałem co w Zabawie — walkę liczy host, ale rysunku gościa nie pokazuje (D-37). Po odświeżeniu rysunek tego
+ * pokoju wraca (D-05).
  * @param {HTMLElement} root
- * @param {{ roomCode: string }} options roomCode — poprawny kod pokoju
+ * @param {{ roomCode: string, storage: Storage | null }} options roomCode — poprawny kod pokoju; storage — jak u hosta
  * @returns {{
  *   drawing: ReturnType<typeof createDrawing>,
  *   attach: (connection: object) => () => void,
@@ -59,16 +81,27 @@ export function openHost(root) {
  *   destroy: () => void,
  * }} jak ekran gościa Zabawy (play-mode.js)
  */
-export function openGuest(root, { roomCode }) {
+export function openGuest(root, { roomCode, storage }) {
   const drawing = createDrawing();
-  const view = createLobbyGuestView(root, { roomCode });
+  const kept = keepInTab(drawing, { key: GUEST_FIGHTER_KEY, roomCode, storage });
+  const view = createLobbyGuestView(root, {
+    roomCode,
+    drawing,
+    preview: previewFighter,
+    canFight,
+    onReady: (ready) => session.setReady(ready),
+  });
+  const session = createGuestFightSession({ show: view.showLobby, onRefused: view.showRefused });
   return {
     drawing,
-    attach: () => nothingToDetach,
+    attach: session.attach,
     setStatus: view.setStatus,
     showNotice: view.showNotice,
     hideNotice: view.hideNotice,
-    stop: () => {},
-    destroy: view.destroy,
+    stop: session.destroy,
+    destroy() {
+      kept.destroy();
+      view.destroy();
+    },
   };
 }

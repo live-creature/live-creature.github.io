@@ -173,63 +173,12 @@ export const CREATURE_CONFIG = Object.freeze({
     minSpineLength: 80,
   }),
   eyes: Object.freeze({
-    // Kandydat na oko jest mały względem całego rysunku: przekątna ramki kreski ≤ ułamek przekątnej
-    // ramki tuszu. Względnie, nie w jednostkach: mały i duży stworek mają oczy w swojej skali.
-    maxSizeFraction: 0.18,
-    // …i niesie najwyżej tyle długości tuszu: kreska będąca większością rysunku nie jest okiem,
-    // nawet gdy cały rysunek jest malutki (kropki mają długość zero, więc zawsze przechodzą).
-    maxInkFraction: 0.5,
-    // Zalew drobiazgów (E5-07): gdy małe kreseczki (ślady bez kształtu oka) niosą razem więcej niż
-    // taki ułamek tuszu, rysunek składa się z kawałków (bazgroł, resztki po gumce) i oczu z niego
-    // nie zgadujemy. Kropki i kółka się tu nie liczą — duże oczy na chudym stworku to nie zalew.
-    maxCandidateInkShare: 0.3,
-    // …i gdy kandydatów jest więcej niż tyle sztuk: cętki, piegi czy deszcz to kropki bez długości
-    // tuszu, więc udział tuszu ich nie widzi, a wśród dziesiątek par zawsze któraś udaje oczy.
-    // Twarz z oczami, źrenicami, nosem, ustami i brwiami mieści się w limicie.
-    maxCandidates: 12,
-    // Kształt oka: kropka albo ślad z tuszem co najmniej tyle razy dłuższym od przekątnej swojej
-    // ramki (kółko ma ~2,2, zamazana plamka więcej; prosta kreseczka po gumce — 1).
-    minLoopRatio: 1.8,
-    // U stworka pionowego nieoznaczonych oczu szukamy tylko w tej części osi od góry: twarz jest
-    // w górnej części ciała, a ślady niżej to raczej guziki, stopy albo resztki po gumce.
-    region: 0.6,
-    // Para prawdziwych oczu: najwyżej taka różnica położenia wzdłuż osi (ułamek długości) i najwyżej
-    // taki stosunek promieni — oczy są mniej więcej na tej samej wysokości i podobne.
-    maxPairSkew: 0.18,
-    maxPairSizeRatio: 2.5,
-    // Para leży po przeciwnych stronach osi ciała albo oba ślady tuż przy niej (ułamek długości).
-    // Para dalej od osi po jednej stronie musi mieć kształt oczu i leżeć nad poziomą osią (widok
-    // z boku) albo wewnątrz narysowanego kształtu — inaczej to dwie plamki pyłu po gumce.
-    maxSameSideOffset: 0.08,
-    // Otoczenie tuszem (E5-07): osiem promieni od śladu po siatce o tylu komórkach na dłuższy bok
-    // rysunku; ślad „siedzi wewnątrz kształtu”, gdy tusz zatrzymuje co najmniej taki ich ułamek.
-    enclosureCells: 48,
-    enclosureRays: 8,
-    enclosedFraction: 0.75,
-    // Wybór najlepszej pary: im mniejszy wynik, tym lepsza. Składniki (wszystkie w ułamkach długości
-    // osi): różnica położenia wzdłuż osi × skew, niesymetria względem osi × 1, odstęp między śladami
-    // × spacing, minus suma otoczenia tuszem obu śladów × enclosure.
-    pairScore: Object.freeze({ skew: 2, spacing: 0.5, enclosure: 0.25 }),
-    // Części oka: mniejszy ślad leżący w ramce oka to jego źrenica (mruga razem z nim, a przy
-    // patrzeniu rusza się tylko ona) — jeśli oko jest od niego co najmniej tyle razy większe.
-    partSizeRatio: 1.5,
-    // Obrys dużego oka: zamknięty kształt o przekątnej ramki najwyżej tego ułamka przekątnej
-    // rysunku (większy to już tułów albo głowa), którego początek i koniec dzieli najwyżej taki
-    // ułamek jego przekątnej (dziecięce kółko rzadko domyka się co do punktu).
-    maxOutlineFraction: 0.4,
-    outlineClosure: 0.4,
-    // Dorysowane oczy (gdy rysunek ich nie ma): położenie wzdłuż osi od głowy, rozstaw i promień
-    // jako ułamki długości osi — stworek mały i duży dostaje oczy w swojej skali.
-    placement: 0.16,
-    spacingFraction: 0.18,
-    radiusFraction: 0.05,
+    // Oczy są tylko tam, gdzie zaznaczył je gracz (D-34, eye-marks.js), a wielkość i wygląd gotowego oka podaje
+    // APP_CONFIG.readyEye, bo pokazuje je też kartka. Kreska leżąca w narysowanym oku jest jego źrenicą (mruga razem z nim, a przy patrzeniu rusza się tylko ona),
+    // gdy oko jest od niej co najmniej tyle razy większe.
+    pupilSizeRatio: 1.5,
     // Najmniejsze otwarcie oka przy mrugnięciu: zamknięte oko to wciąż wąska szparka, nie zniknięcie.
     minOpen: 0.08,
-    // Wygląd dorysowanego oka (E5-07) jako ułamki jego promienia: grubość obwódki i promień źrenicy.
-    // Wnętrze oka to otwór w tuszu, przez który widać tło sceny — oko jest widoczne także na tuszu
-    // ciała i przy każdym zestawie kolorów (jasny tusz na ciemnej scenie hosta i odwrotnie).
-    outlineFraction: 0.22,
-    pupilFraction: 0.42,
   }),
   blinking: Object.freeze({
     // Odstęp między mrugnięciami losowany z tego przedziału (sekundy): regularne mruganie
@@ -272,7 +221,7 @@ export const CREATURE_CONFIG = Object.freeze({
     // swojej kreski — subtelnie i niezależnie od wielkości oka, żeby nie wyjechało z twarzy.
     drawnEyeShift: 0.5,
     // Narysowane oko ze źrenicą: rusza się tylko źrenica i dochodzi na taki ułamek drogi do
-    // wewnętrznej krawędzi oka. Dorysowane oko ma własną źrenicę (eyes.pupilFraction).
+    // wewnętrznej krawędzi oka. Gotowe oko ma własną źrenicę (APP_CONFIG.readyEye).
     pupilReach: 0.9,
   }),
   idle: Object.freeze({

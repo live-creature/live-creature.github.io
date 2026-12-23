@@ -156,6 +156,48 @@ test('łącze nie nadąża: wysyłka czeka, a punkty łączą się w jedną pacz
   assert.equal(sent[1].points.length / 2, 20);
 });
 
+test('sendPending (E15-05): zaległe zmiany idą od razu mimo zatkanego łącza i nie wychodzą drugi raz', (t) => {
+  const { drawing, queue, sent, link, tick } = setup(t);
+  tick(1000);
+  queue.sendPending();
+  assert.equal(sent.length, 0, 'bez zaległych zmian nic nie wychodzi');
+  link.congested = true;
+  const id = drawing.beginStroke(10, 10);
+  drawing.addPoint(id, 20, 20);
+  drawing.endStroke(id);
+  assert.equal(sent.length, 0);
+  queue.sendPending();
+  assert.deepEqual(types(sent), ['stroke-start', 'stroke-points', 'stroke-end']);
+  link.congested = false;
+  tick(5 * BATCH);
+  assert.equal(sent.length, 3);
+  // Punkty czekające na czas paczki idą tak samo, a kreska rysowana dalej ciągnie się od następnego punktu.
+  const next = drawing.beginStroke(50, 50);
+  drawing.addPoint(next, 60, 60);
+  queue.sendPending();
+  drawing.addPoint(next, 70, 70);
+  tick(BATCH);
+  assert.deepEqual(sent.slice(3).map(({ type, from }) => [type, from]), [
+    ['stroke-start', undefined],
+    ['stroke-points', 1],
+    ['stroke-points', 2],
+  ]);
+});
+
+test('sendPending: zaległa migawka też idzie od razu, a zatrzymana kolejka niczego już nie wysyła', (t) => {
+  const { drawing, queue, sent, link, tick } = setup(t);
+  tick(1000);
+  link.congested = true;
+  drawing.endStroke(drawing.beginStroke(10, 10));
+  drawing.clear();
+  queue.sendPending();
+  assert.deepEqual(types(sent), ['snapshot']);
+  drawing.endStroke(drawing.beginStroke(20, 20));
+  queue.destroy();
+  queue.sendPending();
+  assert.equal(sent.length, 1);
+});
+
 test('przepełnienie: zamiast setek zaległych zmian — jedna migawka', (t) => {
   const { drawing, sent, link, tick } = setup(t, { maxPending: 10 });
   tick(1000);

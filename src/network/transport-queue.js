@@ -9,6 +9,8 @@
 //   wysyłki, więc zawiera wszystko, co zdarzyło się do tej pory — zmiany w oczekiwaniu na nią są pomijane.
 // - Kontrola przepływu: gdy w kanale czeka ponad `sendHighWaterBytes`, wysyłka czeka, a zmiany łączą się
 //   w kolejce. Przepełnienie (ponad `maxPendingChanges` zaległych zmian) zamienia kolejkę w jedną migawkę.
+// - Na życzenie (sendPending) zaległe zmiany idą od razu, także na zatkane łącze: wiadomość, która mówi coś
+//   o rysunku („Gotowy” w Pojedynku), nie może wyprzedzić jego ostatniej kreski.
 
 import { APP_CONFIG } from '../config/app-config.js';
 import { logger } from '../utils/logger.js';
@@ -27,7 +29,7 @@ const { pointBatchMs, sendHighWaterBytes, maxPendingChanges } = APP_CONFIG.netwo
  * @param {{ send: (message: { type: string, [field: string]: unknown }) => boolean, bufferedAmount: () => number }} channel
  *   send — wysłanie wiadomości K-2 bez koperty (false: połączenie zamknięte); bufferedAmount — bajty czekające w kanale
  * @param {{ batchMs?: number, highWaterBytes?: number, maxPending?: number }} [options] w testach — inne progi
- * @returns {{ sendSnapshot: () => void, destroy: () => void }}
+ * @returns {{ sendSnapshot: () => void, sendPending: () => void, destroy: () => void }}
  */
 export function createTransportQueue(drawing, { send, bufferedAmount }, options = {}) {
   const batchMs = options.batchMs ?? pointBatchMs;
@@ -122,15 +124,23 @@ export function createTransportQueue(drawing, { send, bufferedAmount }, options 
     timer = null;
   }
 
+  const hasPending = () => !stopped && (snapshotPending || pending.length > 0);
+
   function flush() {
     clearTimeout(timer);
     timer = null;
-    if (stopped || (!snapshotPending && pending.length === 0)) return;
     // Łącze nie nadąża: zmiany czekają i łączą się w kolejce; sprawdzenie znowu po czasie paczki.
-    if (bufferedAmount() > highWaterBytes) {
+    if (hasPending() && bufferedAmount() > highWaterBytes) {
       timer = setTimeout(flush, batchMs);
       return;
     }
+    sendPending();
+  }
+
+  function sendPending() {
+    if (!hasPending()) return;
+    clearTimeout(timer);
+    timer = null;
     let messages = pending.map(messageFor);
     if (messages.includes(null)) {
       // Zaległa zmiana kreski, której model już nie ma — błąd programu; migawka i tak oddaje stan gościa.
@@ -162,6 +172,8 @@ export function createTransportQueue(drawing, { send, bufferedAmount }, options 
       requestSnapshot();
       schedule({ urgent: true });
     },
+    /** Wysyła zaległe zmiany od razu, bez czekania na czas paczki i na wolne łącze. */
+    sendPending,
     /** Kończy śledzenie: zaległe zmiany przepadają — nowe połączenie zaczyna od migawki. */
     destroy() {
       unsubscribe();

@@ -53,8 +53,26 @@ const STRIKING_ROLES = Object.freeze(['arm', 'leg']);
  * @returns {{ fighter: Fighter | null, problems: import('./fighter-parts.js').FighterProblem[] }} null z powodami
  */
 export function parseFighter(snapshot, config = FIGHT_CONFIG) {
-  const { parts, eyes, problems, size } = findParts(snapshot, config);
-  if (problems.length > 0) return { fighter: null, problems };
+  const found = findParts(snapshot, config);
+  const { problems } = found;
+  return { fighter: problems.length > 0 ? null : buildFighter(snapshot, found, config), problems };
+}
+
+/**
+ * Niedokończony rysunek (podgląd na kartce, fighter-preview.js): opis z części, które są już połączone z kręgosłupem.
+ * Do walki się nie nadaje — może nie mieć głowy albo kończyn — a kompletny rysunek daje to samo co parseFighter.
+ * @param {Parameters<typeof parseFighter>[0]} snapshot migawka rysunku (K-1)
+ * @param {typeof FIGHT_CONFIG} [config]
+ * @returns {ReturnType<typeof parseFighter>} fighter jest null tylko bez kręgosłupa; powody jak w parseFighter
+ */
+export function parseSketch(snapshot, config = FIGHT_CONFIG) {
+  const found = findParts(snapshot, config);
+  const hasSpine = found.parts[0]?.role === 'spine';
+  return { fighter: hasSpine ? buildFighter(snapshot, found, config) : null, problems: found.problems };
+}
+
+/** Szkielet z tuszem z rozpoznanych części; pierwszą musi być kręgosłup. */
+function buildFighter(snapshot, { parts, eyes, size }, config) {
   const axes = traceChains(parts, size, config.skeleton);
   const inks = parts.map((part, index) => inkOf(snapshot, part, eyes.filter((eye) => eye.part === index)));
   // Wielkość do areny to cały narysowany zawodnik. `size` z rozpoznania jest miarą progów: przy krótkim tułowiu bywa
@@ -92,26 +110,29 @@ export function parseFighter(snapshot, config = FIGHT_CONFIG) {
       ...weighInk(pinned.strokes, nodes[index], size, figure, config),
     };
   });
-  return { fighter: toArena(chains, figure, config.arena.fighterSize), problems };
+  return toArena(chains, figure, config.arena.fighterSize);
 }
 
 // --- Osie łańcuchów ----------------------------------------------------------------------------------------------
 
 /** Oś tuszu każdej części i liczba węzłów jej łańcucha (toAxis), w jednostkach rysunku. */
 function traceChains(parts, size, settings) {
-  const graphOf = (part) =>
-    createInkGraph(part.pieces.map((piece) => piece.points), { cell: size * settings.cell, link: size * settings.link });
+  const graphOf = (pieces) =>
+    createInkGraph(pieces.map((piece) => piece.points), { cell: size * settings.cell, link: size * settings.link });
+  // Szerokość części to cały tusz, który się z nią porusza: tułów rwie się na wygiętym kręgosłupie tak samo jak obrys.
+  const inkOfPart = ({ pieces, carried }, graph) => (carried.length > 0 ? graphOf([...pieces, ...carried]) : graph);
   const step = size * settings.axisStep;
   const heads = parts.filter((part) => part.role === 'head' && part.parent === 0);
-  const body = graphOf(parts[0]);
-  const spine = toAxis(traceSpine(body, heads.flatMap((head) => head.roots), step), body, 'spine', size, settings);
+  const body = graphOf(parts[0].pieces);
+  const bodyAxis = traceSpine(body, heads.flatMap((head) => head.roots), step);
+  const spine = toAxis(bodyAxis, inkOfPart(parts[0], body), 'spine', size, settings);
   const pelvis = spine.line.slice(0, 2);
   const neck = spine.line.slice(-2);
   return parts.map((part, index) => {
     if (index === 0) return spine;
-    const graph = graphOf(part);
+    const graph = graphOf(part.pieces);
     const starts = chooseRoots(part, part.role === 'leg' ? pelvis : neck, settings).map(([x, y]) => nearestNode(graph, x, y));
-    return toAxis(traceAxis(graph, starts, { step }), graph, part.role, size, settings);
+    return toAxis(traceAxis(graph, starts, { step }), inkOfPart(part, graph), part.role, size, settings);
   });
 }
 
@@ -186,19 +207,20 @@ function toAxis(axis, graph, role, size, settings) {
  * zostawia najmniej tuszu poza sobą (środek głowy, miejsce o promień przed końcem dłoni), a pozostałe rozkładają się
  * równo po obu jego stronach. Miejsce wybiera pole tuszu poza kształtem, a o samym przesunięciu decyduje wyraźna
  * poprawa (placeGain, placeArea w fight-config.js): drżenie ręki na zwykłej kresce jej nie daje.
- * @param {boolean} even bez przesuwania: węzły równo
+ * @param {boolean} even bez przesuwania: węzły równo, a gdy to wyraźnie poprawia kształt — o jeden więcej (okrągły
+ *   brzuch przy parzystej liczbie węzłów nie ma żadnego w środku, więc koła są za małe na jego boki)
  * @returns {number[]} odległości węzłów od początku osi, wzdłuż niej
  */
 function placeNodes({ line, count }, strokes, size, config, even) {
   const { skeleton } = config;
   const total = lineLength(line);
-  const uniform = Array.from({ length: count }, (_, i) => (total * i) / (count - 1));
-  if (even) return uniform;
+  const evenly = (nodes) => Array.from({ length: nodes }, (_, i) => (total * i) / (nodes - 1));
+  const uniform = evenly(count);
   const { profile, halfWidth } = profileOf(line, strokes, size, config);
   const { length, before, after } = profile;
   /** Tusz poza kształtem przy węzłach w podanych miejscach; skrajne węzły obejmą tusz za końcami osi. */
   const spill = (places) => {
-    const centers = places.map((at, i) => (i === 0 ? -before : i === count - 1 ? length + after : at));
+    const centers = places.map((at, i) => (i === 0 ? -before : i === places.length - 1 ? length + after : at));
     const radii = centers.map((center, i) => roomAt(profile, halfWidth, places[i], center + before, length + after - center));
     return profile.spill(centers, radii);
   };
@@ -208,6 +230,11 @@ function placeNodes({ line, count }, strokes, size, config, even) {
   const [gain, area] = [size * skeleton.placeGain, size * size * skeleton.placeArea];
   const plain = spill(uniform);
   if (plain.depth <= gain && plain.area <= area) return uniform; // nie ma czego poprawiać: większość części z kresek
+  const better = (spilled) => plain.depth - spilled.depth > gain || plain.area - spilled.area > area;
+  if (even) {
+    const denser = evenly(Math.min(skeleton.maxNodes, count + 1));
+    return better(spill(denser)) ? denser : uniform;
+  }
 
   const scan = Math.max(2, Math.ceil((length * SCANS_PER_CELL) / (size * skeleton.profileStep)));
   let [best, least] = [uniform, { area: Infinity, depth: Infinity }];
@@ -224,7 +251,7 @@ function placeNodes({ line, count }, strokes, size, config, even) {
     const spilled = spill(places);
     if (spilled.area < least.area) [best, least] = [places, spilled];
   }
-  return plain.depth - least.depth > gain || plain.area - least.area > area ? best : uniform;
+  return better(least) ? best : uniform;
 }
 
 // Miejsca przeglądu osi na komórkę profilu przy szukaniu miejsca węzła.
