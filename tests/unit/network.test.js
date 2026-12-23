@@ -550,6 +550,31 @@ test('sendLatest (E6-06): wiadomość idzie, gdy łącze nadąża, a przy zatkan
   assert.equal(host.sendLatest(pose(83)), false, 'po zamknięciu pokoju');
 });
 
+test('sendLatest z maxLagMs (E17-04): za wiadomością idzie ping, a gdy odpowiedzi nie wracają, następna przepada', async (t) => {
+  const { net, host, guest } = await connectedPair(t);
+  const [hostLink, guestLink] = [net.pairs[0].hostSide, net.pairs[0].guestSide];
+  const message = { type: 'control', granted: true };
+  const sentSince = (count) => hostLink.sent.slice(count).map((text) => JSON.parse(text).type);
+  let before = hostLink.sent.length;
+  assert.equal(host.sendLatest(message, { maxLagMs: 400 }), true);
+  assert.deepEqual(sentSince(before), ['control', 'ping']);
+  await settle();
+
+  // Odpowiedź wróciła, więc czas bez pingów w drodze niczego nie blokuje.
+  t.mock.timers.tick(500);
+  guestLink.lost = (text) => JSON.parse(text).type === 'pong';
+  assert.equal(host.sendLatest(message, { maxLagMs: 400 }), true);
+  await settle();
+  t.mock.timers.tick(400);
+  assert.equal(host.sendLatest(message, { maxLagMs: 400 }), true, 'na progu łącze jeszcze nadąża');
+  t.mock.timers.tick(1);
+  before = hostLink.sent.length;
+  assert.equal(host.sendLatest(message, { maxLagMs: 400 }), false, 'gość nie potwierdza');
+  assert.equal(host.sendLatest(message), true, 'bez progu liczy się tylko kolejka kanału');
+  assert.deepEqual(sentSince(before), ['control']);
+  assert.equal(guest.state, 'connected');
+});
+
 test('stery gościa (E6-07): polecenia gościa idą do aplikacji hosta obok rysunku; sendLatest gościa przy zatkanym łączu przepada', async (t) => {
   const { hostDrawing, guestDrawing } = drawingPair();
   const { net, host, hostLog, guest, guestLog } = await connectedPair(t, { hostDrawing, guestDrawing });
@@ -1110,6 +1135,41 @@ test('cisza od gościa: host po 10–12 s zamyka połączenie i czeka; ten sam g
   assert.equal(await joining, true);
   assert.equal(host.state, 'connected');
   assert.equal(host.guestId, guest.guestId);
+});
+
+test('cisza gościa (guestQuietMs, E17-02): bezczynny nie milczy dłużej niż puls, zgubiony coraz dłużej, a bez gościa zero', async (t) => {
+  const { net, host } = await connectedPair(t);
+  let longest = 0;
+  for (let i = 0; i < 150; i += 1) {
+    await passGradually(t, 200);
+    longest = Math.max(longest, host.guestQuietMs());
+  }
+  assert.ok(longest > 0 && longest <= heartbeatIntervalMs, `najdłuższa cisza ${longest} ms`);
+  net.pairs[0].guestSide.lost = true;
+  const before = host.guestQuietMs();
+  await passGradually(t, 5_000);
+  assert.equal(host.guestQuietMs(), before + 5_000);
+  await passGradually(t, heartbeatTimeoutMs);
+  assert.equal(host.state, 'waiting');
+  assert.equal(host.guestQuietMs(), 0);
+});
+
+test('guestDelayMs i guestTripMs (E17-04): jak dawno wyszło to, co gość już potwierdził, i ile trwa droga; bez gościa nie wiadomo', async (t) => {
+  const { net, host } = await connectedPair(t);
+  await passGradually(t, 2 * heartbeatIntervalMs);
+  const known = host.guestDelayMs();
+  assert.ok(known <= heartbeatIntervalMs + 200, `po pulsie ${known} ms`);
+  host.sendLatest({ type: 'control', granted: true }, { maxLagMs: 400 });
+  await settle();
+  assert.equal(host.guestDelayMs(), 0, 'pomiar idzie za każdą taką wiadomością');
+  await pass(t, 70);
+  assert.equal(host.guestDelayMs(), 70);
+  assert.equal(host.guestTripMs(), 0, 'w atrapie droga trwa zero');
+  net.pairs[0].guestSide.lost = true;
+  await passGradually(t, heartbeatTimeoutMs + heartbeatIntervalMs);
+  assert.equal(host.state, 'waiting');
+  assert.equal(host.guestDelayMs(), Infinity);
+  assert.equal(host.guestTripMs(), null);
 });
 
 test('karta gościa w tle (jego zegary stoją, ale odbiera): odpowiedzi pong wystarczą, żeby host nie zerwał', async (t) => {

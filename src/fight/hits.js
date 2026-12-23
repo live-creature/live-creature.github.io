@@ -233,8 +233,8 @@ export function createHits(entries, emit, config = FIGHT_CONFIG) {
       const { body, controls } = entries[index];
       if (!Number.isFinite(seenAt) || beaten[index] || !controls.guardReady()) return false;
       // To samo okno, które otworzyłoby sterowanie, gdyby naciśnięcie dotarło od razu. Ciosów zbyt dawnych nie ma już
-      // na liście, więc wymyślona przez gościa chwila niczego starszego nie cofnie; czy świeża jest prawdziwa, sprawdza
-      // sieć (E17-04).
+      // na liście, więc wymyślona przez gościa chwila niczego starszego nie cofnie, a świeżą sieć ogranicza zmierzonym
+      // opóźnieniem (network/seen-limit.js).
       const from = Math.min(time, seenAt);
       const first = last.findIndex(({ event, open }) => open && event.victim === index && event.time > from && event.time < from + parryS);
       if (first < 0) return false;

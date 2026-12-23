@@ -7,7 +7,8 @@ import { createFightWorld } from '../../src/fight/fight-world.js';
 import { createFighterBody, gravityOf } from '../../src/fight/fighter-body.js';
 import { parseFighter } from '../../src/fight/fighter-parser.js';
 import { createFighterSkin } from '../../src/fight/fighter-skin.js';
-import { buildFighter, ROSTER_NAMES, rosterFighter } from '../../src/fight/roster.js';
+import { ROSTER_NAMES } from '../../src/fight/roster-names.js';
+import { buildFighter, rosterFighter } from '../../src/fight/roster.js';
 import { ROSTER_DATA } from '../../src/fight/roster-data.js';
 import { measureBody } from './body-measure.js';
 import { FIGHTER_DRAWINGS } from '../../src/fight/fighter-drawings.js';
@@ -17,6 +18,7 @@ const fighters = ROSTER_NAMES.map(rosterFighter);
 
 test('lista nazw do wyboru; nieznana nazwa, np. z sieci, daje null, a ta sama — ten sam opis', () => {
   assert.deepEqual([...ROSTER_NAMES].sort(), ['dragon', 'hydra', 'panda']);
+  assert.deepEqual([...ROSTER_NAMES].sort(), ROSTER_DATA.map(({ name }) => name).sort(), 'lista w roster-names.js zna każdego z danych');
   for (const wrong of ['', 'toString', 'HYDRA', undefined, null, 3, {}]) assert.equal(rosterFighter(wrong), null);
   assert.equal(rosterFighter('hydra'), rosterFighter('hydra'));
 });
@@ -65,7 +67,7 @@ test('w pozie z rysunku skóra odtwarza każdą kreskę, a wielkość i podłoż
       }
     }
     assert.ok(Math.abs(Math.hypot(box.maxX - box.minX, box.maxY - box.minY) - fighter.size) < 0.03 * fighter.size, fighter.name);
-    assert.equal(fighter.size, ROSTER_DATA[index].size);
+    assert.equal(fighter.size, ROSTER_DATA.find(({ name }) => name === ROSTER_NAMES[index]).size);
     assert.ok(Math.abs(ground) < 2, `${fighter.name} stoi na podłożu: ${ground}`);
   });
 });

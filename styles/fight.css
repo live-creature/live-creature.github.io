@@ -90,6 +90,20 @@
   max-width: 32rem;
 }
 
+/* Wejście do gotowych zawodników na pustej kartce (E17-05): z prawej strony manekina, bo u góry staje zdanie, a u dołu
+   podpowiedź. Wąski, żeby na najmniejszym telefonie nie wchodził na manekina. */
+.fighter__pick {
+  position: absolute;
+  z-index: 1;
+  inset: 0 1.5cqw 0 auto;
+  width: min(30cqw, 9.5rem);
+  height: fit-content;
+  margin-block: auto; /* a nie transform: ten przesuwa wciśnięty przycisk (base.css) */
+  padding: var(--space-2) var(--space-1);
+  font-size: 0.8125rem;
+  line-height: 1.25;
+}
+
 /* Gotowy zawodnik: kartka ma ramkę w kolorze „połączono”, a miernik i paleta przygasają razem z piórami (sheet.css). */
 .fighter__sheet.sheet--locked {
   outline: 3px solid var(--state-connected);
@@ -318,7 +332,7 @@ html:has(.host--lobby) body {
   touch-action: pan-x pan-y;
 }
 
-/* --- Mecz z botem (E16-06, E16-07): przycisk pod pokojem i okno wyboru (ui/bot-setup-ui.js). --- */
+/* --- Mecz z botem (E16-07): przycisk pod pokojem albo obok „Gotowy”. --- */
 .lobby__bot--panel {
   width: 100%;
 }
@@ -339,19 +353,20 @@ html:has(.host--lobby) body {
   }
 }
 
-.bot-setup {
+/* --- Okno z kartami wyboru (ui/choice-dialog.js): przed botem (E16-06) i po „Gotowy” (E17-05). --- */
+.choice-dialog {
   width: min(100% - 2 * var(--space-3), 640px);
   max-height: calc(100dvh - 2 * var(--space-3));
   overflow: hidden;
 }
 
-.bot-setup[open] {
+.choice-dialog[open] {
   display: grid;
   grid-template-rows: minmax(0, 1fr);
 }
 
-/* Przewijają się tylko karty: „Fight” widać zawsze. */
-.bot-setup__body {
+/* Przewijają się tylko karty: przyciski widać zawsze. */
+.choice-dialog__body {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   gap: var(--space-3);
@@ -359,7 +374,7 @@ html:has(.host--lobby) body {
   padding: var(--space-4);
 }
 
-.bot-setup__groups {
+.choice-dialog__groups {
   display: grid;
   gap: var(--space-4);
   min-height: 0;
@@ -367,8 +382,19 @@ html:has(.host--lobby) body {
   overscroll-behavior: contain;
 }
 
-.bot-setup .confirm__actions {
+.choice-dialog .confirm__actions {
   margin-top: 0;
+}
+
+/* Jedna grupa kart: jej nazwę mówi już tytuł okna, więc zostaje tylko dla czytnika ekranu. */
+.fighter-pick .choice__label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 
 /* Karty wyboru (ui/choice-cards.js). */
@@ -466,11 +492,11 @@ html:has(.host--lobby) body {
 /* Telefon w poziomie: obie grupy zawodników obok siebie, a przyciski obok tytułu, bo jedno pod drugim nie mieści się na
    wysokość. */
 @media (orientation: landscape) and (max-height: 500px) {
-  .bot-setup {
+  .choice-dialog {
     width: min(100% - 2 * var(--space-3), 860px);
   }
 
-  .bot-setup__body {
+  .choice-dialog__body {
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-rows: auto minmax(0, 1fr);
     gap: var(--space-2);
@@ -478,31 +504,31 @@ html:has(.host--lobby) body {
     padding: var(--space-2) var(--space-3) var(--space-3);
   }
 
-  .bot-setup .confirm__actions {
+  .choice-dialog .confirm__actions {
     grid-area: 1 / 2;
   }
 
-  .bot-setup .confirm__actions .button {
+  .choice-dialog .confirm__actions .button {
     min-height: 40px;
   }
 
-  .bot-setup__groups {
+  .choice-dialog__groups {
     grid-column: 1 / -1;
     align-self: stretch;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-2) var(--space-4);
   }
 
-  .bot-setup__groups .choice:last-child {
+  .choice-dialog__groups .choice:last-child {
     grid-column: 1 / -1;
   }
 
-  .choice__label {
+  .bot-setup .choice__label {
     margin-bottom: var(--space-1);
   }
 
   /* W wierszu nazwy grupy: wnętrze fieldset zaczyna się dopiero pod nią. */
-  .choice__note {
+  .bot-setup .choice__note {
     position: absolute;
     right: 0;
     bottom: 100%;

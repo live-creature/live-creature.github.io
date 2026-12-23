@@ -2,7 +2,8 @@
 // Po co: pełne sprawdzenie na koniec etapu to kilkanaście osobnych poleceń, a ich wyniki ginęły w długim wyjściu.
 // Tu każda pozycja ma jeden wiersz — PASS, FAIL albo BLOCKED — a ostatnie wiersze wyjścia to zawsze cała tabela
 // i zdanie o tym, czy od ostatniego commita zmienił się system pracy (§8.3 planu).
-// Pozycje idą po kolei, nigdy równolegle: scenariusze przeglądarki dzielą jeden profil i port serwera.
+// Pozycje idą po kolei: scenariusze przeglądarki dzielą jeden profil. Dwie grupy pozycji naraz to dwa wywołania
+// z `--tylko`, drugie ze zmienną środowiska BROWSER_CHECK_LANE (browser-check.mjs).
 // Tylko wbudowane moduły Node — projekt nie ma zależności (D-07, D-09).
 // Uruchomienie (z folderu projektu):
 //   node tools/check-all.mjs                    zestaw szybki (ok. 20 s): wersje plików, testy jednostkowe (ze

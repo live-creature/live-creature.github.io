@@ -17,7 +17,7 @@ import { coverPoints, createPinner } from './ink-pins.js';
 import { createInkProfile, inkReach } from './ink-profile.js';
 
 // Ranią tylko ręce i nogi (D-31).
-const STRIKING_ROLES = Object.freeze(['arm', 'leg']);
+export const STRIKING_ROLES = Object.freeze(['arm', 'leg']);
 
 /**
  * @typedef {{ strokeIndex: number, x: number, y: number, s: number, d: number, radius: number, pupils: number[],

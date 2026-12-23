@@ -67,7 +67,7 @@ import { createRigidMotion } from './physics/rigid-motion.js';
  *   finish: () => void,
  *   disturb: () => void,
  *   poke: (x: number, y: number, options?: { reach?: number, strength?: number, whole?: number, sway?: number,
- *     aim?: { x: number, y: number } | null }) => number,
+ *     aim?: { x: number, y: number } | null, seen?: { positions: Float64Array, widths: Float64Array } | null }) => number,
  *   setGround: (platform: { y: number, minX?: number, maxX?: number } | null) => void,
  *   setRoom: (minX: number, minY: number, maxX: number, maxY: number) => void,
  *   place: (x: number, y: number, angle?: number) => void,
@@ -97,7 +97,7 @@ import { createRigidMotion } from './physics/rigid-motion.js';
  *   poke — szturchnięcie w punkcie (body-poke.js): numer trafionego łańcucha albo −1; reach — jak daleko obok ciała
  *   jeszcze trafia, strength — mnożnik siły, whole — osobny mnożnik ruchu całego ciała (0 — tylko
  *   dotknięta część), sway — kołysanie stojącego ciała nad stopami (domyślnie 0), aim — kierunek długości 1 zamiast kierunku od
- *   palca do osi części; setGround — platforma: góra (oś y w dół) i ściany, bez nich podłoga bez końca, null — bez podłoża, tak jest na starcie; setRoom — pokój zamiast platformy: podłoga na
+ *   palca do osi części, seen — wcześniejsza poza (kopie positions i widths), na której wskazano punkt; setGround — platforma: góra (oś y w dół) i ściany, bez nich podłoga bez końca, null — bez podłoża, tak jest na starcie; setRoom — pokój zamiast platformy: podłoga na
  *   maxY, sufit i ściany (wolno zmieniać wymiary w każdej klatce); place — stawia ciało w pozie z rysunku, przesuniętej o
  *   (x, y) i obróconej o angle radianów wokół środka masy, bez prędkości i w tę stronę, w którą ciało teraz patrzy;
  *   turn — odwraca ciało (E16-06): od razu staje się swoim lustrzanym odbiciem względem pionu przez środek masy, razem

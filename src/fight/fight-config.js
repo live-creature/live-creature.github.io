@@ -169,6 +169,9 @@ export const FIGHT_CONFIG = Object.freeze({
   // Sterowanie (controls.js, E13): zamiary gracza zamienione na ruch jego zawodnika. Długości w wielkościach postaci,
   // czasy w sekundach. Wartości wstępne z pomiaru E13-01 na sześciu zawodnikach; odczucie stroi się w piaskownicy.
   controls: Object.freeze({
+    // Tyle wstecz sięga ślad póz, z którego host odczytuje spóźnione stuknięcie i szarżę gościa (pose-trail.js): na zwykłym
+    // łączu dochodzą po 100–200 ms, na słabym do ok. 1 s (E17-04). Starsze liczą się od najstarszej pozy śladu.
+    seenS: 1,
     // Energia (E13-02): mechanizm wspólny z Zabawą (createEnergy, K-3), liczby zawodnika. Każde działanie kosztuje
     // część pełnej energii (koszty stoją przy działaniach), a czego brakuje, o tyle działanie jest słabsze.
     energy: Object.freeze({
@@ -241,8 +244,9 @@ export const FIGHT_CONFIG = Object.freeze({
       // parowanie dałoby się powtarzać bez ryzyka.
       recoverS: 0.5,
       // Korekta wstecz (hits.js, §3.6): obrona, którą gość nacisnął, zanim zobaczył cios, a która dotarła po nim, działa
-      // jeszcze tyle sekund. Lustro jest 240–310 ms za hostem (pomiar E6-07), do tego droga zamiaru. O tyle później
-      // walka ogłasza też nokaut, bo ostatni cios również może zostać sparowany.
+      // jeszcze tyle sekund. Od obrazu u gościa do przyjścia obrony mija zwykle 75–145 ms, a na łączu komórkowym w 1%
+      // przypadków 400 (pomiar E17-04); na słabym zwykle ponad 400, więc część obron tam przepada. O tyle później walka
+      // ogłasza też nokaut, bo ostatni cios również może zostać sparowany — dlatego nie więcej.
       rewindS: 0.4,
     }),
   }),
@@ -418,6 +422,25 @@ export const FIGHT_CONFIG = Object.freeze({
     viewBelow: 300,
     // Granica wypadnięcia leży o tyle za kadrem (pół postaci): wypada dopiero ten, kogo nie widać już w kadrze.
     outMargin: 115,
+  }),
+  // Lustro walki u gościa (fight-pose-buffer.js): znaczenie pól jak w creature-config.js (grupa mirror). Wartości z pomiaru
+  // na udawanej sieci (E17-04; tools/fight-stage-tests.mjs, część siec): obraz jest dwa razy świeższy niż z ustawieniami
+  // Zabawy, a zacięcia, których przybywa z krótszym buforem, trwają krótko, bo pozy idą co 33 ms.
+  mirror: Object.freeze({
+    // Prawie dwa odstępy póz: zwykły rozrzut dostaw się mieści, a mniejszy bufor przyspieszał obraz tylko na dobrym Wi-Fi.
+    delayMs: 60,
+    clockWindowMs: 2000,
+    // Po zacięciu obraz dogania hosta o tyle szybciej; różnicy tempa jeszcze nie widać.
+    clockSlew: 0.1,
+    // Większe zaległości obraz przeskakuje: w walce bardziej liczy się to, co dzieje się teraz.
+    resyncMs: 300,
+    capacity: 64, // całe okno zegara przy pozie co 33 ms
+  }),
+  // Wyrównanie szans hosta i gościa (intent-delay.js, E17-04).
+  fairness: Object.freeze({
+    // Najdłużej o tyle spóźniają się zamiary hosta, choćby droga do gościa trwała więcej: dłuższe czekanie psułoby
+    // sterowanie bardziej, niż wyrównuje. Droga na zwykłych łączach to ok. 20–110 ms, więc granica dotyczy słabych.
+    maxDelayMs: 150,
   }),
   world: Object.freeze({
     // Największy uwzględniany skok czasu między klatkami (§4.4), jak w Zabawie.

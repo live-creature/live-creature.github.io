@@ -11,6 +11,9 @@
 // w przeciwną stronę z prędkością z długości naciągu. Zamiar niesie punkt, w którym palec puścił — jak stuknięcie —
 // więc gość i bot nie muszą znać środka masy. Wystrzał zastępuje dotychczasowy ruch, kosztuje dużo i ma przerwę,
 // a cios zadany w szarży jest mocniejszy.
+// Stuknięcie i szarża gościa dochodzą spóźnione (§3.6): palec był tam, gdzie gość widział zawodnika, a nie tam, gdzie on
+// teraz jest. Świat podaje wtedy ciało z tamtej chwili (pose-trail.js) i to z niego wynika, w co palec trafił i dokąd
+// odpycha; ruch, energię i podłoże liczy się z bieżącej.
 // Obrona (D-25, E13-04) to stan, który odczytują ciosy (hits.js). Naciśnięcie otwiera krótkie okno parowania — także gdy
 // palec od razu puści — a kto trzyma dłużej, blokuje: blok zabiera energię i ruch, i pęka, gdy energia się skończy.
 // Po obronie, w której nic nie sparowano, jest przerwa: parowanie ma kosztować ryzyko, a nie dać się powtarzać.
@@ -34,14 +37,19 @@ import { createEnergy } from '../creature/creature.js';
 import { logger } from '../utils/logger.js';
 import { FIGHT_CONFIG } from './fight-config.js';
 
+// Naciąg krótszy od minPull najwyżej o tyle (część minPull) liczy się jak najkrótszy. Gość mierzy go od środka zawodnika
+// na swoim obrazie, a host od tego samego środka ze śladu póz (pose-trail.js), i te miejsca różnią się o ułamek procenta:
+// bez tego zapasu host odrzucał prawie połowę najkrótszych szarż bota grającego z lustra (pomiar E17-04).
+const PULL_SLACK = 0.02;
+
 /**
- * @typedef {{ type: 'tap', x: number, y: number, power?: number } | { type: 'dash', x: number, y: number }
- *   | { type: 'guard', down: boolean, seenAt?: number } | { type: 'walk', x: number }} Intent
+ * @typedef {({ type: 'tap', x: number, y: number, power?: number } | { type: 'dash', x: number, y: number }
+ *   | { type: 'guard', down: boolean } | { type: 'walk', x: number }) & { seenAt?: number }} Intent
  *   zamiar gracza (K-6). tap — stuknięcie w punkcie areny z siłą 0…1 z czasu przytrzymania (tapPower); bez power —
  *   krótkie stuknięcie. dash — szarża: punkt areny, w którym gracz puścił procę; naciąg liczy się od środka masy.
- *   guard — obrona: przycisk wciśnięty (down: true) albo puszczony; seenAt — czas świata z obrazu, na który gracz
- *   patrzył, naciskając (jak w poke z K-3), bez niej — teraz. walk — marsz: strona i część pełnej prędkości, od −1
- *   (w lewo) do 1 (w prawo), obowiązuje do następnego walk; 0 — stój
+ *   guard — obrona: przycisk wciśnięty (down: true) albo puszczony. walk — marsz: strona i część pełnej prędkości, od −1
+ *   (w lewo) do 1 (w prawo), obowiązuje do następnego walk; 0 — stój. seenAt — czas świata z obrazu, na który gracz
+ *   patrzył (jak w poke z K-3), bez niej — teraz; marszu nie dotyczy
  */
 
 /**
@@ -55,14 +63,14 @@ import { FIGHT_CONFIG } from './fight-config.js';
  * @param {{ x: number, y: number, power: number, cost: number }} out prędkość wystrzału (jednostki areny na sekundę,
  *   przeciwnie do naciągu), siła 0…1 z długości naciągu i koszt wystrzału (część pełnej energii)
  * @param {typeof FIGHT_CONFIG} [config]
- * @returns {boolean} false — wystrzału nie ma: naciąg krótszy niż minPull (rezygnacja), wartość nieskończona albo
- *   stojący zawodnik wycelowany prosto w platformę; out zostaje wtedy bez zmian
+ * @returns {boolean} false — wystrzału nie ma: naciąg krótszy niż minPull bez PULL_SLACK (rezygnacja), wartość
+ *   nieskończona albo stojący zawodnik wycelowany prosto w platformę; out zostaje wtedy bez zmian
  */
 export function dashVelocity(pullX, pullY, grounded, size, out, config = FIGHT_CONFIG) {
   const { minPull, maxPull, minSpeed, maxSpeed, lift, minCost, maxCost } = config.controls.dash;
   const length = Math.hypot(pullX, pullY);
-  if (!(length >= minPull * size) || !Number.isFinite(length)) return false;
-  const power = Math.min(1, (length - minPull * size) / ((maxPull - minPull) * size));
+  if (!(length >= (1 - PULL_SLACK) * minPull * size) || !Number.isFinite(length)) return false;
+  const power = Math.min(1, Math.max(0, (length - minPull * size) / ((maxPull - minPull) * size)));
   const speed = (minSpeed + (maxSpeed - minSpeed) * power) * size;
   const x = -pullX / length;
   const y = grounded ? Math.min(-pullY / length, -lift * Math.abs(x)) : -pullY / length;
@@ -89,7 +97,7 @@ export function tapPower(heldS, config = FIGHT_CONFIG) {
  * @param {ReturnType<typeof import('./fighter-body.js').createFighterBody>} body jego ciało
  * @param {typeof FIGHT_CONFIG} [config]
  * @returns {{
- *   act: (intent: Intent, hasParried?: boolean) => boolean,
+ *   act: (intent: Intent, late?: { hasParried?: boolean, seen?: import('./pose-trail.js').SeenBody | null }) => boolean,
  *   step: (foeSide?: number) => void,
  *   striking: (chain: number) => boolean,
  *   attack: () => number,
@@ -103,8 +111,9 @@ export function tapPower(heldS, config = FIGHT_CONFIG) {
  *   reset: () => void,
  * }} act — wykonuje zamiar: true, gdy zadziałał; stuknięcie poza zasięgiem, szarża w przerwie po poprzedniej,
  *   bez wystrzału (dashVelocity) albo w powietrzu bez energii, ruch w czasie obrony, obrona w przerwie albo bez energii, zamiar ogłuszonego i zamiar
- *   z błędnymi danymi (wpis do dziennika) nic nie zmieniają i nic nie kosztują; hasParried — to spóźnione naciśnięcie
- *   obrony sparowało już cios (hits.rewind), więc nie zostawi przerwy; step — upływ jednego kroku symulacji,
+ *   z błędnymi danymi (wpis do dziennika) nic nie zmieniają i nic nie kosztują; late — zamiar gościa,
+ *   który dotarł po czasie: hasParried — to naciśnięcie obrony sparowało już cios (hits.rewind), więc nie zostawi przerwy,
+ *   seen — ciało, które gość widział, gdy stukał albo celował (null — bieżące); step — upływ jednego kroku symulacji,
  *   przed krokiem ciała; foeSide — po której stronie jest przeciwnik dotknięty w poprzednim kroku (−1 albo 1), 0 — bez
  *   dotknięcia; striking — czy część o tym numerze (K-5) jest teraz uderzająca: przez chwilę po stuknięciu
  *   i szarży każda ręka i noga, chyba że zabrakło na nie energii (strikeShare); attack — numer ostatniego uderzenia od
@@ -201,10 +210,10 @@ export function createControls(fighter, body, config = FIGHT_CONFIG) {
     for (let i = 0; i < body.velocities.length; i += 2) body.velocities[i] += speedX;
   }
 
-  function tapAt(x, y, power) {
+  function tapAt(x, y, power, seen) {
     // Od palca przez środek masy; palec dokładnie w nim — w górę.
-    const dx = body.centerX() - x;
-    const dy = body.centerY() - y;
+    const dx = (seen === null ? body.centerX() : seen.centerX) - x;
+    const dy = (seen === null ? body.centerY() : seen.centerY) - y;
     const distance = Math.hypot(dx, dy);
     aim.x = distance > 1e-6 * fighter.size ? dx / distance : 0;
     aim.y = distance > 1e-6 * fighter.size ? dy / distance : -1;
@@ -220,7 +229,7 @@ export function createControls(fighter, body, config = FIGHT_CONFIG) {
       marching = Math.sign(pace) * Math.min(Math.abs(pace), Math.max(0, center.x * Math.sign(pace)));
       shift(-marching);
     }
-    const isHit = body.poke(x, y, { reach, strength, whole: share, aim }) !== null;
+    const isHit = body.poke(x, y, { reach, strength, whole: share, aim, seen }) !== null;
     if (marching !== 0) {
       measure();
       const missing = isHit ? Math.abs(marching) - center.x * Math.sign(marching) : Math.abs(marching);
@@ -234,10 +243,12 @@ export function createControls(fighter, body, config = FIGHT_CONFIG) {
   }
 
   /** Szarża (E13-03): całe ciało wystrzelone od palca, z prędkością z długości naciągu. */
-  function dashFrom(x, y) {
+  function dashFrom(x, y, seen) {
     if (time < dashReadyAt) return false;
     const grounded = body.grounded();
-    if (!dashVelocity(x - body.centerX(), y - body.centerY(), grounded, fighter.size, shot, config)) return false;
+    const pullX = x - (seen === null ? body.centerX() : seen.centerX);
+    const pullY = y - (seen === null ? body.centerY() : seen.centerY);
+    if (!dashVelocity(pullX, pullY, grounded, fighter.size, shot, config)) return false;
     const share = energy.preview(grounded, shot.cost);
     if (!(share > 0)) return false; // w powietrzu bez energii nie ma czym wystrzelić
     energy.spend(grounded, shot.cost);
@@ -266,7 +277,7 @@ export function createControls(fighter, body, config = FIGHT_CONFIG) {
   }
 
   return {
-    act(intent, hasParried = false) {
+    act(intent, { hasParried = false, seen = null } = {}) {
       if (intent === null || typeof intent !== 'object') {
         logger.warn('fight', 'zamiar gracza nie jest obiektem');
         return false;
@@ -303,7 +314,7 @@ export function createControls(fighter, body, config = FIGHT_CONFIG) {
       }
       // Obrona zabiera ruch: w oknie parowania i w bloku zawodnik nie stuka i nie szarżuje.
       if (body.isStunned() || guardState() !== 'none') return false;
-      return type === 'tap' ? tapAt(x, y, Math.min(1, Math.max(0, power))) : dashFrom(x, y);
+      return type === 'tap' ? tapAt(x, y, Math.min(1, Math.max(0, power)), seen) : dashFrom(x, y, seen);
     },
     step(foeSide = 0) {
       time += stepS;

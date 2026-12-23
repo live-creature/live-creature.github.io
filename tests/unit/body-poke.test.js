@@ -66,6 +66,35 @@ test('trafienie idzie za bieżącą pozą, a nie za rysunkiem', () => {
   assert.equal(body.poke(470, -60), 0);
 });
 
+test('punkt wskazany na wcześniejszej pozie (E17-04) trafia w to, co tam było, a impuls dostaje ta sama część tam, gdzie jest', () => {
+  // Ciało odjechało o 500 i odwróciło się: ręka, którą palec widział po prawej, jest teraz po lewej.
+  const moved = () => {
+    const body = figure();
+    for (let i = 0; i < body.positions.length; i += 2) body.positions[i] = 500 - body.positions[i];
+    body.widths.fill(-1);
+    return body;
+  };
+  const body = moved();
+  const seen = { positions: Float64Array.from(figure().positions), widths: Float64Array.from(figure().widths) };
+  const aim = { x: 0, y: -1 };
+  assert.equal(body.poke(150, -110, { reach: 16, aim }), -1, 'dziś jest tam pusto');
+  assert.equal(body.poke(350, -110, { reach: 16, aim, seen }), -1, 'wtedy było tam pusto');
+  assert.ok(body.velocities.every((value) => value === 0), 'chybienie niczego nie rusza');
+  assert.equal(body.poke(150, -110, { reach: 16, aim, seen }), 1);
+  const { vx, vy } = motionOf(body);
+  assert.ok(vy < 0 && Math.abs(vx) < 1e-9 * Math.abs(vy), 'całe ciało leci w podanym kierunku');
+  const [shoulder, , hand] = [0, 1, 2].map((i) => body.chains[1].velocities[2 * i + 1]);
+  assert.ok(hand < shoulder && hand < vy, `dłoń rusza najmocniej: ${hand}, bark ${shoulder}`);
+  const direct = moved();
+  direct.poke(350, -110, { reach: 16, aim }); // to samo miejsce ręki, wskazane na bieżącej pozie
+  body.velocities.forEach((value, i) => assert.ok(Math.abs(value - direct.velocities[i]) < 1e-6, `prędkość ${i}: ${value} i ${direct.velocities[i]}`));
+  // Poza równa bieżącej niczego nie zmienia.
+  const [plain, same] = [figure(), figure()];
+  plain.poke(30, -102, { aim });
+  same.poke(30, -102, { aim, seen: { positions: Float64Array.from(same.positions), widths: Float64Array.from(same.widths) } });
+  assert.deepEqual(same.velocities, plain.velocities);
+});
+
 test('całe ciało odlatuje od palca, a dotknięta część rusza szybciej od reszty', () => {
   const body = figure();
   assert.equal(body.poke(150, -110, { reach: 16 }), 1);

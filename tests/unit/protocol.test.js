@@ -2,6 +2,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { APP_CONFIG } from '../../src/config/app-config.js';
 import { createDrawing, validateSnapshot } from '../../src/drawing/strokes.js';
+import { createBot } from '../../src/fight/bot.js';
+import { createFightPoseCapture, isFightPose, packFightEvent } from '../../src/fight/fight-pose.js';
+import { createFightWorld } from '../../src/fight/fight-world.js';
+import { FIGHTER_DRAWINGS } from '../../src/fight/fighter-drawings.js';
+import { parseFighter } from '../../src/fight/fighter-parser.js';
+import { packFighter, unpackFighter } from '../../src/fight/fighter-wire.js';
+import { createMatch } from '../../src/fight/match.js';
+import { rosterFighter } from '../../src/fight/roster.js';
 import {
   PROTOCOL_VERSION,
   createGuestId,
@@ -52,6 +60,58 @@ const POSE = {
   frame: [-216.7, 0, 1433.3, 1833.3],
 };
 
+// Walka (E17-01): stan meczu, narysowany zawodnik z okiem, poza i zdarzenia.
+const MATCH_STATE = {
+  phase: 'result',
+  ready: [false, false],
+  round: 2,
+  count: 0,
+  overtime: false,
+  wins: [1, 0],
+  outcome: { winner: 0, by: 'ko' },
+  winner: null,
+};
+const FIGHTER = {
+  size: 230,
+  facing: 1,
+  chains: [
+    { role: 'spine', parent: null, joint: null, nodes: [0, -90, 0, -120.5, 0, -150], masses: [1, 2.5, 1], radii: [3, 8.25, 3], strokes: [[2.19, 0, 0, 1, 0]], eyes: [] },
+    {
+      role: 'head',
+      parent: 0,
+      joint: { s: 1, d: 0 },
+      nodes: [0, -150, 0, -180, 0, -210],
+      masses: [1, 1, 1],
+      radii: [3, 20, 3],
+      strokes: [[2.19, 0, 0, 0.5, 20.4, 1, 0], [2.19, 0.5, 5]],
+      eyes: [
+        { strokeIndex: 1, s: 0.5, d: 5, radius: 1.1, pupils: [], inner: 0, pupilRadius: 0 },
+        { strokeIndex: -1, s: 0.5, d: -5, radius: 6, pupils: [], inner: 0, pupilRadius: 0 },
+      ],
+    },
+  ],
+};
+const FIGHT_POSE = {
+  number: 2,
+  time: 3600123.4,
+  world: 74.128,
+  round: 2,
+  left: 41.27,
+  fighters: [
+    { side: 1, bars: [0.8, 0.45, 0, 0.3], states: ['grounded', 'block'], nodes: [-2100, -900, 3, -301] },
+    { side: -1, bars: [1, 1, 0, 0], states: [], nodes: [2100, -900, 0, -300] },
+  ],
+};
+const BLOW = { time: 74.12, attacker: 0, victim: 1, limb: 2, part: 1, x: 103.5, y: -170.2, speed: 4.31 };
+const EVENTS = [
+  { type: 'hit', ...BLOW, damage: 0.182, life: 0.4, head: true, dash: false, blocked: false },
+  { type: 'parry', ...BLOW, life: 1, late: true },
+  { type: 'ko', time: 74.5, since: 74.12, attacker: 0, victim: 1 },
+  { type: 'ko', time: 74.5, since: 74.12, attacker: null, victim: 0 }, // życie ubyło samo w dogrywce
+  { type: 'ringout', time: 80, since: 80, victim: 1 },
+  { type: 'move', player: 1, move: 'dash' },
+];
+
 // Po jednym przykładzie każdego typu, z nadawcą, który może go wysłać.
 const SAMPLES = [
   ['guest', { type: 'hello', guestId: GUEST_ID }],
@@ -87,8 +147,25 @@ const SAMPLES = [
   ['guest', { type: 'point', guestId: GUEST_ID }], // palec zszedł z lustra
   // Poczekalnia Pojedynku (E15-05): gotowość w obie strony i odmowa hosta.
   ['guest', { type: 'ready', guestId: GUEST_ID, ready: true }],
+  ['guest', { type: 'ready', guestId: GUEST_ID, ready: true, fighter: 'panda' }],
   ['host', { type: 'ready', guestId: GUEST_ID, ready: false }],
   ['host', { type: 'ready-refused', guestId: GUEST_ID }],
+  // Walka (E17-01).
+  ['host', { type: 'fight', guestId: GUEST_ID, active: true, number: 2, state: MATCH_STATE, paused: false }],
+  ['host', { type: 'fight', guestId: GUEST_ID, active: false }],
+  ['host', { type: 'fighter', guestId: GUEST_ID, number: 2, index: 0, fighter: FIGHTER }],
+  ['host', { type: 'fighter', guestId: GUEST_ID, number: 2, index: 1, fighter: { name: 'hydra' } }],
+  ['host', { type: 'fight-pose', guestId: GUEST_ID, ...FIGHT_POSE }],
+  ...EVENTS.map((event) => ['host', { type: 'fight-event', guestId: GUEST_ID, number: 2, event }]),
+  ...[
+    { type: 'tap', x: -310.2, y: 12.4, power: 0.35 },
+    { type: 'tap', x: -310.2, y: 12.4 }, // bez siły — krótkie stuknięcie (K-6)
+    { type: 'dash', x: 40, y: -300 },
+    { type: 'guard', down: true },
+    { type: 'guard', down: false },
+    { type: 'walk', x: -0.5 },
+  ].map((intent) => ['guest', { type: 'intent', guestId: GUEST_ID, number: 2, intent, seenAt: 74.1 }]),
+  ['guest', { type: 'fight-leave', guestId: GUEST_ID, number: 2 }],
 ];
 
 test('identyfikator gościa: losowy, poprawny i niepowtarzalny', () => {
@@ -203,6 +280,9 @@ test('błędna wiadomość własna to błąd programu: wysyłanie rzuca TypeErro
     // Gotowość (E15-05).
     { type: 'ready', guestId: GUEST_ID },
     { type: 'ready', guestId: GUEST_ID, ready: 1 },
+    { type: 'ready', guestId: GUEST_ID, ready: false, fighter: 'panda' },
+    { type: 'ready', guestId: GUEST_ID, ready: true, fighter: 'Panda!' },
+    { type: 'ready', guestId: GUEST_ID, ready: true, fighter: 3 },
     // Tryb pokoju (E10-03).
     { type: 'welcome', guestId: GUEST_ID, mode: 'Duel' },
     { type: 'welcome', guestId: GUEST_ID, mode: '' },
@@ -387,6 +467,142 @@ test('stery gościa z sieci (E6-07): polecenia sprawdzone co do pola, a punkt pa
   assert.ok(text.length < 120, `punkt: ${text.length} B`);
 });
 
+test('walka z sieci (E17-01): zagnieżdżone pola sprawdzone co do wartości, bez wyjątku', () => {
+  const decoder = { host: guestSide(), guest: hostSide() };
+  const fighter = (change) => {
+    const copy = structuredClone(FIGHTER);
+    change(copy);
+    return { type: 'fighter', number: 2, index: 0, fighter: copy };
+  };
+  const pose = (change) => {
+    const copy = structuredClone(FIGHT_POSE);
+    change(copy);
+    return { type: 'fight-pose', ...copy };
+  };
+  const state = (change) => ({ type: 'fight', active: true, number: 2, paused: false, state: { ...MATCH_STATE, ...change } });
+  const event = (change, base = EVENTS[0]) => ({ type: 'fight-event', number: 2, event: { ...base, ...change } });
+  const intent = (value, rest = {}) => ({ type: 'intent', number: 2, seenAt: 1, intent: value, ...rest });
+  const fromHost = {
+    'mecz bez stanu': { type: 'fight', active: true, number: 2, paused: false },
+    'stan bez meczu': { type: 'fight', active: false, number: 2 },
+    'mecz zerowy': { ...state({}), number: 0 },
+    'nieznana faza': state({ phase: 'pause' }),
+    'wynik trzeciego': state({ winner: 2 }),
+    'trzech gotowych': state({ ready: [true, true, true] }),
+    'wygrane jednego': state({ wins: [1] }),
+    'runda wygrana nie wiadomo jak': state({ outcome: { winner: 1, by: 'magic' } }),
+    'wynik rundy napisem': state({ outcome: 'ko' }),
+    'zawodnik trzeci': { ...fighter(() => {}), index: 2 },
+    'zawodnik null': { type: 'fighter', number: 2, index: 0, fighter: null },
+    'nazwa z sieci': { type: 'fighter', number: 2, index: 0, fighter: { name: '<img src=x>' } },
+    'nazwa null': { type: 'fighter', number: 2, index: 0, fighter: { name: null } },
+    'bez części': fighter((value) => (value.chains = [])),
+    'część nie jest obiektem': fighter((value) => (value.chains[1] = [])),
+    'staw poza częścią': fighter((value) => (value.chains[1].joint.s = 2)),
+    'węzeł null': fighter((value) => (value.chains[0].nodes[1] = null)),
+    'masa zero': fighter((value) => (value.chains[0].masses[0] = 0)),
+    'kreska z samej grubości': fighter((value) => (value.chains[0].strokes = [[2]])),
+    'oko bez promienia': fighter((value) => delete value.chains[1].eyes[0].radius),
+    'poza jednego': pose((value) => value.fighters.pop()),
+    'strona zero': pose((value) => (value.fighters[0].side = 0)),
+    'życie ponad pełne': pose((value) => (value.fighters[0].bars[0] = 1.5)),
+    'węzły bez pary': pose((value) => value.fighters[0].nodes.push(1)),
+    'stan jako obiekt': pose((value) => (value.fighters[0].states = [{}])),
+    'czas świata null': pose((value) => (value.world = null)),
+    'nieznane zdarzenie': event({ type: 'constructor' }),
+    'zdarzenie bez rodzaju': event({ type: undefined }),
+    'cios bez obrażeń': event({ damage: undefined }),
+    'cios trzeciego': event({ attacker: 2 }),
+    'cios bez atakującego': event({ attacker: null }),
+    'nokaut bez chwili': event({ since: undefined }, EVENTS[2]),
+    'zdarzenie nie jest obiektem': { type: 'fight-event', number: 2, event: 'ko' },
+  };
+  const fromGuest = {
+    'nieznany zamiar': intent({ type: 'fly' }),
+    'zamiar null': intent(null),
+    'stuknięcie bez miejsca': intent({ type: 'tap', x: 1 }),
+    'stuknięcie bez końca': intent({ type: 'tap', x: 1e300, y: 0 }),
+    'siła ponad pełną': intent({ type: 'tap', x: 1, y: 1, power: 3 }),
+    'obrona bez stanu': intent({ type: 'guard' }),
+    'marsz za szybki': intent({ type: 'walk', x: 1.5 }),
+    'bez chwili obrazu': intent({ type: 'guard', down: true }, { seenAt: undefined }),
+    'chwila ujemna': intent({ type: 'guard', down: true }, { seenAt: -1 }),
+    'bez numeru meczu': intent({ type: 'guard', down: true }, { number: undefined }),
+    'wyjście bez numeru meczu': { type: 'fight-leave' },
+  };
+  for (const [sender, cases] of Object.entries({ host: fromHost, guest: fromGuest })) {
+    for (const [name, message] of Object.entries(cases)) {
+      const result = decoder[sender].decode(frame(message));
+      assert.equal(result.error, 'bad-payload', `${name}: ${JSON.stringify(result).slice(0, 120)}`);
+      assert.throws(() => encodeMessage({ guestId: GUEST_ID, ...message }), TypeError, name);
+    }
+  }
+  assert.equal(decoder.guest.decode(frame(fromGuest['marsz za szybki'])).detail, 'intent — intent: x: nieprawidłowa strona marszu');
+});
+
+test('walka z sieci (E17-01): z zagnieżdżonych obiektów dalej idą tylko znane pola', () => {
+  const extra = { obcy: 1, constructor: 'x' };
+  const clean = (sender, message) => {
+    const { message: read } = (sender === 'host' ? guestSide() : hostSide()).decode(frame(message));
+    return JSON.stringify(read);
+  };
+  const dirtyFighter = { ...FIGHTER, ...extra, chains: FIGHTER.chains.map((chain) => ({ ...chain, ...extra, eyes: chain.eyes.map((eye) => ({ ...eye, ...extra })) })) };
+  const outputs = [
+    clean('host', { type: 'fight', active: true, number: 1, paused: true, state: { ...MATCH_STATE, ...extra, outcome: { ...MATCH_STATE.outcome, ...extra } } }),
+    clean('host', { type: 'fighter', number: 1, index: 0, fighter: dirtyFighter }),
+    clean('host', { type: 'fighter', number: 1, index: 0, fighter: { name: 'panda', ...FIGHTER } }), // nazwa wystarcza
+    clean('host', { type: 'fight-pose', ...FIGHT_POSE, fighters: FIGHT_POSE.fighters.map((one) => ({ ...one, ...extra })) }),
+    clean('host', { type: 'fight-event', number: 1, event: { ...EVENTS[4], ...extra, damage: 5 } }),
+    clean('guest', { type: 'intent', number: 1, seenAt: 0, intent: { type: 'walk', x: 1, seenAt: 99, ...extra } }),
+  ];
+  for (const text of outputs) assert.ok(text.startsWith('{') && !/obcy|constructor/.test(text), text.slice(0, 200));
+  assert.ok(outputs[2].endsWith('"fighter":{"name":"panda"}}'));
+  assert.ok(!outputs[4].includes('damage'), 'pole innego zdarzenia');
+  assert.ok(!outputs[5].includes('99'));
+});
+
+test('prawdziwy mecz przechodzi przez protokół bez strat: zawodnicy, stany, pozy i zdarzenia (E17-01)', () => {
+  const pair = [parseFighter(FIGHTER_DRAWINGS.dragon).fighter, rosterFighter('panda')];
+  const counts = pair.map(({ chains }) => chains.reduce((sum, { nodes }) => sum + nodes.length / 2, 0));
+  const guest = guestSide();
+  // To, co gość odbiera, jest tym, co host wysłał.
+  const send = (message) => {
+    const result = decodeAll(guest, encodeMessage({ guestId: GUEST_ID, ...message }));
+    assert.deepEqual(result, { status: 'message', message: JSON.parse(JSON.stringify({ guestId: GUEST_ID, ...message })) });
+    return result.message;
+  };
+  pair.forEach((fighter, index) => {
+    const { fighter: wire } = send({ type: 'fighter', number: 1, index, fighter: packFighter(fighter) });
+    assert.equal(unpackFighter(wire).chains.length, fighter.chains.length);
+  });
+
+  const match = createMatch(createFightWorld(pair));
+  const capture = createFightPoseCapture(match);
+  let seed = 3;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const bots = [0, 1].map((index) => createBot(match, index, { level: 'hard', random }));
+  const seen = new Set();
+  const pending = [];
+  match.onChange((state) => seen.add(send({ type: 'fight', active: true, number: 1, state, paused: false }).state.phase));
+  match.subscribe((event) => pending.push(send({ type: 'fight-event', number: 1, event: packFightEvent(event) }).event));
+  match.setReady(0, true);
+  match.setReady(1, true);
+  for (let step = 1; match.state().phase !== 'over' && step < 40_000; step += 1) {
+    for (const bot of bots) bot.step();
+    match.update(1000 / 60);
+    if (step % 4 !== 0 && pending.length === 0) continue;
+    const pose = send({ type: 'fight-pose', number: 1, ...capture(step * 16.7) });
+    assert.ok(isFightPose(pose, counts));
+    // Zdarzenie nigdy nie jest późniejsze od pozy z tej samej klatki, więc lustro pokaże je razem z nią.
+    for (const event of pending.splice(0)) {
+      seen.add(event.type);
+      assert.ok(event.time <= pose.world, `${event.type}: ${event.time} po ${pose.world}`);
+    }
+  }
+  assert.equal(match.state().phase, 'over');
+  for (const name of ['countdown', 'round', 'result', 'over', 'hit']) assert.ok(seen.has(name), `w meczu był: ${name}`);
+});
+
 // Największy rysunek w limitach K-1: najwięcej kresek i punktów, najdłuższe liczby, identyfikatory, grubości i role.
 function largestDrawing() {
   const width = shortSide * maxAspect;
@@ -437,6 +653,16 @@ test('pełny stan stworka z największym rysunkiem: w częściach, w limicie wia
   assert.ok(size <= maxMessageBytes, `${size}`);
   const frames = encodeMessage(message);
   for (const item of frames) assert.ok(item.length <= maxFrameBytes);
+  assert.deepEqual(decodeAll(guestSide(), frames), { status: 'message', message });
+});
+
+test('zawodnik z najgęstszego rysunku idzie w częściach, w limicie wiadomości, i wraca bez zmian (E17-01)', () => {
+  const pins = Array.from({ length: 2 * maxPoints }, (_, i) => (i % 2 === 0 ? 0.12345 : -123.45));
+  const fighter = structuredClone(FIGHTER);
+  fighter.chains[0].strokes = [[2.19, ...pins]];
+  const message = { type: 'fighter', guestId: 'z'.repeat(32), number: Number.MAX_SAFE_INTEGER, index: 1, fighter };
+  const frames = encodeMessage(message);
+  assert.ok(frames.length > 1 && frames.every((item) => item.length <= maxFrameBytes));
   assert.deepEqual(decodeAll(guestSide(), frames), { status: 'message', message });
 });
 

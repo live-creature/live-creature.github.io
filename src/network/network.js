@@ -17,6 +17,7 @@
 import { APP_CONFIG } from '../config/app-config.js';
 import { logger } from '../utils/logger.js';
 import { createDrawingReceiver } from './drawing-receiver.js';
+import { createLagMeter } from './lag-meter.js';
 import { openPeer as openPeerWithPeerJs } from './peer-manager.js';
 import { createGuestId, createMessageDecoder, encodeMessage, isValidGuestId, isValidRoomMode } from './protocol.js';
 import { generateRoomCode, isValidRoomCode } from './room-code.js';
@@ -200,8 +201,9 @@ export function createHostSession({ drawing, roomCode: previousCode = null, mode
   let roomCode = null;
   let peer = null;
   /**
-   * @type {{ guestId: string, link: import('./peer-manager.js').Link, heartbeat: ReturnType<typeof startHeartbeat> } | null}
-   *   przyjęty gość i puls jego połączenia
+   * @type {{ guestId: string, link: import('./peer-manager.js').Link, heardAt: number, lag: ReturnType<typeof createLagMeter>,
+   *   heartbeat: ReturnType<typeof startHeartbeat> } | null}
+   *   przyjęty gość, chwila ostatniej ramki od niego, pomiar drogi i puls jego połączenia
    */
   let guest = null;
   /** połączenia, które czekają na powitanie → zegar, po którym połączenie bez powitania jest zamykane */
@@ -294,13 +296,15 @@ export function createHostSession({ drawing, roomCode: previousCode = null, mode
     stopGreetings();
   }
 
+  const pingGuest = () => sendOver(guest.link, { type: 'ping', guestId: guest.guestId, seq: guest.lag.start(Date.now()) });
+
   // Cisza od przyjętego gościa znaczy, że zniknął bez pożegnania (zasięg, zamarła karta): pokój wraca
   // do czekania, a ten sam gość może wrócić nowym połączeniem. onBeat — przy każdym pulsie (odczyt drogi).
-  function watchGuest(link, guestId, onBeat) {
+  function watchGuest(link, onBeat) {
     return startHeartbeat({
-      ping: (seq) => {
-        sendOver(link, { type: 'ping', guestId, seq });
-        onBeat(seq);
+      ping: (beat) => {
+        pingGuest();
+        onBeat(beat);
       },
       onSilence: () => {
         if (guest?.link !== link) return;
@@ -376,7 +380,7 @@ export function createHostSession({ drawing, roomCode: previousCode = null, mode
       // albo zaraz będzie, więc nowe je zastępuje.
       const previous = guest;
       let routeBeat = () => {};
-      guest = { guestId: message.guestId, link, heartbeat: watchGuest(link, message.guestId, (seq) => routeBeat(seq)) };
+      guest = { guestId: message.guestId, link, heardAt: Date.now(), lag: createLagMeter(), heartbeat: watchGuest(link, (beat) => routeBeat(beat)) };
       acceptedId = message.guestId;
       previous?.heartbeat.stop();
       previous?.link.close();
@@ -407,7 +411,7 @@ export function createHostSession({ drawing, roomCode: previousCode = null, mode
       } else if (message.type === 'ping') {
         sendOver(link, { type: 'pong', guestId: acceptedId, seq: message.seq });
       } else if (message.type === 'pong') {
-        // Odpowiedź na puls — gość żyje, a to już policzyła sama odebrana ramka.
+        guest.lag.answer(message.seq, Date.now());
       } else if (message.type !== 'hello' && !receiver?.apply(message)) {
         subscribers.emit({ type: 'message', message });
       }
@@ -432,7 +436,10 @@ export function createHostSession({ drawing, roomCode: previousCode = null, mode
         if (guest?.link === link) releaseGuest();
         refreshState();
       } else if (event.type === 'data' && !dropped) {
-        if (guest?.link === link) guest.heartbeat.heard();
+        if (guest?.link === link) {
+          guest.heartbeat.heard();
+          guest.heardAt = Date.now();
+        }
         const result = decoder.decode(event.data);
         if (result.status === 'message') handleMessage(result.message);
         else if (result.status === 'error') handleDecodeError(result);
@@ -459,6 +466,18 @@ export function createHostSession({ drawing, roomCode: previousCode = null, mode
     get guestId() {
       return guest?.guestId ?? null;
     },
+    /**
+     * Od ilu ms przyjęty gość milczy (żadnej ramki, także pulsu); 0 bez gościa. Zerwanie ogłasza dopiero
+     * heartbeatTimeoutMs, a mecz musi zauważyć ciszę wcześniej.
+     */
+    guestQuietMs: () => (guest ? Math.max(0, Date.now() - guest.heardAt) : 0),
+    /**
+     * Jak dawno wyszło najnowsze z tego, co gość na pewno już dostał (lag-meter.js); Infinity — nie wiadomo jeszcze o niczym.
+     * Pomiar idzie z pulsem, a dokładny jest wtedy, gdy trwa `sendLatest` z `maxLagMs`.
+     */
+    guestDelayMs: () => guest?.lag.answeredMs(Date.now()) ?? Infinity,
+    /** Ile trwa teraz droga do gościa i z powrotem, w ms, z tego samego pomiaru; null — nie wiadomo. */
+    guestTripMs: () => guest?.lag.tripMs() ?? null,
     subscribe: subscribers.subscribe,
 
     /**
@@ -522,12 +541,16 @@ export function createHostSession({ drawing, roomCode: previousCode = null, mode
      * Wysyła wiadomość, która za chwilę i tak się zdezaktualizuje (poza stworka, E6-06), tylko gdy łącze
      * nadąża: przy zatkanym kanale (w buforze ponad `sendHighWaterBytes`) wiadomość przepada, zamiast
      * wydłużać kolejkę — następna zastąpi ją świeższą. `guestId` dopisuje sesja.
+     * `maxLagMs` (E17-04) ogranicza też to, co już wyszło, a nie doszło: za każdą taką wiadomością idzie `ping`, a gdy
+     * najstarszy czeka na odpowiedź dłużej niż tyle, następna wiadomość przepada (lag-meter.js).
      * @param {{ type: string, [field: string]: unknown }} message
+     * @param {{ maxLagMs?: number }} [options]
      * @returns {boolean} false, gdy gościa nie ma, połączenie jest zamknięte albo łącze nie nadąża
      */
-    sendLatest(message) {
+    sendLatest(message, { maxLagMs } = {}) {
       if (!guest || isOver() || guest.link.bufferedAmount() > sendHighWaterBytes) return false;
-      return sendToGuest(message);
+      if (maxLagMs === undefined) return sendToGuest(message);
+      return guest.lag.lagMs(Date.now()) <= maxLagMs && sendToGuest(message) && pingGuest();
     },
 
     /**

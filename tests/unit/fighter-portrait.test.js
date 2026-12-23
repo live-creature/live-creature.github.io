@@ -6,7 +6,8 @@ import assert from 'node:assert/strict';
 import { FIGHTER_DRAWINGS } from '../../src/fight/fighter-drawings.js';
 import { parseFighter } from '../../src/fight/fighter-parser.js';
 import { createPortrait } from '../../src/fight/fighter-portrait.js';
-import { ROSTER_NAMES, rosterFighter } from '../../src/fight/roster.js';
+import { ROSTER_NAMES } from '../../src/fight/roster-names.js';
+import { rosterFighter } from '../../src/fight/roster.js';
 
 /** Płótno, które pamięta, gdzie po przekształceniach trafiły punkty kresek, i czym były rysowane. */
 function canvasSpy() {

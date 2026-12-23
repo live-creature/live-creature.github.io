@@ -27,16 +27,21 @@ import { createPoke, inkGirth } from './poke.js';
  *   sekundę; spinShare — część obrotu wynikającego z ramienia uderzenia; localShare — część ugięcia
  *   dotkniętej części; lift, sideShare — lot stojącego ciała łukiem (grupa body: pokeLift, pokeSide)
  * @returns {(x: number, y: number, options?: { reach?: number, strength?: number, whole?: number, sway?: number,
- *   aim?: { x: number, y: number } | null }) => number}
+ *   aim?: { x: number, y: number } | null, seen?: { positions: Float64Array, widths: Float64Array } | null }) => number}
  *   szturchnięcie: numer trafionej części albo −1; reach — jak daleko od sylwetki jeszcze trafia (domyślnie 0),
  *   strength — mnożnik siły (domyślnie 1), whole — dodatkowy mnożnik ruchu całego ciała (domyślnie 1): mniej, gdy
  *   brakuje energii na skok (energy.js), a 0 — gdy ciało ma zostać w miejscu; sway —
  *   mnożnik kołysania nad stopami (domyślnie 0), działa tylko na stojące ciało; aim — kierunek długości 1 zamiast kierunku od palca do osi
- *   części (aim.js); wartość nieskończona albo siła niedodatnia nie trafia
+ *   części (aim.js); seen — wcześniejsza poza tego ciała (węzły i grubości wszystkich części po kolei), na której wskazano
+ *   punkt: w niej szuka się trafienia, a impuls dostaje to samo miejsce ciała tam, gdzie jest teraz — podaj wtedy aim, bo
+ *   kierunek od punktu do bieżącej pozy nic nie znaczy; wartość nieskończona albo siła niedodatnia nie trafia
  */
 export function createBodyPoke(motion, flex, chains, described, { standing, rocking }, { girthPercentile, wholeSpeed, spinShare, localShare, lift, sideShare, ...poke }) {
   const parts = [];
+  let next = 0;
   described.forEach(({ nodes, axis, strokes }, index) => {
+    const start = next; // pierwszy węzeł części wśród węzłów całego ciała
+    next += chains[index].count;
     if (!strokes || strokes.length === 0) return;
     // Skóra bez kresek: samo miejsce (s, d) w bieżącej pozie, tą samą krzywą, która rysuje tusz.
     const frame = createSkin({ spine: nodes, axis, strokes: [] });
@@ -51,22 +56,33 @@ export function createBodyPoke(motion, flex, chains, described, { standing, rock
       },
       poke,
     );
-    parts.push({ index, frame, poker, positions: chains[index].positions, widths: chains[index].widths });
+    parts.push({ index, start, count: chains[index].count, frame, poker, positions: chains[index].positions, widths: chains[index].widths });
   });
   const spot = { x: 0, y: 0 };
 
-  return function pokeBody(x, y, { reach = 0, strength = 1, whole = 1, sway = 0, aim = null } = {}) {
+  /** Bieżąca poza części; napuszone ciało trafia się tam, gdzie je widać. */
+  function showNow({ frame, positions, widths }) {
+    frame.nodes.set(positions);
+    frame.widths.set(widths);
+  }
+
+  return function pokeBody(x, y, { reach = 0, strength = 1, whole = 1, sway = 0, aim = null, seen = null } = {}) {
     if (!(strength > 0 && Number.isFinite(strength) && whole >= 0 && Number.isFinite(whole) && sway >= 0 && Number.isFinite(sway))) return -1;
     let nearest = null;
     for (const part of parts) {
-      part.frame.nodes.set(part.positions);
-      part.frame.widths.set(part.widths); // napuszone ciało trafia się tam, gdzie je widać
+      const { frame, start, count } = part;
+      if (seen === null) showNow(part);
+      else {
+        frame.nodes.set(seen.positions.subarray(2 * start, 2 * (start + count)));
+        frame.widths.set(seen.widths.subarray(start, start + count));
+      }
       if (!part.poker.hits(x, y, reach)) continue;
       if (nearest === null || isCloser(part.poker.hit, nearest.poker.hit)) nearest = part;
     }
     if (nearest === null) return -1;
     const { poker, frame, index } = nearest;
-    flex(() => poker.poke(x, y, reach, strength * localShare, aim));
+    if (seen !== null) showNow(nearest);
+    flex(() => poker.kick(x, y, strength * localShare, aim));
     frame.locate(poker.hit[0], 0, spot);
     const pushX = poker.push[0];
     const pushY = poker.push[1];

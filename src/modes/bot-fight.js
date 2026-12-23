@@ -6,16 +6,15 @@
 
 import { FIGHT_CONFIG } from '../fight/fight-config.js';
 import { FIGHTER_DRAWINGS } from '../fight/fighter-drawings.js';
-import { canFight } from '../fight/fighter-entry.js';
 import { parseFighter } from '../fight/fighter-parser.js';
 import { createPortrait } from '../fight/fighter-portrait.js';
-import { ROSTER_NAMES, rosterFighter } from '../fight/roster.js';
+import { ROSTER_NAMES } from '../fight/roster-names.js';
+import { rosterFighter } from '../fight/roster.js';
 import { openBotSetup } from '../ui/bot-setup-ui.js';
+import { DRAWN, drawnFighter, readyCards } from './fighter-cards.js';
 import { openLocalMatch } from './local-match.js';
 
-// Karta własnego rysunku i karta rysunku bota; gotowi zawodnicy mają swoje nazwy.
-const DRAWN = '@drawn';
-const DOODLE = '@doodle';
+const DOODLE = '@doodle'; // karta rysunku bota, obok kart z fighter-cards.js
 // Rysunki, którymi gra bot: kompletne i z oczami. Za każdym otwarciem okna losuje się jeden z nich. Nie ma tu narysowanego
 // smoka, bo bot słabo nim walczy (§7.2 planu).
 const DOODLES = Object.freeze(['stickman', 'squat', 'roundBody', 'longArms', 'fourArmsFourLegs']);
@@ -41,25 +40,13 @@ export function createBotFight(root, { drawing, sound, onCover }) {
   let isOpen = false;
   let isDestroyed = false;
 
-  function ownFighter() {
-    if (drawing.isEmpty) return null;
-    const snapshot = drawing.snapshot();
-    return canFight(snapshot) ? parseFighter(snapshot).fighter : null;
-  }
-  const cards = (ink) =>
-    ROSTER_NAMES.map((name) => ({
-      value: name,
-      label: name[0].toUpperCase() + name.slice(1), // imię, nie napis ze słownika: nowy zawodnik to same dane (E16-05)
-      draw: createPortrait(rosterFighter(name), ink),
-    }));
-
   async function run() {
-    const drawn = ownFighter();
+    const drawn = drawnFighter(drawing);
     const doodle = parseFighter(FIGHTER_DRAWINGS[DOODLES[Math.floor(Math.random() * DOODLES.length)]]).fighter;
     setup = openBotSetup(root, {
       drawn: { value: DRAWN, draw: drawn && createPortrait(drawn, ownInk) },
       doodle: { value: DOODLE, draw: createPortrait(doodle, foeInk) },
-      ready: { own: cards(ownInk), foe: cards(foeInk) },
+      ready: { own: readyCards(ownInk), foe: readyCards(foeInk) },
       levels: LEVELS,
       chosen: { ...chosen, own: drawn === null && chosen.own === DRAWN ? ROSTER_NAMES[0] : chosen.own },
     });

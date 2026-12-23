@@ -14,6 +14,7 @@ import { createFacing } from './facing.js';
 import { FIGHT_CONFIG } from './fight-config.js';
 import { createFighterBody } from './fighter-body.js';
 import { createHits } from './hits.js';
+import { createPoseTrail } from './pose-trail.js';
 
 /**
  * @param {ReadonlyArray<import('./fighter-parser.js').Fighter>} fighters zawodnicy (K-5) w kolejności miejsc startu
@@ -33,7 +34,8 @@ import { createHits } from './hits.js';
  * }} fighters — controls: stan sterowania zawodnika do odczytu i zgłoszenie sparowanego ciosu (controls.js) —
  *   zamiary przyjmuje tylko act, a krok i reset sterowania prowadzi świat; isOut: zawodnik wypadł z areny; spada dalej,
  *   bo na wysokim ekranie widać jeszcze miejsce pod kadrem, ale do gry już nie wraca; life — życie 0…1; act — zamiar gracza (K-6) dla
- *   jego zawodnika o tym numerze: true, gdy zadziałał; kto wypadł, już nie steruje; update — przesuwa świat o miniony czas
+ *   jego zawodnika o tym numerze: true, gdy zadziałał; kto wypadł, już nie steruje, a zamiar z seenAt
+ *   działa na ciało z tamtej chwili (stuknięcie, szarża) albo cofa cios (obrona); update — przesuwa świat o miniony czas
  *   i zwraca liczbę wykonanych kroków; po ciosie walka na chwilę staje: czas gry wtedy nie płynie, a zamiary są
  *   przyjmowane; show — wpisuje do skóry pozę zawodnika na tę chwilę (między krokami ruch jest
  *   równy także na ekranie 144 Hz); drainFrom — dogrywka od tej chwili świata, do resetu: życie obu
@@ -51,11 +53,13 @@ export function createFightWorld(fighters, config = FIGHT_CONFIG) {
   // Pełne sterowanie zostaje w świecie; na zewnątrz idą same odczyty i zgłoszenie parowania. Zamiar podany wprost
   // ominąłby regułę „kto wypadł, nie steruje”, a dodatkowy krok przyspieszyłby zegar przerw.
   const steering = [];
+  const trails = [];
   const entries = fighters.map((fighter, index) => {
     const body = createFighterBody(fighter, config);
     body.setGround(arena.platform);
     const controls = createControls(fighter, body, config);
     steering.push(controls);
+    trails.push(createPoseTrail(body, config.controls.seenS));
     const { striking, attack, dashing, dashWait, guard, guardReady, guardWait, parried, energy } = controls;
     const state = Object.freeze({ striking, attack, dashing, dashWait, guard, guardReady, guardWait, parried, energy });
     return Object.freeze({ fighter, body, controls: state, isOut: () => out[index], life: () => hits.life(index) });
@@ -87,6 +91,8 @@ export function createFightWorld(fighters, config = FIGHT_CONFIG) {
     entries.forEach(({ body }, index) => {
       body.place(arena.starts[index].x, arena.starts[index].y);
       steering[index].reset();
+      trails[index].clear();
+      trails[index].record(time);
       out[index] = false;
     });
     facing.reset();
@@ -120,6 +126,7 @@ export function createFightWorld(fighters, config = FIGHT_CONFIG) {
       for (let i = 0; i < count; i += 1) entries[i].body.finish();
     }
     time += stepMs / 1000;
+    for (const trail of trails) trail.record(time);
     isTouching = false;
     contacts?.collect(touch);
     // Zatrzymanie liczy się w krokach, a nie w klatkach, więc podział czasu na klatki nie zmienia walki.
@@ -159,7 +166,8 @@ export function createFightWorld(fighters, config = FIGHT_CONFIG) {
       // Spóźniona obrona (§3.6) najpierw cofa cios, który miała sparować: trafiony odzyskuje siły, więc sterowanie
       // przyjmie naciśnięcie jak każde inne, a obrona liczy się jako udana.
       const hasParried = intent?.type === 'guard' && intent.down === true && hits.rewind(index, intent.seenAt, time);
-      return steering[index].act(intent, hasParried);
+      const isAimed = intent?.type === 'tap' || intent?.type === 'dash';
+      return steering[index].act(intent, { hasParried, seen: isAimed ? trails[index].at(intent.seenAt) : null });
     },
     update(elapsedMs) {
       // Powrót z nieaktywnej karty nie nadrabia minut jednym razem (§4.4), a błędny czas klatki to zero.

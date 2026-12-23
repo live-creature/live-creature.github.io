@@ -2,6 +2,7 @@
 // z czasu przytrzymania; impuls dostaje najbliższa część, a ręce i nogi są przez chwilę uderzające (E14-03).
 // Energia (E13-02): działanie kosztuje, energia wraca z czasem, a bez niej stuknięcie jest słabe — latać się nie da.
 // Szarża (E13-03): proca od palca, wystrzał zamiast dotychczasowego ruchu, duży koszt, przerwa i uderzające kończyny.
+// Spóźnione stuknięcie i szarża gościa (E17-04) działają tak, jak wyglądały na jego ekranie.
 // Obrona (E13-04): okno parowania, blok z kosztem energii i bez ruchu, przerwa po nietrafionej obronie.
 
 import { test } from 'node:test';
@@ -377,6 +378,9 @@ test('wystrzał szarży (E13-03): przeciwnie do naciągu, z siłą z jego długo
   // W powietrzu: dokładnie od palca, także w dół.
   near(shot(-DASH.minPull, 0, false), [DASH.minSpeed, 0, 0]);
   assert.ok(Math.abs(out.cost - DASH.minCost) < 1e-9, 'najkrótszy naciąg kosztuje najmniej');
+  // Gość mierzy naciąg na swoim obrazie, o ułamek procenta inaczej niż host (E17-04).
+  near(shot(-0.985 * DASH.minPull, 0, false), [DASH.minSpeed, 0, 0]);
+  assert.ok(Math.abs(out.cost - DASH.minCost) < 1e-9);
   near(shot(DASH.maxPull, 0, false), [-DASH.maxSpeed, 0, 1]);
   assert.equal(out.cost, DASH.maxCost, 'koszt wystrzału idzie razem z prędkością — także dla linii celowania');
   near(shot(0, -3 * DASH.maxPull, false), [0, DASH.maxSpeed, 1]);
@@ -458,6 +462,62 @@ test('wystrzał zastępuje dotychczasowy ruch: spadający zawodnik leci dokładn
   assert.equal(dashBy(empty, -DASH.maxPull, 0), false);
   assert.deepEqual([...empty.body.velocities], still);
   assert.equal(empty.controls.dashWait(), 0);
+});
+
+/** Prędkość całego ciała. */
+function speedOf({ masses, velocities }) {
+  let [mass, x, y] = [0, 0, 0];
+  for (let i = 0; i < masses.length; i += 1) {
+    mass += masses[i];
+    x += masses[i] * velocities[2 * i];
+    y += masses[i] * velocities[2 * i + 1];
+  }
+  return { x: x / mass, y: y / mass };
+}
+
+/** Zawodnik leci szybko w bok z pełną energią; seen — gdzie był 0,2 s wcześniej, na obrazie gościa. */
+function seenInFlight(fighter) {
+  const world = createFightWorld([fighter]);
+  const [{ body }] = world.fighters;
+  body.place(-200, -400);
+  body.launch(5 * SIZE, 0);
+  run(world, 0.1);
+  const seen = { at: world.time(), x: body.centerX(), y: body.centerY() };
+  run(world, 0.2);
+  return { world, body, seen };
+}
+
+test('spóźnione stuknięcie (E17-04): trafia w zawodnika tam, gdzie gość go widział, i odpycha w tę samą stronę', () => {
+  for (const [name, fighter] of FIGHTERS) {
+    // Gość stuka z lewej od dołu, tuż przy ciele, które widzi.
+    const jump = () => seenInFlight(fighter);
+    const { seen } = jump();
+    const [dx, dy] = [0.3 * SIZE, -0.3 * SIZE];
+    const intent = { type: 'tap', x: seen.x - dx, y: seen.y - dy, power: 0 };
+    const missed = jump();
+    assert.equal(missed.world.act(0, intent), false, `${name}: bez chwili palec trafia w puste miejsce`);
+
+    const { world, body } = jump();
+    const before = speedOf(body);
+    assert.equal(world.act(0, { ...intent, seenAt: seen.at }), true, name);
+    const after = speedOf(body);
+    const [x, y] = [after.x - before.x, after.y - before.y];
+    assert.ok(Math.abs(x * dy - y * dx) < 1e-6 * Math.hypot(x, y) * SIZE && x > 0, `${name}: pchnięcie (${x}, ${y})`);
+  }
+});
+
+test('spóźniona szarża (E17-04) leci tam, gdzie pokazywała linia celowania gościa; chwila bieżąca niczego nie zmienia', () => {
+  const shoot = (options) => {
+    const { world, body, seen } = seenInFlight(stickman);
+    assert.equal(world.act(0, { type: 'dash', x: seen.x - 100, y: seen.y + 160, ...options(seen, world) }), true);
+    return speedOf(body);
+  };
+  const late = shoot((seen) => ({ seenAt: seen.at }));
+  assert.ok(Math.abs(late.x * -160 - late.y * 100) < 1e-6 * SIZE * SIZE, `kierunek (${late.x}, ${late.y})`);
+  const now = shoot(() => ({}));
+  assert.ok(Math.abs(now.x * -160 - now.y * 100) > 0.01 * SIZE * SIZE, 'bez chwili leci gdzie indziej');
+  assert.deepEqual(shoot((_, world) => ({ seenAt: world.time() })), now);
+  assert.deepEqual(shoot((_, world) => ({ seenAt: world.time() + 5 })), now, 'chwila z przyszłości');
 });
 
 test('bez energii szarża z platformy jest słaba, a nie martwa', () => {

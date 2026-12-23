@@ -24,7 +24,7 @@ export function gravityOf({ chains }, { motion } = FIGHT_CONFIG) {
  * @returns {Omit<ReturnType<typeof createBody>, 'poke' | 'setTone' | 'turn'> & {
  *   prepare: () => number,
  *   poke: (x: number, y: number, options?: { reach?: number, strength?: number, whole?: number, sway?: number,
- *     aim?: { x: number, y: number } | null }) =>
+ *     aim?: { x: number, y: number } | null, seen?: { positions: Float64Array, widths: Float64Array } | null }) =>
  *     { chain: number, role: string, strikes: boolean } | null,
  *   stun: (seconds: number) => void,
  *   knockOut: () => void,

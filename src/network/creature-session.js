@@ -13,10 +13,11 @@ const { poseIntervalMs } = APP_CONFIG.network;
 
 /**
  * Zegar strony, wstrzykiwany: w przeglądarce `setInterval` i `requestAnimationFrame` (podaje je tryb Zabawy),
- * w testach zegar ręczny.
+ * w testach zegar ręczny. now — czas w ms tam, gdzie sesja go potrzebuje; bez niego liczy się czas strony.
  * @typedef {{
  *   every: (ms: number, callback: () => void) => () => void,
  *   nextFrame: (callback: (time: number) => void) => () => void,
+ *   now?: () => number,
  * }} Clock
  *   every — callback co ms, zwraca zatrzymanie; nextFrame — callback raz, w następnej klatce, z jej czasem w ms
  *   (jak requestAnimationFrame), zwraca odwołanie

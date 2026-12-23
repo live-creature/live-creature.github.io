@@ -10,6 +10,8 @@
 //   node tools/browser-check.mjs --scenario plik.json   własne kroki (format niżej)
 //   --browser ścieżka                                   inna przeglądarka z rodziny Chromium
 // Zrzuty (tylko z ostatniego przebiegu) i profil przeglądarki: .cache/browser-check/, poza repozytorium.
+// Dwa przebiegi naraz: każdy z inną zmienną środowiska BROWSER_CHECK_LANE (np. „b”) — osobny profil i zrzuty w
+// .cache/browser-check-b/; z jednym profilem drugi przebieg zamknąłby przeglądarkę pierwszego.
 // Wynik i kod wyjścia: PASS 0 · FAIL 1 (wykryto problem) · BLOCKED 2 (test się nie odbył).
 //
 // Scenariusz (JSON): { "block": ["*wzorzec*"], "signaling": false, "prelude": "kod JS", "steps": [ { "label": "…", "viewport": {…}, "goto": "./?room=K7QM",
@@ -27,6 +29,7 @@
 //   a punkt spoza 0…1 wyprowadza go z elementu (pointerleave).
 //   "frame": "iframe[name=g1]" — element leży w ramce z tej samej domeny (np. gość na stronie hosta):
 //   "target" szuka się w jej dokumencie, a punkty przelicza na współrzędne strony.
+//   Element może powstać dopiero po poprzednim geście: narzędzie chwilę na niego czeka.
 //   "eval" może sprawdzić wynik: wyjątek w nim jest problemem (FAIL).
 // "pinch": { "target": ".selektor", "scale": 2, "startPx": 80 } — rozsunięcie dwóch palców (zdarzenia dotyku,
 //   jak na telefonie; touch-action działa) od startPx po obu stronach środka elementu do startPx × scale;
@@ -53,7 +56,8 @@ import { startServer } from './dev-server.mjs';
 import { APP_CONFIG } from '../src/config/app-config.js';
 
 const PROJECT_ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
-const WORK_DIR = join(PROJECT_ROOT, '.cache', 'browser-check');
+const LANE = (process.env.BROWSER_CHECK_LANE ?? '').replace(/[^\w-]/g, '');
+const WORK_DIR = join(PROJECT_ROOT, '.cache', LANE ? `browser-check-${LANE}` : 'browser-check');
 const PROFILE_DIR = join(WORK_DIR, 'profile');
 const PORT_FILE = join(PROFILE_DIR, 'DevToolsActivePort');
 const SHOTS_DIR = join(WORK_DIR, 'shots');
@@ -72,6 +76,7 @@ const POLL_MS = 100;
 const DEFAULT_WAIT_MS = 300;
 const AFTER_EVAL_MS = 150; // czas na odmalowanie po kliknięciu wykonanym w eval
 const AFTER_POINTER_MS = 150; // czas na odmalowanie po przeciągnięciu
+const TARGET_TIMEOUT_MS = 3_000; // ile gest czeka na swój element
 const POINTER_STEPS = 8; // ruchy na odcinek ścieżki przeciągnięcia, gdy scenariusz nie poda "steps"
 const FRAME_MS = 16; // odstęp między ruchami palców w geście dwoma palcami (klatka ekranu 60 Hz)
 // Klawisze kroku "key" i ich kody wirtualne (Windows). Litery podajemy kodem klawisza (KeyS), bo sterowanie
@@ -92,10 +97,12 @@ const VIEWPORTS = Object.freeze({
 
 // Strony domyślne. Host nie ma własnego adresu, więc jego widok otwiera kliknięcie na ekranie
 // startowym — gdy zmieni się ten ekran, popraw tu selektor.
-const WAIT_FOR_FIGHTER_SHEET =
-  "const start = Date.now(); while (!document.querySelector('.fighter__sheet')) { if (Date.now() - start > 5000) throw new Error('brak kartki zawodnika'); await new Promise((done) => setTimeout(done, 50)); }";
+// Każdy krok czeka na swój element: wdrożona strona (--url) wczytuje moduły przez internet, więc ekran startowy potrafi
+// powstać dopiero po zdarzeniu load, a kliknięcie bez czekania trafiało wtedy w pustkę.
+const WAIT_FOR = `const waitFor = async (selector) => { const start = Date.now(); let found; while (!(found = document.querySelector(selector))) { if (Date.now() - start > 5000) throw new Error('brak ' + selector); await new Promise((done) => setTimeout(done, 50)); } return found; };`;
+const OPEN_DUEL = `${WAIT_FOR} (await waitFor('.start__mode--duel')).click(); await waitFor('.fighter__sheet');`;
 // Mecz z botem (E16-07): poczekalnia hosta, okno wyboru, a w nim gotowy zawodnik, bo kartka jest pusta.
-const OPEN_BOT_SETUP = `document.querySelector('.start__mode--duel').click(); ${WAIT_FOR_FIGHTER_SHEET} document.querySelector('.lobby__bot').click(); while (!document.querySelector('.bot-setup[open]')) { if (Date.now() - start > 9000) throw new Error('brak okna wyboru'); await new Promise((done) => setTimeout(done, 50)); }`;
+const OPEN_BOT_SETUP = `${OPEN_DUEL} document.querySelector('.lobby__bot').click(); await waitFor('.bot-setup[open]');`;
 const DEFAULT_PAGES = [
   // Ekran startowy z samym kaflem Zabawy (Pojedynek ukryty do E19-06) i z oboma kaflami (`?duel`, E10-04).
   { name: 'start', path: './', separate: ['.start__header', '.start__mode', '.start__note', '.start__join'] },
@@ -107,7 +114,7 @@ const DEFAULT_PAGES = [
   {
     name: 'host',
     path: './',
-    action: "document.querySelector('.start__create').click()",
+    action: `(async () => { ${WAIT_FOR} (await waitFor('.start__create')).click(); })()`,
     separate: ['.host__panel', '.host__actions'],
   },
   // Przy zablokowanej sygnalizacji gość pokazuje komunikat o błędzie połączenia — dzięki temu test
@@ -124,26 +131,33 @@ const DEFAULT_PAGES = [
   {
     name: 'duel-host',
     path: './?duel',
-    action: `(async () => { document.querySelector('.start__mode--duel').click(); ${WAIT_FOR_FIGHTER_SHEET} })()`,
+    action: `(async () => { ${OPEN_DUEL} })()`,
     separate: ['.host__panel', '.fighter__sheet', '.ink-meter', '.palette__part', '.lobby__tools'],
   },
   {
     name: 'duel-guest',
     path: './?room=K7QM&mode=duel',
-    action: `(async () => { ${WAIT_FOR_FIGHTER_SHEET} })()`,
+    action: `(async () => { ${WAIT_FOR} await waitFor('.fighter__sheet'); })()`,
     separate: ['.guest__bar', '.guest__notice', '.fighter__sheet', '.ink-meter', '.palette__part', '.guest__tools'],
   },
   {
     name: 'bot-setup',
     path: './?duel',
     action: `(async () => { ${OPEN_BOT_SETUP} })()`,
-    separate: ['.bot-setup .confirm__title', '.bot-setup__groups', '.bot-setup .confirm__actions'],
+    separate: ['.bot-setup .confirm__title', '.bot-setup .choice-dialog__groups', '.bot-setup .confirm__actions'],
+  },
+  // Okno „kim gram” po „Ready” (E17-05), na pustej kartce gościa: własny rysunek jest nieczynny, a pod kartami zdanie.
+  {
+    name: 'fighter-pick',
+    path: './?room=K7QM&mode=duel',
+    action: `(async () => { ${WAIT_FOR} (await waitFor('.fighter__pick')).click(); await waitFor('.fighter-pick[open]'); })()`,
+    separate: ['.fighter-pick .confirm__title', '.fighter-pick .choice', '.fighter-pick .confirm__actions'],
   },
   // Ekran walki (E16-03) w odliczaniu; na telefonie trzymanym pionowo zasłania go prośba o obrót (D-36).
   {
     name: 'fight',
     path: './?duel',
-    action: `(async () => { ${OPEN_BOT_SETUP} document.querySelector('.bot-setup .button--primary').click(); while (!document.querySelector('.fight__scene canvas')) { if (Date.now() - start > 12000) throw new Error('brak areny'); await new Promise((done) => setTimeout(done, 50)); } await new Promise((done) => setTimeout(done, 400)); })()`,
+    action: `(async () => { ${OPEN_BOT_SETUP} document.querySelector('.bot-setup .button--primary').click(); await waitFor('.fight__scene canvas'); await new Promise((done) => setTimeout(done, 400)); })()`,
     separate: ['.fight__exit', '.fight__player', '.fight__score', '.fight__hud .mute-button', '.fight__message', '.pad__button', '.pad__base'],
   },
 ];
@@ -459,15 +473,17 @@ async function runScenario(cdp, scenario, baseUrl) {
   // Prostokąt elementu w pikselach CSS strony. Element w ramce: jego prostokąt jest liczony od ramki,
   // więc dochodzi do niego położenie jej treści.
   const elementBox = async (frame, target) => {
-    const box = await evaluate(
+    let box = null;
+    const find = async () => (box = await evaluate(
       `(() => { const f = ${frame ? `document.querySelector(${JSON.stringify(frame)})` : 'null'};` +
         ` const doc = ${frame ? 'f?.contentDocument' : 'document'}; if (!doc) return null;` +
         ` const r = doc.querySelector(${JSON.stringify(target)})?.getBoundingClientRect(); if (!r) return null;` +
         ' const o = f ? f.getBoundingClientRect() : null;' +
         ' const dx = o ? o.left + f.clientLeft : 0, dy = o ? o.top + f.clientTop : 0;' +
         ' return { x: dx + r.left, y: dy + r.top, w: r.width, h: r.height }; })()',
-    );
-    if (!box) throw new Error(`brak elementu „${target}”${frame ? ` w ramce „${frame}”` : ''}`);
+    ));
+    // Element może dopiero powstać po poprzednim geście (np. okno, którego moduł wczytuje się przez import()).
+    if (!(await waitFor(find, TARGET_TIMEOUT_MS))) throw new Error(`brak elementu „${target}”${frame ? ` w ramce „${frame}”` : ''}`);
     return box;
   };
 

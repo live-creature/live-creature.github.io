@@ -1,5 +1,5 @@
 {
-  "prelude": "/* Kartka zawodnika (E15): na razie u gościa, bez sieci — sygnalizacja jest zablokowana (browser-check), więc po chwili przychodzi komunikat o błędzie połączenia, opóźniony o 1 s jak w drawing.json. Moduł Pojedynku wczytuje się przez import(), dlatego pierwszy krok po goto czeka na kartkę (openSheet). */ const realFetch = window.fetch; window.fetch = (url, init) => String(url).includes('0.peerjs.com') ? new Promise((done) => setTimeout(done, 1000)).then(() => realFetch(url, init)) : realFetch(url, init); window.q = (s) => document.querySelector(s); window.waitUntil = (check, what, ms = 8000) => new Promise((done, fail) => { const start = Date.now(); const tick = () => { if (check()) done(Date.now() - start); else if (Date.now() - start > ms) fail(new Error('nie doczekałem się: ' + what)); else setTimeout(tick, 50); }; tick(); }); window.openSheet = () => waitUntil(() => q('.fighter__sheet canvas'), 'kartki zawodnika'); window.noticeShown = () => waitUntil(() => q('.guest__notice:not([hidden])'), 'komunikatu o połączeniu'); window.PART_COLORS = { joint: '#f4efe6', head: '#d55e00', spine: '#1b1d22', body: '#7a4210', arm: '#1f77d0', leg: '#00875f', eye: '#a3268f' }; window.chosenParts = () => [...document.querySelectorAll('.palette__part[aria-pressed=true]')].map((b) => b.dataset.part).join(','); window.chosenPen = () => [...document.querySelectorAll('.pen[aria-pressed=true]')].map((b) => b.dataset.pen).join(','); window.message = () => q('.sheet__message').textContent; /* Kolor tuszu w punkcie kartki (ułamki): najbliższy w pełni kryjący piksel w promieniu 4 px albo null, gdy tuszu nie ma. */ window.inkColor = (fx, fy) => { const c = q('.fighter__sheet canvas'), t = document.createElement('canvas'), n = 9; t.width = n; t.height = n; const g = t.getContext('2d'); const x = Math.min(c.width - n, Math.max(0, Math.round(fx * c.width) - 4)), y = Math.min(c.height - n, Math.max(0, Math.round(fy * c.height) - 4)); g.drawImage(c, x, y, n, n, 0, 0, n, n); const d = g.getImageData(0, 0, n, n).data; let best = null, far = Infinity; for (let i = 0; i < n * n; i += 1) { const r = Math.hypot((i % n) - 4, Math.floor(i / n) - 4); if (d[i * 4 + 3] === 255 && r < far) { far = r; best = '#' + [0, 1, 2].map((k) => d[i * 4 + k].toString(16).padStart(2, '0')).join(''); } } return best; }; /* Poświata kreski, której dotyczy wskazówka: półprzezroczysta czerwień obok tuszu. */ window.haloAt = (fx, fy) => { const c = q('.fighter__sheet canvas'), t = document.createElement('canvas'); t.width = 1; t.height = 1; const g = t.getContext('2d'); g.drawImage(c, Math.round(fx * c.width), Math.round(fy * c.height), 1, 1, 0, 0, 1, 1); const [r, gr, b, a] = g.getImageData(0, 0, 1, 1).data; return a > 60 && a < 130 && r > 180 && gr < 80 && b < 80; }; /* Zdanie zmienia się od razu, a płótno w najbliższej klatce — stąd dwie klatki czekania. */ window.advice = async (text) => { await waitUntil(() => message() === text, 'zdania „' + text + '” (było „' + message() + '”)', 3000); await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))); }; window.expectMessageOnStage = () => { const m = q('.sheet__message').getBoundingClientRect(), s = q('.guest__stage').getBoundingClientRect(); if (m.left < s.left || m.right > s.right || m.top < s.top || m.bottom > s.bottom) throw new Error('zdanie poza sceną: ' + [m.left, m.top, m.right, m.bottom].map(Math.round) + ' przy scenie ' + [s.left, s.top, s.right, s.bottom].map(Math.round)); }; window.inkAnywhere = () => { const c = q('.fighter__sheet canvas'), t = document.createElement('canvas'); t.width = c.width; t.height = c.height; const g = t.getContext('2d'); g.drawImage(c, 0, 0); return g.getImageData(0, 0, t.width, t.height).data.some((v, i) => i % 4 === 3 && v === 255); }; /* Krycie manekina na pustej kartce (E15-02): największe w okolicy punktu manekina — jego kwadrat 1000×1000 jest wpisany w kartkę i wyśrodkowany. Linia jest przerywana, więc okolica obejmuje kreskę i przerwę. */ window.guideAlpha = (gx, gy) => { const c = q('.fighter__sheet canvas'), t = document.createElement('canvas'), side = Math.min(c.width, c.height), n = Math.max(3, Math.round(side * 0.05)); t.width = n; t.height = n; const g = t.getContext('2d'); g.drawImage(c, Math.round((c.width - side) / 2 + (gx / 1000) * side - n / 2), Math.round((c.height - side) / 2 + (gy / 1000) * side - n / 2), n, n, 0, 0, n, n); return Math.max(...g.getImageData(0, 0, n, n).data.filter((v, i) => i % 4 === 3)); }; window.GUIDE = { head: [500, 180], spine: [500, 540], body: [440, 600], arm: [365, 550], leg: [405, 785], eye: [460, 266] }; window.guide = () => Object.fromEntries(Object.entries(GUIDE).map(([part, at]) => [part, guideAlpha(...at)])); window.expectGuide = (chosen) => { const g = guide(); for (const [part, alpha] of Object.entries(g)) { const strong = part === chosen; if (strong ? alpha < 150 || alpha === 255 : alpha < 30 || alpha > 130) throw new Error('manekin: ' + part + ' ma krycie ' + alpha + (strong ? ' — powinien być wyraźny' : ' — powinien być blady')); } return JSON.stringify(g); }; window.expectInk = (want) => { const wrong = Object.entries(want).filter(([, [fx, fy, part]]) => inkColor(fx, fy) !== (part && PART_COLORS[part])).map(([name, [fx, fy, part]]) => name + ': ' + inkColor(fx, fy) + ' zamiast ' + (part ? PART_COLORS[part] : 'pustego miejsca')); if (wrong.length) throw new Error('zły tusz — ' + wrong.join('; ')); }; window.ink = () => { const m = q('.ink-meter'), track = q('.ink-meter__track'), fill = q('.ink-meter__fill'), now = Number(m.getAttribute('aria-valuenow')); if (fill.style.width !== now + '%') throw new Error('pasek ' + fill.style.width + ' przy odczycie ' + now); if (track.getBoundingClientRect().width < 60) throw new Error('za krótki miernik: ' + track.getBoundingClientRect().width); expect('ostrzeżenie miernika', m.classList.contains('ink-meter--low'), now <= 15); return now; }; /* „Gotowy” (E15-05): napis przycisku, blokada kartki i narzędzi. */ window.locked = (want) => { expect('napis przycisku', q('.fighter__ready').textContent, want ? 'Keep drawing' : 'Ready'); expect('blokada kartki', q('.fighter__sheet').classList.contains('sheet--locked'), want); for (const s of ['.supplies', '.pens', '.fighter__undo', '.fighter__clear']) expect('blokada ' + s, q(s).inert, want); }; window.lit = () => q('.fighter__ready').classList.contains('button--primary'); window.picture = () => q('.fighter__sheet canvas').toDataURL(); window.box = () => { const r = q('.fighter__sheet').getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round).join(' '); }; window.OUT = 'Out of ink. Erase or undo to get more'; window.expect = (name, got, want) => { if (got !== want) throw new Error(name + ': ' + JSON.stringify(got) + ' zamiast ' + JSON.stringify(want)); };",
+  "prelude": "/* Kartka zawodnika (E15): na razie u gościa, bez sieci — sygnalizacja jest zablokowana (browser-check), więc po chwili przychodzi komunikat o błędzie połączenia, opóźniony o 1 s jak w drawing.json. Moduł Pojedynku wczytuje się przez import(), dlatego pierwszy krok po goto czeka na kartkę (openSheet). */ const realFetch = window.fetch; window.fetch = (url, init) => String(url).includes('0.peerjs.com') ? new Promise((done) => setTimeout(done, 1000)).then(() => realFetch(url, init)) : realFetch(url, init); window.q = (s) => document.querySelector(s); window.waitUntil = (check, what, ms = 8000) => new Promise((done, fail) => { const start = Date.now(); const tick = () => { if (check()) done(Date.now() - start); else if (Date.now() - start > ms) fail(new Error('nie doczekałem się: ' + what)); else setTimeout(tick, 50); }; tick(); }); window.openSheet = () => waitUntil(() => q('.fighter__sheet canvas'), 'kartki zawodnika'); window.noticeShown = () => waitUntil(() => q('.guest__notice:not([hidden])'), 'komunikatu o połączeniu'); window.PART_COLORS = { joint: '#f4efe6', head: '#d55e00', spine: '#1b1d22', body: '#7a4210', arm: '#1f77d0', leg: '#00875f', eye: '#a3268f' }; window.chosenParts = () => [...document.querySelectorAll('.palette__part[aria-pressed=true]')].map((b) => b.dataset.part).join(','); window.chosenPen = () => [...document.querySelectorAll('.pen[aria-pressed=true]')].map((b) => b.dataset.pen).join(','); window.message = () => q('.sheet__message').textContent; /* Kolor tuszu w punkcie kartki (ułamki): najbliższy w pełni kryjący piksel w promieniu 4 px albo null, gdy tuszu nie ma. */ window.inkColor = (fx, fy) => { const c = q('.fighter__sheet canvas'), t = document.createElement('canvas'), n = 9; t.width = n; t.height = n; const g = t.getContext('2d'); const x = Math.min(c.width - n, Math.max(0, Math.round(fx * c.width) - 4)), y = Math.min(c.height - n, Math.max(0, Math.round(fy * c.height) - 4)); g.drawImage(c, x, y, n, n, 0, 0, n, n); const d = g.getImageData(0, 0, n, n).data; let best = null, far = Infinity; for (let i = 0; i < n * n; i += 1) { const r = Math.hypot((i % n) - 4, Math.floor(i / n) - 4); if (d[i * 4 + 3] === 255 && r < far) { far = r; best = '#' + [0, 1, 2].map((k) => d[i * 4 + k].toString(16).padStart(2, '0')).join(''); } } return best; }; /* Poświata kreski, której dotyczy wskazówka: półprzezroczysta czerwień obok tuszu. */ window.haloAt = (fx, fy) => { const c = q('.fighter__sheet canvas'), t = document.createElement('canvas'); t.width = 1; t.height = 1; const g = t.getContext('2d'); g.drawImage(c, Math.round(fx * c.width), Math.round(fy * c.height), 1, 1, 0, 0, 1, 1); const [r, gr, b, a] = g.getImageData(0, 0, 1, 1).data; return a > 60 && a < 130 && r > 180 && gr < 80 && b < 80; }; /* Zdanie zmienia się od razu, a płótno w najbliższej klatce — stąd dwie klatki czekania. */ window.advice = async (text) => { await waitUntil(() => message() === text, 'zdania „' + text + '” (było „' + message() + '”)', 3000); await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))); }; window.expectMessageOnStage = () => { const m = q('.sheet__message').getBoundingClientRect(), s = q('.guest__stage').getBoundingClientRect(); if (m.left < s.left || m.right > s.right || m.top < s.top || m.bottom > s.bottom) throw new Error('zdanie poza sceną: ' + [m.left, m.top, m.right, m.bottom].map(Math.round) + ' przy scenie ' + [s.left, s.top, s.right, s.bottom].map(Math.round)); }; window.inkAnywhere = () => { const c = q('.fighter__sheet canvas'), t = document.createElement('canvas'); t.width = c.width; t.height = c.height; const g = t.getContext('2d'); g.drawImage(c, 0, 0); return g.getImageData(0, 0, t.width, t.height).data.some((v, i) => i % 4 === 3 && v === 255); }; /* Krycie manekina na pustej kartce (E15-02): największe w okolicy punktu manekina — jego kwadrat 1000×1000 jest wpisany w kartkę i wyśrodkowany. Linia jest przerywana, więc okolica obejmuje kreskę i przerwę. */ window.guideAlpha = (gx, gy) => { const c = q('.fighter__sheet canvas'), t = document.createElement('canvas'), side = Math.min(c.width, c.height), n = Math.max(3, Math.round(side * 0.05)); t.width = n; t.height = n; const g = t.getContext('2d'); g.drawImage(c, Math.round((c.width - side) / 2 + (gx / 1000) * side - n / 2), Math.round((c.height - side) / 2 + (gy / 1000) * side - n / 2), n, n, 0, 0, n, n); return Math.max(...g.getImageData(0, 0, n, n).data.filter((v, i) => i % 4 === 3)); }; window.GUIDE = { head: [500, 180], spine: [500, 540], body: [440, 600], arm: [365, 550], leg: [405, 785], eye: [460, 266] }; window.guide = () => Object.fromEntries(Object.entries(GUIDE).map(([part, at]) => [part, guideAlpha(...at)])); window.expectGuide = (chosen) => { const g = guide(); for (const [part, alpha] of Object.entries(g)) { const strong = part === chosen; if (strong ? alpha < 150 || alpha === 255 : alpha < 30 || alpha > 130) throw new Error('manekin: ' + part + ' ma krycie ' + alpha + (strong ? ' — powinien być wyraźny' : ' — powinien być blady')); } return JSON.stringify(g); }; window.expectInk = (want) => { const wrong = Object.entries(want).filter(([, [fx, fy, part]]) => inkColor(fx, fy) !== (part && PART_COLORS[part])).map(([name, [fx, fy, part]]) => name + ': ' + inkColor(fx, fy) + ' zamiast ' + (part ? PART_COLORS[part] : 'pustego miejsca')); if (wrong.length) throw new Error('zły tusz — ' + wrong.join('; ')); }; window.ink = () => { const m = q('.ink-meter'), track = q('.ink-meter__track'), fill = q('.ink-meter__fill'), now = Number(m.getAttribute('aria-valuenow')); if (fill.style.width !== now + '%') throw new Error('pasek ' + fill.style.width + ' przy odczycie ' + now); if (track.getBoundingClientRect().width < 60) throw new Error('za krótki miernik: ' + track.getBoundingClientRect().width); expect('ostrzeżenie miernika', m.classList.contains('ink-meter--low'), now <= 15); return now; }; /* „Gotowy” (E15-05): napis przycisku, blokada kartki i narzędzi. */ window.locked = (want, text = 'Keep drawing') => { expect('napis przycisku', q('.fighter__ready').textContent, want ? text : 'Ready'); expect('blokada kartki', q('.fighter__sheet').classList.contains('sheet--locked'), want); for (const s of ['.supplies', '.pens', '.fighter__undo', '.fighter__clear']) expect('blokada ' + s, q(s).inert, want); }; /* Okno „kim gram” po „Ready” (E17-05): karty w kolejności, * — wybrana. */ window.pick = () => q('.fighter-pick'); window.pickOpen = () => waitUntil(() => pick()?.open, 'okna wyboru', 5000); window.pickClosed = () => waitUntil(() => !pick(), 'zamknięcia okna', 2000); window.pickCards = () => [...pick().querySelectorAll('input')].map((c) => c.value + (c.disabled ? ' (nieczynna)' : '') + (c.checked ? ' *' : '')).join(', '); window.pickNote = () => pick().querySelector('.choice__note')?.textContent ?? ''; window.pickFits = () => { const list = pick().querySelector('.choice-dialog__groups'); if (list.scrollHeight > list.clientHeight) throw new Error('karty się przewijają: ' + list.scrollHeight + ' w ' + list.clientHeight + ' px'); for (const c of pick().querySelectorAll('.choice__card')) { const r = c.getBoundingClientRect(); if (r.width < 44 || r.height < 60) throw new Error('za mała karta: ' + Math.round(r.width) + '×' + Math.round(r.height)); } return pickCards(); }; /* Tusz obrazka gotowego zawodnika u gościa: niebieski, jak na arenie. */ window.portraitInk = () => { const c = q('.fighter__sheet canvas'), t = document.createElement('canvas'); t.width = c.width; t.height = c.height; const g = t.getContext('2d'); g.drawImage(c, 0, 0); const d = g.getImageData(0, 0, t.width, t.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 3] === 255 && d[i] === 31 && d[i + 1] === 119 && d[i + 2] === 208) n += 1; return n; }; window.lit = () => q('.fighter__ready').classList.contains('button--primary'); window.picture = () => q('.fighter__sheet canvas').toDataURL(); window.box = () => { const r = q('.fighter__sheet').getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round).join(' '); }; window.OUT = 'Out of ink. Erase or undo to get more'; window.expect = (name, got, want) => { if (got !== want) throw new Error(name + ': ' + JSON.stringify(got) + ' zamiast ' + JSON.stringify(want)); };",
   "steps": [
     {
       "label": "kartka zawodnika z paletą: siedem pozycji, żadna nie jest wybrana @ phone",
@@ -51,7 +51,7 @@
       "shot": "fighter-pick-first"
     },
     {
-      "label": "„Gotowy” na pustej kartce: mrugające zdanie mówi, od czego zacząć",
+      "label": "„Gotowy” na pustej kartce: okno z gotowymi zawodnikami, a „Back” wraca do rysowania",
       "pointer": {
         "type": "touch",
         "target": ".fighter__ready",
@@ -62,7 +62,126 @@
           ]
         ]
       },
-      "eval": "(async () => { await advice('Draw the spine: a single line'); locked(false); expect('przycisk wyróżniony', lit(), false); q('.fighter__ready').click(); if (!q('.sheet__message').classList.contains('sheet__message--insist')) throw new Error('zdanie nie mruga'); await waitUntil(() => !q('.sheet__message').classList.contains('sheet__message--insist'), 'końca mrugania zdania', 3000); return message(); })()"
+      "eval": "(async () => { await pickOpen(); expect('karty', pickFits(), '@drawn (nieczynna), dragon *, hydra, panda'); expect('zdanie w oknie', pickNote(), 'Finish your drawing to fight with it'); pick().querySelector('[value=back]').click(); await pickClosed(); locked(false); expect('przycisk wyróżniony', lit(), false); expect('fokus', document.activeElement, q('.fighter__ready')); expect('przycisk na pustej kartce', q('.fighter__pick').hidden, false); expectGuide(null); return 'okno i z powrotem'; })()"
+    },
+    {
+      "label": "przycisk na pustej kartce otwiera to samo okno; Esc je zamyka",
+      "pointer": {
+        "type": "touch",
+        "target": ".fighter__pick",
+        "path": [
+          [
+            0.5,
+            0.5
+          ]
+        ]
+      },
+      "eval": "(async () => { await pickOpen(); return pickFits(); })()",
+      "checkOverflow": true,
+      "separate": [
+        ".fighter-pick .confirm__title",
+        ".fighter-pick .choice",
+        ".fighter-pick .confirm__actions"
+      ],
+      "shot": "fighter-pick"
+    },
+    {
+      "label": "okno po obrocie telefonu mieści się bez przewijania @ phone-landscape",
+      "viewport": "phone-landscape",
+      "eval": "(() => pickFits())()",
+      "checkOverflow": true,
+      "separate": [
+        ".fighter-pick .confirm__title",
+        ".fighter-pick .choice",
+        ".fighter-pick .confirm__actions"
+      ],
+      "shot": "fighter-pick-landscape"
+    },
+    {
+      "label": "Esc zamyka okno bez wyboru",
+      "key": "Escape",
+      "eval": "(async () => { await pickClosed(); locked(false); expect('przycisk na pustej kartce', q('.fighter__pick').hidden, false); return 'zamknięte'; })()"
+    },
+    {
+      "label": "gotowa hydra: na zablokowanej kartce jej obrazek, w pasku samo „Change fighter” @ phone-landscape",
+      "pointer": [
+        {
+          "type": "touch",
+          "target": ".fighter__pick",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        },
+        {
+          "type": "touch",
+          "target": ".fighter-pick .choice__card:has([value=hydra])",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        },
+        {
+          "type": "touch",
+          "target": ".fighter-pick .button--primary",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        }
+      ],
+      "eval": "(async () => { await advice('Ready! Waiting for an opponent'); locked(true, 'Change fighter'); if (portraitInk() < 500) throw new Error('brak obrazka: ' + portraitInk() + ' px tuszu'); for (const el of ['.fighter__pick', '.fighter__hint']) expect(el, q(el).hidden, true); const b = q('.fighter__ready'), r = b.getBoundingClientRect(); if (r.height < 40 || b.scrollWidth > b.clientWidth) throw new Error('przycisk ' + Math.round(r.width) + '×' + Math.round(r.height) + ' px'); expectMessageOnStage(); return portraitInk() + ' px tuszu'; })()",
+      "checkOverflow": true,
+      "separate": [
+        ".guest__bar",
+        ".guest__notice",
+        ".fighter__sheet",
+        ".ink-meter",
+        ".palette__part",
+        ".pens",
+        ".fighter__undo",
+        ".fighter__clear",
+        ".fighter__ready"
+      ],
+      "shot": "fighter-named-landscape"
+    },
+    {
+      "label": "obrazek po obrocie zaczyna się pod zdaniem @ phone",
+      "viewport": "phone",
+      "eval": "(async () => { await advice('Ready! Waiting for an opponent'); locked(true, 'Change fighter'); if (portraitInk() < 500) throw new Error('brak obrazka: ' + portraitInk() + ' px tuszu'); return portraitInk() + ' px tuszu'; })()",
+      "checkOverflow": true,
+      "separate": [
+        ".guest__bar",
+        ".guest__notice",
+        ".fighter__sheet",
+        ".ink-meter",
+        ".palette__part",
+        ".pens",
+        ".fighter__undo",
+        ".fighter__clear",
+        ".fighter__ready"
+      ],
+      "shot": "fighter-named"
+    },
+    {
+      "label": "„Change fighter” cofa gotowość i od razu pyta, z hydrą wybraną; „Back” zostawia pustą kartkę",
+      "pointer": {
+        "type": "touch",
+        "target": ".fighter__ready",
+        "path": [
+          [
+            0.5,
+            0.5
+          ]
+        ]
+      },
+      "eval": "(async () => { await pickOpen(); locked(false); expect('karty', pickCards(), '@drawn (nieczynna), dragon, hydra *, panda'); pick().querySelector('[value=back]').click(); await pickClosed(); locked(false); await advice(''); if (portraitInk() !== 0) throw new Error('obrazek został na kartce'); expect('przycisk na pustej kartce', q('.fighter__pick').hidden, false); expectGuide(null); return 'pusta kartka'; })()"
     },
     {
       "label": "wybrana część wyraźniejsza na manekinie, po zmianie — nowa",
@@ -333,7 +452,7 @@
     },
     {
       "label": "„Gotowy” z całą postacią: kartka się nie rusza i nie przyjmuje ani pióra, ani gumki @ phone",
-      "eval": "(async () => { expect('przycisk wyróżniony', lit(), true); window.before = picture(); window.boxBefore = box(); return boxBefore; })()"
+      "eval": "(async () => { expect('przycisk wyróżniony', lit(), true); expect('przycisk do gotowych', q('.fighter__pick').hidden, true); window.before = picture(); window.boxBefore = box(); return boxBefore; })()"
     },
     {
       "label": "pióro i gumka po zablokowanej kartce, stuknięcia w zablokowane „Cofnij” i paletę",
@@ -341,6 +460,16 @@
         {
           "type": "touch",
           "target": ".fighter__ready",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        },
+        {
+          "type": "touch",
+          "target": ".fighter-pick .button--primary",
           "path": [
             [
               0.5,
@@ -405,6 +534,16 @@
         {
           "type": "touch",
           "target": ".fighter__ready",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        },
+        {
+          "type": "touch",
+          "target": ".fighter-pick .button--primary",
           "path": [
             [
               0.5,
@@ -832,7 +971,7 @@
     },
     {
       "label": "„Gotowy” drugim palcem w trakcie kreski czeka na jej koniec @ desktop",
-      "eval": "(async () => { const c = q('.fighter__sheet canvas'), r = c.getBoundingClientRect(); const at = (x, y) => ({ bubbles: true, button: 0, buttons: 1, pointerId: 1, pointerType: 'mouse', isPrimary: true, clientX: r.left + x * r.width, clientY: r.top + y * r.height }); c.dispatchEvent(new PointerEvent('pointerdown', at(0.5, 0.65))); c.dispatchEvent(new PointerEvent('pointermove', at(0.6, 0.765))); q('.fighter__ready').click(); locked(false); c.dispatchEvent(new PointerEvent('pointermove', at(0.7, 0.88))); c.dispatchEvent(new PointerEvent('pointerup', at(0.7, 0.88))); locked(true); await advice('Ready! Waiting for an opponent'); expectInk({ 'początek drugiej nogi': [0.53, 0.6845, 'leg'], 'jej koniec, narysowany po „Gotowy”': [0.67, 0.8455, 'leg'] }); return message(); })()",
+      "eval": "(async () => { const c = q('.fighter__sheet canvas'), r = c.getBoundingClientRect(); const at = (x, y) => ({ bubbles: true, button: 0, buttons: 1, pointerId: 1, pointerType: 'mouse', isPrimary: true, clientX: r.left + x * r.width, clientY: r.top + y * r.height }); c.dispatchEvent(new PointerEvent('pointerdown', at(0.5, 0.65))); c.dispatchEvent(new PointerEvent('pointermove', at(0.6, 0.765))); q('.fighter__ready').click(); await new Promise((done) => setTimeout(done, 300)); expect('okno w trakcie kreski', pick(), null); locked(false); c.dispatchEvent(new PointerEvent('pointermove', at(0.7, 0.88))); c.dispatchEvent(new PointerEvent('pointerup', at(0.7, 0.88))); await pickOpen(); locked(false); expect('karty', pickFits(), '@drawn *, dragon, hydra, panda'); expect('zdanie w oknie', pickNote(), ''); pick().querySelector('.button--primary').click(); await advice('Ready! Waiting for an opponent'); locked(true); expectInk({ 'początek drugiej nogi': [0.53, 0.6845, 'leg'], 'jej koniec, narysowany po „Gotowy”': [0.67, 0.8455, 'leg'] }); return message(); })()",
       "checkOverflow": true,
       "separate": [
         ".guest__bar",
@@ -1089,7 +1228,7 @@
           ]
         ]
       },
-      "eval": "(async () => { if (message() === OUT || message() === '') throw new Error('zdanie: „' + message() + '”'); locked(false); return message(); })()"
+      "eval": "(async () => { await pickOpen(); const note = pickNote(); if (!note.startsWith(\"Your drawing isn't ready. \") || note.includes(OUT)) throw new Error('zdanie: „' + note + '”'); pick().querySelector('[value=back]').click(); await pickClosed(); locked(false); return note; })()"
     },
     {
       "label": "następna próba kreski znowu mówi o tuszu",

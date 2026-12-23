@@ -8,26 +8,30 @@
 // Użycie (z folderu projektu):
 //   node tools/fight-stage-tests.mjs            wynik PASS albo FAIL (kod wyjścia 1), ok. 4 min
 //   node tools/fight-stage-tests.mjs cialo      tylko część: cialo — jeden zawodnik, starcie — zderzenia dwóch, walka —
-//                                               ciosy i całe rundy ze skryptu, mecze — 200 meczów botów (sama dzieli się
-//                                               na wątki), koszt — czas klatki. Części cialo, starcie i walka wolno puścić
-//                                               naraz w osobnych oknach, a koszt sam: na zajętym komputerze pomiar czasu kłamie
-//   node tools/fight-stage-tests.mjs walka 1/3  co trzecia postać (para) tej części, od pierwszej: trzy takie kawałki
+//                                               ciosy i całe rundy ze skryptu, siec — co widzi gość na udawanych łączach,
+//                                               mecze — 200 meczów botów (sama dzieli się na wątki), koszt — czas klatki.
+//                                               Części cialo, starcie, walka i siec wolno puścić naraz w osobnych oknach,
+//                                               a koszt sam: na zajętym komputerze pomiar czasu kłamie
+//   node tools/fight-stage-tests.mjs walka 1/3  co trzecia postać (para, łącze) tej części, od pierwszej: trzy takie kawałki
 //                                               puszczone naraz sprawdzają razem dokładnie to samo co cała część
 //
 // Losowość ma stałe ziarno, więc wyniki są powtarzalne. Długości i prędkości są w wielkościach postaci. Progi stoją
 // w LIMITS z uzasadnieniem — zmiana progu wymaga tego samego co zmiana kodu: powodu i pomiaru.
 
 import { CREATURE_CONFIG } from '../src/creature/creature-config.js';
+import { createBot } from '../src/fight/bot.js';
 import { FIGHT_CONFIG } from '../src/fight/fight-config.js';
 import { createFightWorld } from '../src/fight/fight-world.js';
 import { parseFighter } from '../src/fight/fighter-parser.js';
 import { gravityOf } from '../src/fight/fighter-body.js';
 import { createFighterSkin } from '../src/fight/fighter-skin.js';
-import { ROSTER_NAMES, rosterFighter } from '../src/fight/roster.js';
+import { ROSTER_NAMES } from '../src/fight/roster-names.js';
+import { rosterFighter } from '../src/fight/roster.js';
 import { logger } from '../src/utils/logger.js';
 import { measureBody, seeded } from '../tests/unit/body-measure.js';
 import { drawingOf, FIGHTER_DRAWINGS, line, LONG_NECK, oval } from '../src/fight/fighter-drawings.js';
 import { measureShape } from '../tests/unit/fighter-shape-measure.js';
+import { createBotView, createNetworkMatch } from '../tests/unit/network-match.js';
 import { measureOverlap } from '../tests/unit/overlap-measure.js';
 import { createScriptPlayer } from '../tests/unit/script-player.js';
 import { playMatches, READY } from './bot-matches.mjs';
@@ -138,7 +142,7 @@ const LIMITS = Object.freeze({
   inkMs: 8,
 });
 
-const PARTS = ['cialo', 'starcie', 'walka', 'mecze', 'koszt'];
+const PARTS = ['cialo', 'starcie', 'walka', 'siec', 'mecze', 'koszt'];
 const [only, shard = '1/1'] = process.argv.slice(2);
 const [piece, pieces] = shard.split('/').map(Number);
 if (!(Number.isInteger(piece) && Number.isInteger(pieces) && piece >= 1 && piece <= pieces)) {
@@ -806,6 +810,138 @@ for (const one of when('walka', pairs)) {
   });
   check('bijatyka (razem 10 minut)', name, !broken && clash.crossed === 0 && clash.deepest < LIMITS.contactDepth && top < LIMITS.brawlEnergy && counts.hit > 20, `ciosów ${counts.hit}, parowań ${counts.parry}, nokautów ${counts.ko}, wypadnięć ${counts.ringout}; energia do ${top.toFixed(1)}, osie skrzyżowane ${clash.crossed.toFixed(2)} s, najgłębiej ${percent(clash.deepest, 2)}`);
   checkSafety('całość w bijatyce', name, worst);
+}
+
+// --- Opóźnienie przez sieć (E17-04): cały mecz host–gość na udawanych łączach (tests/unit/network-model.js). ---
+// Łącza to założenia, a nie pomiar prawdziwych sieci: porównują ustawienia, a telefon sprawdza użytkownik. Progi, w ms:
+// obraz gościa za walką hosta — środkowy i 95. centyl — i czas od stuknięcia gościa do ruchu, który widzi; dalej część
+// klatek, w których obraz stoi. Pomiar E17-04, środkowy obraz (w nawiasie z ustawieniami Zabawy): Wi-Fi 69 (159), telefon 84
+// (175), komórkowa 98 (189), słabe 359 (518), zatkane ok. 1000 (ponad 10 000). Ceną jest płynność na słabym łączu: obraz
+// stoi tam przez 31% klatek zamiast 6%.
+// Parowanie, w częściach prób: honest — najmniej dla gościa, który nacisnął na czas, faked — najwięcej dla gościa, który
+// naciska 200 ms po zobaczeniu ciosu i podaje chwilę sprzed niego. Pomiar: 98–100% i 0–3%, a bez granicy chwili
+// (seen-limit.js) zmyślona paruje prawie zawsze. Na słabym łączu uczciwy paruje ok. 58%, z granicą i bez niej, bo jego
+// obrona dochodzi często po oknie korekty; na zatkanym obraz jest o sekundę za stary na obronę.
+// Szanse: edge — największa część ciosów, które zadaje bot hosta w walce z takim samym botem patrzącym przez lustro. Pomiar
+// E17-04 z opóźnieniem zamiarów hosta (intent-delay.js): 51–53%, na słabym 58%; bez niego na komórkowym 56, na słabym 60.
+// Liczą się ciosy, a nie rundy, bo jest ich kilkanaście razy więcej: 5 punktów ciosów to ok. 15 punktów wygranych rund.
+const LINKS = [
+  ['dobre Wi-Fi', { delayMs: 8, jitterMs: 2, loss: 0.001 }, { age: 80, late: 110, effect: 130, still: 0.02, honest: 0.9, faked: 0.2, edge: 0.57 }],
+  ['telefon na Wi-Fi', { delayMs: 20, jitterMs: 10, loss: 0.005, stallMs: 150, stallEveryMs: 8000 }, { age: 105, late: 220, effect: 180, still: 0.06, honest: 0.9, faked: 0.2, edge: 0.57 }],
+  ['sieć komórkowa', { delayMs: 35, jitterMs: 8, loss: 0.005, stallMs: 300, stallEveryMs: 15000 }, { age: 125, late: 340, effect: 230, still: 0.07, honest: 0.85, faked: 0.2, edge: 0.57 }],
+  ['słabe', { delayMs: 70, jitterMs: 20, loss: 0.03, stallMs: 600, stallEveryMs: 12000, bytesPerS: 60000 }, { age: 450, late: 1200, effect: 700, still: 0.45, honest: 0.35, faked: 0.2, edge: 0.65 }],
+  ['zatkane', { delayMs: 40, jitterMs: 10, loss: 0.01, bytesPerS: 9000 }, { age: 1500, late: 2500, effect: 2000, still: 0.95, honest: null, faked: null, edge: null }],
+];
+
+/**
+ * Walka do pierwszego ciosu hosta w gościa i chwilę po nim. Ten sam numer daje tę samą walkę, więc cios z próby bez obrony
+ * (press: null) jest wzorem dla następnych: wiadomo, kiedy padnie i po którym ruchu hosta.
+ */
+function defended(link, seed, { hit = null, press = null } = {}) {
+  let claimed = null;
+  const { match, mirror, frame } = createNetworkMatch([rosterFighter('panda'), rosterFighter('dragon')], { link, random: seeded(100 + seed), claim: (seenAt) => claimed ?? seenAt });
+  const bot = createBot(match, 0, { level: 'hard', random: seeded(5 + 3 * seed) });
+  const result = { at: null, lastMove: 0, parried: false };
+  let [now, shownFor] = [0, -1]; // shownFor — od ilu klatek gość widzi cios
+  match.onMove(({ player }) => player === 0 && result.at === null && (result.lastMove = now));
+  match.subscribe(({ type, victim, attacker, blocked, time }) => {
+    if (type === 'hit' && victim === 1 && !blocked) result.at ??= time;
+    if (type === 'parry' && attacker === 0) result.parried = true;
+  });
+  mirror.subscribe(({ type, victim }) => type === 'hit' && victim === 1 && shownFor < 0 && (shownFor = 0));
+  [0, 1].forEach((index) => match.setReady(index, true));
+  let left = press === null ? 0 : 5 * 60; // klatki po ciosie na to, żeby spóźniona obrona doszła
+  let isPressed = false;
+  for (; now < 40 * 60 && !result.parried && (result.at === null || left > 0); now += 1) {
+    if (result.at !== null) left -= 1;
+    frame({
+      host: () => (hit === null || now <= hit.lastMove) && bot.step(),
+      guest() {
+        const seenAt = isPressed || press === null ? null : press({ time: mirror.time(), shownFor });
+        if (seenAt !== null) {
+          claimed = seenAt;
+          mirror.act(1, { type: 'guard', down: true });
+          claimed = null;
+          isPressed = true;
+        }
+        if (shownFor >= 0) shownFor += 1;
+      },
+    });
+  }
+  return result;
+}
+
+for (const [name, link, { honest, faked }] of when('siec', LINKS)) {
+  if (honest === null) continue;
+  const hits = [];
+  for (let seed = 1; hits.length < 20; seed += 1) {
+    const hit = defended(link, seed);
+    if (hit.at !== null) hits.push({ seed, ...hit });
+  }
+  const { parryS } = FIGHT_CONFIG.controls.guard;
+  const share = (pressFor) => hits.filter((hit, i) => defended(link, hit.seed, { hit, press: pressFor(hit, i) }).parried).length / hits.length;
+  // Uczciwy naciska w różnych miejscach okna parowania, gdy widzi tę chwilę na swoim obrazie.
+  const real = share(({ at }, i) => ({ time }) => (time >= at - parryS * (0.05 + (0.9 * i) / hits.length) ? time : null));
+  const made = share(({ at }) => ({ shownFor }) => (shownFor >= 12 ? at - 0.01 : null));
+  check('parowanie gościa', name, real >= honest && made <= faked, `naciśnięte na czas paruje ${percent(real, 0)}, ze zmyśloną chwilą po zobaczeniu ciosu ${percent(made, 0)} z ${hits.length} prób`);
+}
+
+for (const [name, link, { edge }] of when('siec', LINKS)) {
+  if (edge === null) continue;
+  const [hits, wins] = [[0, 0], [0, 0]];
+  for (const [i, fighter] of ROSTER_NAMES.entries()) {
+    const pair = [rosterFighter(fighter), rosterFighter(fighter)];
+    const { match, mirror, frame } = createNetworkMatch(pair, { link, random: seeded(1000 + i) });
+    const view = createBotView(mirror);
+    const [host, guest] = [createBot(match, 0, { random: seeded(17 + 31 * i) }), createBot(view.world, 1, { random: seeded(90001 + 37 * i) })];
+    let isOver = false;
+    match.subscribe(({ type, attacker }) => type === 'hit' && (hits[attacker] += 1));
+    match.onChange(({ outcome }) => {
+      if (outcome !== null && !isOver && outcome.winner !== null) wins[outcome.winner] += 1;
+      isOver = outcome !== null;
+    });
+    for (let now = 0; now < (600 / ROSTER_NAMES.length) * 60; now += 1) {
+      if (match.state().phase === 'ready' || match.state().phase === 'over') [0, 1].forEach((index) => match.setReady(index, true));
+      frame({
+        host: host.step,
+        guest() {
+          view.look();
+          guest.step();
+        },
+      });
+    }
+  }
+  const share = hits[0] / (hits[0] + hits[1]);
+  check('szanse hosta i gościa', name, share < edge && share > 0.43, `host zadaje ${percent(share, 0)} z ${hits[0] + hits[1]} ciosów i wygrywa ${wins[0]} z ${wins[0] + wins[1]} rund`);
+}
+
+for (const [name, link, limit] of when('siec', LINKS)) {
+  const net = createNetworkMatch([rosterFighter('panda'), rosterFighter('dragon')], { link, random: seeded(11) });
+  const { match, mirror } = net;
+  const bot = createBot(match, 0, { random: seeded(5) });
+  const [ages, effects, moved] = [[], [], []];
+  let [tappedAt, still, count] = [0, 0, 0];
+  // Zamiary dochodzą po kolei, więc ruch u hosta jest z ostatniego stuknięcia, a u gościa — z najstarszego niepokazanego.
+  match.onMove(({ player }) => player === 1 && moved.push(tappedAt));
+  mirror.onMove(({ player }) => player === 1 && moved.length > 0 && effects.push(net.now() - moved.shift()));
+  function tap() {
+    count += 1;
+    if (count % 60 !== 0) return;
+    const [foe, me] = mirror.fighters.map(({ body }) => body);
+    const side = foe.centerX() >= me.centerX() ? 1 : -1;
+    tappedAt = net.now();
+    mirror.act(1, { type: 'tap', x: me.centerX() - 60 * side, y: me.centerY() + 20, power: 0.2 });
+  }
+  for (let frame = 0; frame < 60 * 60; frame += 1) {
+    if (match.state().phase === 'ready' || match.state().phase === 'over') [0, 1].forEach((index) => match.setReady(index, true));
+    if (!net.frame({ host: bot.step, guest: tap })) still += 1;
+    const age = net.imageAge();
+    if (age !== null) ages.push(age);
+  }
+  const at = (list, part) => [...list].sort((a, b) => a - b)[Math.floor(part * list.length)];
+  const [age, late, effect] = [at(ages, 0.5), at(ages, 0.95), at(effects, 0.5)];
+  const ok = age < limit.age && late < limit.late && effect < limit.effect && still / count < limit.still;
+  check('obraz gościa', name, ok, `za hostem ${age.toFixed(0)} ms, najgorzej ${late.toFixed(0)} ms; skutek stuknięcia po ${effect.toFixed(0)} ms (${effects.length} ruchów); obraz stoi ${percent(still / count)}, póz na sekundę ${(net.sentPoses() / 60).toFixed(0)}`);
 }
 
 // --- Mecze botów (E16-02): każdy się kończy, w rozsądnym czasie, a poziomy naprawdę się różnią. ---

@@ -32,6 +32,7 @@ const PEN_LABELS = Object.freeze({ thin: 'sheet.pen.thin', medium: 'sheet.pen.me
  *   drawEmpty?: (ctx: CanvasRenderingContext2D, size: Readonly<{ width: number, height: number }>) => void,
  *   drawUnder?: (ctx: CanvasRenderingContext2D, size: Readonly<{ width: number, height: number }>) => void,
  *   drawOver?: (ctx: CanvasRenderingContext2D, size: Readonly<{ width: number, height: number }>) => void,
+ *   emptyAction?: HTMLElement,
  * }} options
  *   name — przedrostek klas widoku (np. „guest” daje guest__sheet i guest__undo), po którym odróżnia się kartki;
  *   stage — scena: kartka staje w niej pierwsza i wpisuje się w jej obszar treści; rozmiar sceny musi wynikać z układu
@@ -44,11 +45,12 @@ const PEN_LABELS = Object.freeze({ thin: 'sheet.pen.thin', medium: 'sheet.pen.me
  *   inna jest atramentem; next — rola następnej kreski albo undefined; allowed — czy wolno ją zacząć (domyślnie
  *   zawsze), a dlaczego nie, mówi widok; drawEmpty — co widać na płótnie pustej kartki, pod podpowiedzią
  *   (w pikselach CSS, jak draw z createCanvas); znika z pierwszą kreską; drawUnder, drawOver — co widać pod kreskami
- *   i nad nimi, gdy kartka nie jest pusta
+ *   i nad nimi, gdy kartka nie jest pusta; emptyAction — przycisk, który stoi na kartce tylko wtedy, gdy jest pusta
  * @returns {{
  *   whenFree: (key: string, action: () => void) => void,
  *   say: (text: string, options?: { insist?: boolean }) => void,
  *   setLocked: (locked: boolean) => void,
+ *   showPicture: (draw: ((ctx: CanvasRenderingContext2D, size: Readonly<{ width: number, height: number }>) => void) | null) => void,
  *   usePen: () => void,
  *   requestRedraw: () => void,
  *   setVisible: (visible: boolean) => void,
@@ -59,7 +61,8 @@ const PEN_LABELS = Object.freeze({ thin: 'sheet.pen.thin', medium: 'sheet.pen.me
  *   say — zdanie u góry kartki, np. dlaczego nie rysuje (pusty napis je chowa); w trakcie kreski i starcia go nie
  *   widać, żeby nie zasłaniało miejsca pod palcem; insist — zdanie mrugnie i zostanie ogłoszone także wtedy, gdy już
  *   tam stoi: odpowiada na coś, co gracz właśnie zrobił; setLocked — zablokowana kartka nie rysuje ani nie ściera,
- *   a jej narzędzia nie działają (blokować poza kreską i starciem — przez whenFree); usePen — gumka wraca do ostatniego pióra; requestRedraw —
+ *   a jej narzędzia nie działają (blokować poza kreską i starciem — przez whenFree); showPicture — obrazek zamiast
+ *   rysunku na zablokowanej kartce (null — znowu rysunek); usePen — gumka wraca do ostatniego pióra; requestRedraw —
  *   odświeżenie płótna, gdy zmieniło się to, co rysują drawEmpty, drawUnder i drawOver; setVisible — kartka razem ze
  *   swoimi narzędziami; focus — fokus na wybranym piórze albo gumce
  */
@@ -76,6 +79,7 @@ export function createSheet({
   drawEmpty,
   drawUnder,
   drawOver,
+  emptyAction,
 }) {
   const box = document.createElement('div');
   box.className = `sheet ${name}__sheet`;
@@ -106,9 +110,14 @@ export function createSheet({
     color: getComputedStyle(box).getPropertyValue('--ink').trim(),
     roleColors: roles.colors,
   };
+  let picture = null; // showPicture
   const sheet = createCanvas(box, {
     label,
     draw(ctx, size) {
+      if (picture) {
+        picture(ctx, size);
+        return;
+      }
       if (drawing.isEmpty) {
         drawEmpty?.(ctx, size);
         return;
@@ -177,6 +186,7 @@ export function createSheet({
   message.className = 'sheet__message';
   message.setAttribute('role', 'status');
   box.append(ring);
+  if (emptyAction) box.append(emptyAction);
   box.after(message);
   const messageCalm = () => message.classList.remove('sheet__message--insist');
   message.addEventListener('animationend', messageCalm);
@@ -288,11 +298,16 @@ export function createSheet({
   // inaczej każde zdarzenie wskaźnika przeliczałoby style strony.
   let shownEmpty = null;
   let shownUndo = null;
+  const showInvitation = () => {
+    const isHidden = !drawing.isEmpty || picture !== null;
+    hintText.hidden = isHidden;
+    if (emptyAction) emptyAction.hidden = isHidden;
+  };
   const showButtons = () => {
     const empty = drawing.isEmpty;
     if (empty !== shownEmpty) {
       shownEmpty = empty;
-      hintText.hidden = !empty;
+      showInvitation();
       clearButton.disabled = empty;
     }
     const { canUndo } = history;
@@ -347,6 +362,11 @@ export function createSheet({
       if (locked) hideRing();
       box.classList.toggle('sheet--locked', locked);
       for (const element of [pens, undoButton, clearButton]) element.inert = locked;
+    },
+    showPicture(draw) {
+      picture = draw;
+      showInvitation();
+      sheet.requestRedraw();
     },
     usePen() {
       if (eraserChosen) lastPen.click();

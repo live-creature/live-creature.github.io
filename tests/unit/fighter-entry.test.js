@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { APP_CONFIG } from '../../src/config/app-config.js';
 import { strokeInk } from '../../src/drawing/ink.js';
-import { canFight } from '../../src/fight/fighter-entry.js';
+import { canEnter, canFight } from '../../src/fight/fighter-entry.js';
 import { drawingOf, FIGHTER_DRAWINGS, line, oval } from '../../src/fight/fighter-drawings.js';
 
 const { fighterInkLimit } = APP_CONFIG;
@@ -44,4 +44,11 @@ test('limit tuszu: rysunek na granicy przechodzi, a ponad nią nie — choć jes
   assert.equal(canFight(spending(fighterInkLimit)), true);
   assert.equal(canFight(spending(fighterInkLimit + 0.5)), true, 'ułamek z zaokrągleń po gumce');
   assert.equal(canFight(spending(fighterInkLimit + 5)), false);
+});
+
+test('wybór do walki (E17-05): rysunek jak wyżej, a gotowy zawodnik — tylko z listy', () => {
+  assert.equal(canEnter({ drawing: FIGHTER_DRAWINGS.stickman }), true);
+  assert.equal(canEnter({ drawing: drawingOf(HEAD) }), false);
+  assert.equal(canEnter({ name: 'panda' }), true);
+  for (const name of ['unicorn', 'toString', '']) assert.equal(canEnter({ name }), false, name);
 });

@@ -102,6 +102,64 @@ test('mecz rusza dopiero, gdy gotowi są obaj; gotowość da się cofnąć', () 
   assert.equal(match.setReady(0, true), false, 'w trakcie meczu gotowość nie ma znaczenia');
 });
 
+test('wstrzymana runda (E17-02): czas stoi, działania przepadają, a wznowienie poprzedza odliczanie', () => {
+  const { world, match, states, run, start, toRound } = setup();
+  start();
+  toRound();
+  run(2);
+  const [time, left] = [world.time(), match.timeLeft()];
+  match.setPaused(true);
+  match.setPaused(true);
+  world.acts.length = 0;
+  states.length = 0;
+  run(5);
+  assert.equal(match.update(16), 0);
+  assert.equal(match.act(0, TAP), false);
+  assert.equal(match.act(0, { type: 'walk', x: 1 }), false);
+  assert.equal(match.act(1, RELEASE), true, 'puszczenie obrony przechodzi zawsze');
+  assert.deepEqual(states, [], 'samo wstrzymanie nie zmienia stanu meczu');
+
+  match.setPaused(false);
+  assert.deepEqual(states.map(({ phase, count }) => [phase, count]), [['round', countdownS]]);
+  run(countdownS - 0.05);
+  assert.equal(match.act(0, TAP), false, 'w odliczaniu walka jeszcze stoi');
+  assert.equal(world.time(), time);
+  assert.deepEqual(world.acts, [[1, 'guard']]);
+  run(0.1);
+  assert.deepEqual(states.map(({ count }) => count), [3, 2, 1, 0]);
+  assert.ok(states.every(({ phase, round }) => phase === 'round' && round === 1));
+  assert.deepEqual(world.acts, [[1, 'guard'], [0, 'walk']], 'drążek wychylony w przerwie działa od wznowienia');
+  assert.equal(match.act(0, TAP), true);
+  assert.ok(Math.abs(match.timeLeft() - left) < 0.1, 'przerwa nie zabiera czasu rundy');
+});
+
+test('przerwane odliczanie — przed rundą i przed wznowieniem — zaczyna się od nowa, a wynik po prostu czeka', () => {
+  const { match, run, start, toRound, world, phase } = setup();
+  const pause = () => [true, false].forEach(match.setPaused);
+  start();
+  run(countdownS - 0.5);
+  assert.equal(match.state().count, 1);
+  pause();
+  assert.deepEqual([phase(), match.state().count], ['countdown', countdownS]);
+  toRound();
+  pause();
+  run(countdownS - 0.5);
+  pause();
+  assert.deepEqual([phase(), match.state().count], ['round', countdownS]);
+  toRound();
+  assert.equal(match.state().count, 0);
+  world.lose({ type: 'ringout', since: world.time(), victim: 0 });
+  run(0.02);
+  assert.equal(phase(), 'result');
+  match.setPaused(true);
+  run(resultS + 1);
+  assert.equal(phase(), 'result');
+  match.setPaused(false);
+  assert.equal(match.state().count, 0);
+  run(resultS);
+  assert.equal(phase(), 'countdown');
+});
+
 test('błędna gotowość nic nie zmienia, a mecz ma dokładnie dwóch zawodników', () => {
   const { match, phase } = setup();
   for (const [index, ready] of [[2, true], [-1, true], ['0', true], [0, 1], [0, undefined]]) assert.equal(match.setReady(index, ready), false);
@@ -306,4 +364,30 @@ test('dogrywka w prawdziwej walce: bez ciosów kończy się remisem, a po ciosie
   run(2 + lasts, () => phase() !== 'round');
   assert.deepEqual(events.map(({ type, attacker, victim }) => [type, attacker, victim]), [['hit', 0, 1], ['ko', null, 1]]);
   assert.deepEqual([phase(), match.state().outcome, a.life() > 0], ['result', { winner: 0, by: 'ko' }, true]);
+});
+
+test('ruchy (E17-03): słychać każde stuknięcie i szarżę, które zadziałały, a nic poza nimi', (t) => {
+  t.mock.method(console, 'error', () => {});
+  const { world, match, start, toRound } = setup();
+  const moves = [];
+  match.onMove(() => {
+    throw new Error('słuchacz z błędem');
+  });
+  const stop = match.onMove(({ player, move }) => moves.push([player, move]));
+  start();
+  match.act(0, TAP);
+  assert.deepEqual(moves, [], 'przed rundą ruch przepada');
+  toRound();
+  match.act(0, TAP);
+  match.act(1, { type: 'dash', x: 0, y: 0 });
+  for (const intent of [{ type: 'walk', x: 1 }, { type: 'guard', down: true }, RELEASE]) match.act(0, intent);
+  assert.deepEqual(moves, [[0, 'tap'], [1, 'dash']]);
+  world.act = () => false; // np. szarża w przerwie
+  match.act(1, { type: 'dash', x: 0, y: 0 });
+  assert.equal(moves.length, 2);
+  world.act = () => true;
+  stop();
+  match.act(0, TAP);
+  assert.equal(moves.length, 2);
+  assert.throws(() => match.onMove(null), TypeError);
 });

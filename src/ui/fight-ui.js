@@ -53,12 +53,15 @@ const bar = (className, label) =>
  *   controls: { stick: HTMLElement, base: HTMLElement, jumpButton: HTMLElement, dashButton: HTMLElement, guardButton: HTMLElement },
  *   showMatch: (state: import('../fight/match.js').MatchState) => void,
  *   showFrame: (lives: ReadonlyArray<number>, energy: number, dashWait: number, guardWait: number, timeLeft: number) => void,
+ *   setPaused: (paused: boolean) => void,
  *   isCovered: () => boolean,
  *   setMuted: (muted: boolean) => void,
  *   focus: () => void,
  *   destroy: () => void,
  * }} sceneMount — miejsce na arenę; controls — elementy dla pada albo wejścia myszy; showMatch — po każdej zmianie stanu
  *   meczu; showFrame — raz na klatkę: życie obu 0…1, a własnego zawodnika energia i przerwy, i sekundy do dogrywki;
+ *   setPaused — mecz stoi i czeka na drugiego gracza: mówi o tym napis zamiast stanu meczu, a po jego końcu — pod
+ *   wynikiem, i „Jeszcze raz” wtedy nie działa, bo nie miałoby do kogo dojść;
  *   isCovered — areny teraz nie widać (pytanie o wyjście albo telefon w pionie), więc walka z botem może poczekać
  */
 export function createFightView(container, { player, foe, colors, chargeS, touch, canMute, onMute, onAgain, onExit }) {
@@ -118,6 +121,7 @@ export function createFightView(container, { player, foe, colors, chargeS, touch
   const clock = find('.fight__clock');
   const message = find('.fight__message');
   const over = find('.fight__over');
+  const again = find('.fight__again');
 
   const mute = canMute ? createMuteButton({ className: 'fight__tool', onToggle: onMute }) : null;
   if (mute) find('.fight__hud').append(mute.element);
@@ -126,6 +130,7 @@ export function createFightView(container, { player, foe, colors, chargeS, touch
   const dialog = createConfirmDialog(view, { title: t('fight.exitTitle'), message: t('fight.exitText'), confirmLabel: t('fight.leave') });
   const portrait = window.matchMedia('(orientation: portrait)');
   let isAsking = false;
+  let isPaused = false;
   let phase = 'ready';
   async function askExit() {
     if (phase === 'over') return onExit(); // wynik już jest, nie ma czego stracić
@@ -136,7 +141,7 @@ export function createFightView(container, { player, foe, colors, chargeS, touch
   }
   find('.fight__exit').addEventListener('click', askExit);
   for (const button of view.querySelectorAll('.fight__leave')) button.addEventListener('click', askExit);
-  find('.fight__again').addEventListener('click', onAgain);
+  again.addEventListener('click', onAgain);
 
   let flash = 0;
   /** Napis na środku: duży i pod nim mały; hideAfterMs — znika sam, bez zmiany stanu meczu. */
@@ -151,17 +156,30 @@ export function createFightView(container, { player, foe, colors, chargeS, touch
     if (hideAfterMs > 0) flash = setTimeout(() => say(''), hideAfterMs);
   }
 
+  /** Mały napis pod wynikiem: na kogo czeka „Jeszcze raz”, a zanim ktoś je wybierze — punkty. Bot zawsze już czeka. */
+  function rematchNews({ ready, wins: points }) {
+    if (isPaused || ready[player]) return t('fight.waiting');
+    return foe === 'player' && ready[1 - player] ? t('fight.rematch') : points.join(' : ');
+  }
+
   function announce(state) {
     const { outcome, winner } = state;
     const nameOf = (index) => (index === player ? t('fight.you') : foeName);
     if (state.phase === 'countdown') say(String(state.count), t('fight.round', { number: state.round }));
+    else if (state.count > 0) say(String(state.count), t('fight.resume'));
     else if (state.phase === 'round' && state.overtime) say(t('fight.overtime'), t('fight.overtimeText'), 2 * FLASH_MS);
     else if (state.phase === 'round') say(t('fight.go'), '', FLASH_MS);
     else if (state.phase === 'result') {
       if (outcome.winner === null) say(t('fight.draw'), t('fight.drawText'));
       else say(t(outcome.by === 'ko' ? 'fight.ko' : 'fight.ringout'), t('fight.roundTo', { name: nameOf(outcome.winner) }));
-    } else if (state.phase === 'over') say(t(winner === player ? 'fight.won' : 'fight.lost'), state.wins.join(' : '));
+    } else if (state.phase === 'over') say(t(winner === player ? 'fight.won' : 'fight.lost'), rematchNews(state));
     else say('');
+  }
+
+  let latest = null; // ostatni stan meczu
+  function showNews() {
+    if (isPaused && phase !== 'over') say(t('fight.paused'), t('fight.waiting'));
+    else if (latest !== null) announce(latest);
   }
 
   let shownClock = -1;
@@ -172,11 +190,15 @@ export function createFightView(container, { player, foe, colors, chargeS, touch
     showMatch(state) {
       const wasOver = phase === 'over';
       phase = state.phase;
-      announce(state);
+      latest = state;
+      showNews();
       wins.textContent = state.wins.join(' : ');
       clock.classList.toggle('fight__clock--overtime', state.overtime);
       over.hidden = phase !== 'over';
-      if (phase === 'over' && !wasOver) find('.fight__again').focus();
+      // Drugie „Jeszcze raz” nic by nie zmieniło; schowany przycisk oddaje fokus sąsiadowi.
+      if (state.ready[player] && document.activeElement === again) find('.fight__over .fight__leave').focus();
+      again.hidden = state.ready[player];
+      if (phase === 'over' && !wasOver) again.focus();
       if (phase !== 'over' && wasOver) view.focus(); // przycisk z fokusem właśnie zniknął
     },
     showFrame(lives, energy, dashWait, guardWait, timeLeft) {
@@ -191,6 +213,13 @@ export function createFightView(container, { player, foe, colors, chargeS, touch
       if (seconds === shownClock) return;
       shownClock = seconds;
       clock.textContent = String(seconds);
+    },
+    setPaused(paused) {
+      if (paused === isPaused) return;
+      isPaused = paused;
+      if (paused && document.activeElement === again) find('.fight__over .fight__leave').focus();
+      again.disabled = paused;
+      showNews();
     },
     isCovered: () => isAsking || (touch && portrait.matches),
     setMuted: (muted) => mute?.set(muted),

@@ -47,11 +47,13 @@ const EDGE = 1e-9;
  * @returns {{
  *   hits: (x: number, y: number, slop: number) => boolean,
  *   poke: (x: number, y: number, slop: number, strength?: number, aim?: { x: number, y: number } | null) => boolean,
+ *   kick: (x: number, y: number, strength?: number, aim?: { x: number, y: number } | null) => void,
  *   push: Float64Array,
  *   hit: Float64Array,
  * }} hits — czy punkt (jednostki rysunku) leży w sylwetce z zapasem slop (jednostki rysunku);
  *   poke — to samo, a przy trafieniu impuls w prędkościach łańcucha. Punkt z wartością
- *   nieskończoną nie trafia. push — jednostkowy kierunek odepchnięcia ostatniego trafienia [x, y]:
+ *   nieskończoną nie trafia. kick — sam impuls w miejscu ostatniego trafienia z hits: między nimi place może dostać inną
+ *   pozę (body-poke.js). push — jednostkowy kierunek odepchnięcia ostatniego trafienia [x, y]:
  *   w tę stronę sunie cały stworek w trybie przesuwającym (D-20); strength — mnożnik impulsu (1 — zwykłe
  *   stuknięcie); aim — gotowy kierunek odepchnięcia zamiast „od palca do kręgosłupa” (aim.js); hit — miejsce ostatniego trafienia [s, odległość od sylwetki, odległość od osi]: z niego ciało
  *   z wielu części wybiera tę, której palec dotknął (body-poke.js)
@@ -205,6 +207,11 @@ export function createPoke(chain, body, options) {
 
   function poke(x, y, slop, strength = 1, aim = null) {
     if (!hits(x, y, slop)) return false;
+    kick(x, y, strength, aim);
+    return true;
+  }
+
+  function kick(x, y, strength = 1, aim = null) {
     // Kręgosłup w miejscu trafienia (ta sama rysowana poza co sylwetka).
     place(hitS, 0, spot);
     const nearX = spot.x;
@@ -225,7 +232,7 @@ export function createPoke(chain, body, options) {
     for (let i = 0; i < count; i += 1) {
       const s = i / segments;
       const along = (s - hitS) * axisLength;
-      const kick = (strength * kickSpeed * Math.exp(-(along * along) / (2 * spread * spread))) / masses[i];
+      const impulse = (strength * kickSpeed * Math.exp(-(along * along) / (2 * spread * spread))) / masses[i];
       // Ściśnięcie: węzeł rusza w stronę miejsca dotknięcia. Węzeł bierzemy z tej samej rysowanej
       // pozy co miejsce dotknięcia, więc węzeł pod palcem leży dokładnie w nim. Stan fizyki
       // (chain.positions) jest przesunięty o niedogonioną część kroku, a ten okruch, rozdęty
@@ -239,13 +246,12 @@ export function createPoke(chain, body, options) {
       squashY *= share;
       // Tylko składowa w poprzek odepchnięcia (nagłówek: palec za końcem ciała).
       const onPush = squashX * pushX + squashY * pushY;
-      velocities[2 * i] += kick * (pushX + squashX - onPush * pushX);
-      velocities[2 * i + 1] += kick * (pushY + squashY - onPush * pushY);
+      velocities[2 * i] += impulse * (pushX + squashX - onPush * pushX);
+      velocities[2 * i + 1] += impulse * (pushY + squashY - onPush * pushY);
     }
-    return true;
   }
 
-  return { hits, poke, push, hit };
+  return { hits, poke, kick, push, hit };
 }
 
 /**

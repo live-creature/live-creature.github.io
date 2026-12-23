@@ -3,8 +3,10 @@
 // koder K-2 (rzuca jak w sesji) i dekoder drugiej strony (nowy na każde połączenie), a ramki czekają w drodze do
 // deliver() — kanał jest uporządkowany. Połączenie (connect) to u hosta stan i powitanie — także ponowne tego samego
 // gościa, gdy stan zostaje `connected` — a u gościa stan; ramki starego łącza giną. Zerwanie (cut) gubi ramki w drodze.
-// `clogged` — łącze tej strony nie nadąża: sendLatest odmawia, send działa. `sent` — wiadomości wysłane przez stronę
-// (bez koperty), w kolejności. Plik nie jest testem (nazwa bez `.test`).
+// `clogged` — łącze tej strony nie nadąża: sendLatest odmawia, send działa; `lagMs` — o ile spóźniają się odpowiedzi drugiej
+// strony: sendLatest odmawia ponad maxLagMs. `quietMs` — od kiedy host nie słyszy gościa, `delayMs` — jak dawno wyszło
+// najnowsze z tego, co gość dostał, `tripMs` — ile trwa droga do niego i z powrotem. `sent` — wiadomości wysłane przez
+// stronę (bez koperty), w kolejności. Plik nie jest testem (nazwa bez `.test`).
 
 import { createMessageDecoder, encodeMessage } from '../../src/network/protocol.js';
 
@@ -18,6 +20,13 @@ export function createFakeNetwork() {
     const side = {
       state,
       clogged: false,
+      lagMs: 0,
+      quietMs: 0,
+      delayMs: Infinity,
+      guestQuietMs: () => side.quietMs,
+      guestDelayMs: () => side.delayMs,
+      tripMs: null,
+      guestTripMs: () => side.tripMs,
       sent: [],
       inbox: [],
       decoder: createMessageDecoder({ sender }),
@@ -32,8 +41,8 @@ export function createFakeNetwork() {
         sides[name === 'host' ? 'guest' : 'host'].inbox.push(...frames);
         return true;
       },
-      sendLatest(message) {
-        return !side.clogged && side.send(message);
+      sendLatest(message, { maxLagMs = Infinity } = {}) {
+        return !side.clogged && side.lagMs <= maxLagMs && side.send(message);
       },
       emit(event) {
         for (const listener of [...listeners]) listener(event);
@@ -77,6 +86,10 @@ export function createFakeNetwork() {
       sides.guest.inbox.length = 0;
       sides.host.setState('waiting');
       sides.guest.setState('reconnecting');
+    },
+    /** Koniec prób łączenia po zerwaniu: gość wraca już tylko po „Połącz ponownie” (connect). */
+    giveUp() {
+      sides.guest.setState('disconnected');
     },
     /** Doręcza wszystko, co jest w drodze — także odpowiedzi wysłane w trakcie. */
     deliver() {

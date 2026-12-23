@@ -79,6 +79,33 @@ const field = (check, copy = (value) => value) => ({ check, copy });
 // Pole, którego może nie być (np. dodane w nowszej wersji aplikacji); brak nie trafia do kopii.
 const optional = ({ check, copy }) => field((value) => (value === undefined ? null : check(value)), copy);
 
+/** Obiekt o podanych polach. */
+const objectField = (fields) =>
+  field((value) => (isPlainObject(value) ? checkFields(value, fields) : 'oczekiwano obiektu'), (value) => copyFields(value, fields));
+/** Lista od min do max wartości tego samego pola; dziura w tablicy to wartość, której nie ma, więc też jest błędem. */
+const listField = (item, { min = 0, max }) =>
+  field(
+    (value) => {
+      if (!Array.isArray(value) || value.length < min || value.length > max) return 'nieprawidłowa lista';
+      for (let i = 0; i < value.length; i += 1) {
+        const problem = item.check(value[i]);
+        if (problem) return problem;
+      }
+      return null;
+    },
+    (value) => value.map((one) => item.copy(one)),
+  );
+const nullable = ({ check, copy }) => field((value) => (value === null ? null : check(value)), (value) => (value === null ? null : copy(value)));
+/** Obiekt, którego pola zależą od jego pola `type`; tabela: rodzaj → pola. */
+const variantField = (table) =>
+  field(
+    (value) => {
+      if (!isPlainObject(value)) return 'oczekiwano obiektu';
+      return typeof value.type === 'string' && Object.hasOwn(table, value.type) ? checkFields(value, table[value.type]) : 'nieznany rodzaj';
+    },
+    (value) => ({ type: value.type, ...copyFields(value, table[value.type]) }),
+  );
+
 const strokeIdField = field((value) =>
   problemIf(!(Number.isInteger(value) && value >= 1 && value <= maxStrokeId), 'nieprawidłowy identyfikator kreski'),
 );
@@ -153,6 +180,7 @@ const isEye = (eye) =>
   isStrokeIndexList(eye.pupils) &&
   isNumberIn(eye.inner, 0, MAX_SCENE_COORDINATE) &&
   isNumberIn(eye.pupilRadius, 0, MAX_SCENE_COORDINATE);
+const copyEye = ({ strokeIndex, s, d, radius, pupils, inner, pupilRadius }) => ({ strokeIndex, s, d, radius, pupils, inner, pupilRadius });
 // Szkielet stworka (K-3 wersja 11): oś i oczy z analizy rysunku u hosta; dalej idą tylko jego pola. Każde oko to
 // osobny znak gracza na rysunku, więc jest ich najwyżej tyle, ile kresek.
 const skeletonField = field(
@@ -163,10 +191,7 @@ const skeletonField = field(
     for (let i = 0; i < value.eyes.length; i += 1) if (!isEye(value.eyes[i])) return 'nieprawidłowe oko';
     return null;
   },
-  ({ spine, eyes }) => ({
-    spine,
-    eyes: eyes.map(({ strokeIndex, s, d, radius, pupils, inner, pupilRadius }) => ({ strokeIndex, s, d, radius, pupils, inner, pupilRadius })),
-  }),
+  ({ spine, eyes }) => ({ spine, eyes: eyes.map(copyEye) }),
 );
 
 /**
@@ -206,6 +231,117 @@ const pokeModeField = oneOfField('spring', 'push');
 function checkPoint({ x, y }) {
   return problemIf((x === undefined) !== (y === undefined), 'x i y idą razem');
 }
+
+/** Gotowość z nazwą gotowego zawodnika; kto jeszcze wybiera albo cofa gotowość, nikim nie gra. */
+function checkReady({ ready, fighter }) {
+  return problemIf(!ready && fighter !== undefined, 'zawodnik bez gotowości');
+}
+
+// --- Walka (E17-01) ------------------------------------------------------------------------------------------------
+// Host liczy walkę i pokazuje ją gościowi: stan meczu, obu zawodników, pozy i zdarzenia; gość odsyła zamiary. Jak przy
+// stworku to tylko sito na kształt i liczby bez sensu: czy poza i opis pasują do zawodnika, sprawdza lustro
+// (fight/fight-pose.js, fight/fighter-wire.js), bo sieć nie zna walki (§3.3). Zawodnicy mają numery z K-6: 0 — host,
+// 1 — gość.
+const MAX_FIGHTER_PARTS = 64;
+const MAX_FIGHTER_STATES = 8;
+// Węzły pozy to różnice w dziesiątych jednostki areny, więc sięgają dalej niż sama współrzędna.
+const MAX_NODE_STEP = 10 * MAX_SCENE_COORDINATE;
+
+const fightNumberField = field((value) =>
+  problemIf(!(Number.isSafeInteger(value) && value >= 1), 'nieprawidłowy numer meczu'),
+);
+const playerField = oneOfField(0, 1);
+const sideField = oneOfField(1, -1);
+const partIndexField = field((value) =>
+  problemIf(!(Number.isInteger(value) && value >= 0 && value < MAX_FIGHTER_PARTS), 'nieprawidłowy numer części'),
+);
+const numbersField = (limits) => field((value) => problemIf(!isNumberList(value, limits), 'nieprawidłowa lista liczb'));
+const magnitudeField = field((value) => problemIf(!isNumberIn(value, 0, MAX_SCENE_COORDINATE), 'nieprawidłowa wielkość'));
+const positive = { low: Number.MIN_VALUE, high: MAX_SCENE_COORDINATE };
+
+// Stan meczu z K-6. Zwycięzca null to remis rundy albo mecz, który jeszcze trwa.
+const matchStateField = objectField({
+  phase: oneOfField('ready', 'countdown', 'round', 'result', 'over'),
+  ready: listField(flagField, { min: 2, max: 2 }),
+  round: seqField,
+  count: seqField,
+  overtime: flagField,
+  wins: listField(seqField, { min: 2, max: 2 }),
+  outcome: nullable(objectField({ winner: nullable(playerField), by: oneOfField('ko', 'ringout') })),
+  winner: nullable(playerField),
+});
+
+/** Trwający mecz ma numer, stan i to, czy stoi; bez meczu nie ma o czym mówić. */
+function checkFight({ active, number, state, paused }) {
+  const given = [number, state, paused].filter((value) => value !== undefined).length;
+  return problemIf(given !== (active ? 3 : 0), active ? 'mecz bez numeru, stanu albo pauzy' : 'stan meczu, którego nie ma');
+}
+
+// Zawodnik (K-5, zapis z fighter-wire.js): nazwa gotowego albo opis narysowanego.
+const fighterNameField = field((value) => problemIf(!isName(value), 'nieprawidłowa nazwa zawodnika'));
+const namedFighterField = objectField({ name: fighterNameField });
+const drawnFighterField = objectField({
+  size: magnitudeField,
+  facing: sideField,
+  chains: listField(
+    objectField({
+      role: roleField,
+      parent: nullable(partIndexField),
+      joint: nullable(objectField({ s: opennessField, d: sceneCoordinateField })),
+      nodes: numbersField(SPINE),
+      masses: numbersField({ minLength: 2, maxLength: MAX_SPINE_NODES, ...positive }),
+      radii: numbersField({ minLength: 2, maxLength: MAX_SPINE_NODES, ...positive }),
+      // Kreska podzielona między części ma w każdej własne końce, więc punktów bywa trochę więcej niż w K-1.
+      strokes: listField(
+        numbersField({ minLength: 3, maxLength: 4 * maxPoints, low: -MAX_SCENE_COORDINATE, high: MAX_SCENE_COORDINATE }),
+        { max: 2 * maxPoints },
+      ),
+      eyes: listField(field((value) => problemIf(!isEye(value), 'nieprawidłowe oko'), copyEye), { max: maxStrokes }),
+    }),
+    { min: 1, max: MAX_FIGHTER_PARTS },
+  ),
+});
+const fighterKind = (value) => (isPlainObject(value) && value.name !== undefined ? namedFighterField : drawnFighterField);
+const fighterField = field((value) => fighterKind(value).check(value), (value) => fighterKind(value).copy(value));
+
+const fighterPosesField = listField(
+  objectField({
+    side: sideField,
+    bars: listField(opennessField, { min: 4, max: 4 }),
+    states: listField(field((value) => problemIf(!isName(value), 'nieprawidłowy stan zawodnika')), { max: MAX_FIGHTER_STATES }),
+    nodes: numbersField({ minLength: 4, maxLength: 2 * MAX_FIGHTER_PARTS * MAX_SPINE_NODES, low: -MAX_NODE_STEP, high: MAX_NODE_STEP, pairs: true }),
+  }),
+  { min: 2, max: 2 },
+);
+
+// Zdarzenia walki: te same pola co w K-6. `move` to ruch z onMove meczu: gość słyszy nim oba stuknięcia i szarże.
+const blowFields = {
+  time: timeField,
+  attacker: playerField,
+  victim: playerField,
+  limb: partIndexField,
+  part: partIndexField,
+  x: sceneCoordinateField,
+  y: sceneCoordinateField,
+  speed: magnitudeField,
+  life: opennessField,
+};
+const fightEventField = variantField({
+  hit: { ...blowFields, damage: opennessField, head: flagField, dash: flagField, blocked: flagField },
+  parry: { ...blowFields, late: flagField },
+  ko: { time: timeField, since: timeField, attacker: nullable(playerField), victim: playerField },
+  ringout: { time: timeField, since: timeField, victim: playerField },
+  move: { player: playerField, move: oneOfField('tap', 'dash') },
+});
+
+// Zamiary gracza z K-6. Chwila obrazu, na który gość patrzył, stoi w wiadomości, a nie w zamiarze: host potrzebuje jej
+// przy każdym, bo lustro jest opóźnione, a zawodnik mógł już odejść spod palca.
+const intentField = variantField({
+  tap: { x: sceneCoordinateField, y: sceneCoordinateField, power: optional(opennessField) },
+  dash: { x: sceneCoordinateField, y: sceneCoordinateField },
+  guard: { down: flagField },
+  walk: { x: field((value) => problemIf(!isNumberIn(value, -1, 1), 'nieprawidłowa strona marszu')) },
+});
 
 /**
  * Typy wiadomości K-2: kto może je nadać, jakie mają pola poza kopertą i — gdy pola zależą od siebie —
@@ -278,9 +414,27 @@ const MESSAGE_TYPES = Object.freeze({
     check: checkPoint,
   },
   // Poczekalnia Pojedynku (E15-05): gotowość nadawcy — gość podaje ją po każdym połączeniu, a host odpowiada swoją —
-  // i odmowa hosta, gdy z rysunku gościa nie da się walczyć.
-  ready: { from: ANY, fields: { ready: flagField } },
+  // i odmowa hosta, gdy zawodnikiem gościa nie da się walczyć. `fighter` to nazwa gotowego (E17-05): bez niej gość gra
+  // swoim rysunkiem. Host swojego nie podaje, bo przeciwnik ma go zobaczyć dopiero na arenie (D-37).
+  ready: { from: ANY, fields: { ready: flagField, fighter: optional(fighterNameField) }, check: checkReady },
   'ready-refused': { from: HOST, fields: {} },
+  // Walka (E17-01). Numer meczu rośnie z każdym meczem hosta: poza, zdarzenie i zamiar innego meczu się nie liczą.
+  // `fight` bez meczu odsyła gościa do kartki; obaj zawodnicy idą osobno, bo dwa najgęstsze rysunki razem
+  // przekroczyłyby limit wiadomości.
+  fight: {
+    from: HOST,
+    fields: { active: flagField, number: optional(fightNumberField), state: optional(matchStateField), paused: optional(flagField) },
+    check: checkFight,
+  },
+  fighter: { from: HOST, fields: { number: fightNumberField, index: playerField, fighter: fighterField } },
+  'fight-pose': {
+    from: HOST,
+    fields: { number: fightNumberField, time: timeField, world: timeField, round: seqField, left: timeField, fighters: fighterPosesField },
+  },
+  'fight-event': { from: HOST, fields: { number: fightNumberField, event: fightEventField } },
+  intent: { from: GUEST, fields: { number: fightNumberField, intent: intentField, seenAt: timeField } },
+  // Gość wychodzi z meczu. Osobno, bo `ready: false` wysyła też jego odświeżona strona, a ona meczu nie kończy.
+  'fight-leave': { from: GUEST, fields: { number: fightNumberField } },
 });
 
 const typeSpec = (type) => (typeof type === 'string' && Object.hasOwn(MESSAGE_TYPES, type) ? MESSAGE_TYPES[type] : null);

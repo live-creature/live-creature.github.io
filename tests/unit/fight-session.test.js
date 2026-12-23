@@ -12,7 +12,8 @@ function draw(drawing, x = 100) {
   drawing.endStroke(id);
 }
 
-// Dwie poczekalnie na atrapie sieci. `fits` — czy zawodnik gościa może walczyć (true, false albo wyjątek do rzucenia).
+// Dwie poczekalnie na atrapie sieci. `fits` — czy rysunkiem gościa wolno walczyć (true, false albo wyjątek do rzucenia),
+// a z gotowych zawodników host zna tylko pandę; `checked` — ile razy liczył rysunek.
 // `host.shown` i `guest.shown` — kolejne stany podane widokowi; `refusals` — ile razy gość dowiedział się o odmowie.
 // `openGuest` — nowa strona gościa: nowa sesja i nowe połączenie w miejsce poprzednich.
 function setup(t, { attachGuest = true } = {}) {
@@ -22,9 +23,10 @@ function setup(t, { attachGuest = true } = {}) {
   const hostShown = [];
   lobby.host = createHostFightSession({
     guestDrawing: lobby.guestDrawing,
-    canFight(snapshot) {
+    canEnter({ name, drawing }) {
+      if (name !== undefined) return name === 'panda';
       lobby.checked += 1;
-      assert.ok(Array.isArray(snapshot.strokes), 'migawka, a nie model');
+      assert.ok(Array.isArray(drawing.strokes), 'migawka, a nie model');
       if (lobby.fits instanceof Error) throw lobby.fits;
       return lobby.fits;
     },
@@ -57,8 +59,8 @@ test('na początku każdy jest sam i rysuje; połączenie pokazuje drugą stron�
   connect();
   assert.deepEqual(host.shown.slice(1), [state(false, 'drawing')]);
   assert.deepEqual(guest.shown.slice(1), [state(false, 'drawing')]);
-  assert.deepEqual(types(net.guest.sent), ['ready:false'], 'gość podaje swoją gotowość po połączeniu');
-  assert.deepEqual(types(net.host.sent), ['ready:false'], 'a host odpowiada swoją');
+  assert.deepEqual(types(net.guest.sent), ['ready:false', 'ready:false'], 'gość podaje swoją gotowość po połączeniu i na wieść, że meczu nie ma');
+  assert.deepEqual(types(net.host.sent), ['fight', 'ready:false', 'ready:false'], 'a host mówi, że meczu nie ma (E17-02), i odpowiada swoją');
   net.cut();
   assert.deepEqual(host.shown.slice(2), [state(false, 'absent')]);
   assert.deepEqual(guest.shown.slice(2), [state(false, 'absent')]);
@@ -94,7 +96,7 @@ test('powtórzone „Gotowy” i odpowiedzi hosta niczego nie wysyłają ani nie
   net.deliver();
   assert.equal(net.guest.sent.length, sent);
   assert.deepEqual([host.shown.length, guest.shown.length], shown);
-  assert.deepEqual(types(net.guest.sent), ['ready:false', 'ready:true']);
+  assert.deepEqual(types(net.guest.sent), ['ready:false', 'ready:false', 'ready:true']);
 });
 
 test('host potwierdza gotowość, zanim ktoś przyjdzie: gość dowiaduje się o niej po połączeniu', (t) => {
@@ -165,7 +167,7 @@ test('odmowa: zawodnik gościa nie może walczyć — host go nie przyjmuje, a g
   assert.deepEqual([last(host), last(guest)], [state(false, 'drawing'), state(false, 'drawing')]);
   assert.equal(host.shown.some(({ opponent }) => opponent === 'ready'), false, 'ani przez chwilę gotowy');
   assert.equal(lobby.refusals, 1);
-  assert.deepEqual(types(net.guest.sent), ['ready:false', 'ready:true', 'ready:false']);
+  assert.deepEqual(types(net.guest.sent), ['ready:false', 'ready:false', 'ready:true', 'ready:false']);
   // Ten sam rysunek zgłoszony drugi raz to dalej odmowa, ale bez liczenia zawodnika od nowa.
   guest.setReady(true);
   net.deliver();
@@ -233,6 +235,48 @@ test('rysunek gościa zmieniony po „Gotowy”: migawkę host sprawdza od nowa,
   assert.deepEqual(last(host), state(false, 'drawing'));
   net.deliver();
   assert.deepEqual([lobby.refusals, lobby.checked], [2, 4]);
+});
+
+test('gotowy zawodnik gościa (E17-05): nazwa idzie z gotowością, także po zerwaniu, a rysunku nikt wtedy nie sprawdza', (t) => {
+  const lobby = setup(t);
+  const { net, host, guest, guestDrawing, connect } = lobby;
+  const fromGuest = () => net.guest.sent.filter(({ type }) => type === 'ready').at(-1);
+  lobby.fits = false; // niedokończony rysunek nie przeszkadza
+  connect();
+  guest.setReady(true, 'panda');
+  net.deliver();
+  assert.deepEqual(fromGuest(), { type: 'ready', ready: true, fighter: 'panda' });
+  assert.deepEqual([last(host), last(guest)], [state(false, 'ready'), state(true, 'drawing')]);
+  draw(guestDrawing);
+  guestDrawing.load(guestDrawing.snapshot());
+  net.deliver();
+  assert.deepEqual([last(host), lobby.refusals, lobby.checked], [state(false, 'ready'), 0, 0], 'zmiana rysunku nic nie znaczy');
+  net.cut();
+  connect();
+  assert.deepEqual(fromGuest(), { type: 'ready', ready: true, fighter: 'panda' });
+  assert.deepEqual(last(host), state(false, 'ready'));
+  guest.setReady(false);
+  net.deliver();
+  assert.deepEqual(fromGuest(), { type: 'ready', ready: false });
+  assert.deepEqual(last(host), state(false, 'drawing'));
+  // Bez nazwy liczy się znowu rysunek.
+  guest.setReady(true);
+  net.deliver();
+  assert.deepEqual([fromGuest(), lobby.refusals, lobby.checked], [{ type: 'ready', ready: false }, 1, 1]);
+});
+
+test('gotowy zawodnik, którego host nie zna, to odmowa jak przy złym rysunku; własnego wyboru host nie zdradza', (t) => {
+  const lobby = setup(t);
+  const { net, host, guest, connect } = lobby;
+  connect();
+  guest.setReady(true, 'unicorn');
+  net.deliver();
+  assert.deepEqual([last(host), last(guest), lobby.refusals], [state(false, 'drawing'), state(false, 'drawing'), 1]);
+  guest.setReady(true, 'panda');
+  host.setReady(true);
+  net.deliver();
+  assert.deepEqual([last(host), last(guest)], [state(true, 'ready'), state(true, 'ready')]);
+  assert.ok(net.host.sent.filter(({ type }) => type === 'ready').every((message) => !('fighter' in message)));
 });
 
 test('odpięta sieć: przeciwnika nie ma i nic do niej nie wychodzi; następna zaczyna od nowa', (t) => {

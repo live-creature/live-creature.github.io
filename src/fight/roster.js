@@ -12,13 +12,10 @@ import { frameOf } from './fighter-parser.js';
 import { coverPoints, createPinner } from './ink-pins.js';
 import { ROSTER_DATA } from './roster-data.js';
 
-/** Nazwy gotowych zawodników, w kolejności do wyboru. */
-export const ROSTER_NAMES = Object.freeze(ROSTER_DATA.map(({ name }) => name));
-
 const built = new Map();
 
 /**
- * @param {string} name nazwa z ROSTER_NAMES; inna (np. z sieci) daje null
+ * @param {string} name nazwa z ROSTER_NAMES (roster-names.js); inna (np. z sieci) daje null
  * @returns {import('./fighter-parser.js').Fighter | null} opis K-5, wspólny dla wszystkich wywołań: nikt go nie zmienia
  */
 export function rosterFighter(name) {

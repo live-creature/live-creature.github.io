@@ -136,6 +136,12 @@ export const EN = Object.freeze({
   'duel.refused': "This fighter can't fight. Try changing it",
   'duel.opponent.drawing': 'Opponent is drawing',
   'duel.opponent.ready': 'Opponent is ready',
+  'duel.left': 'Your opponent left the fight',
+  // Wybór „gotowy albo własny” (E17-05); {advice} to wskazówka do rysunku albo zdanie odmowy
+  'duel.changeFighter': 'Change fighter',
+  'duel.pick.open': 'Or pick a ready-made fighter',
+  'duel.pick.title': 'Choose your fighter',
+  'duel.pick.missing': "Your drawing isn't ready. {advice}",
 
   // Mecz z botem (E16-06, E16-07): przycisk w panelu hosta i okno wyboru. Imiona gotowych zawodników są w ich danych
   'bot.title': 'Fight a bot',
@@ -166,6 +172,9 @@ export const EN = Object.freeze({
   'fight.guard': 'Guard',
   'fight.round': 'Round {number}',
   'fight.go': 'Fight!',
+  'fight.paused': 'Paused',
+  'fight.waiting': 'Waiting for your opponent',
+  'fight.resume': 'Get ready',
   'fight.overtime': 'Overtime!',
   'fight.overtimeText': 'Health is draining. Hit fast!',
   'fight.ko': 'Knockout!',
@@ -176,6 +185,7 @@ export const EN = Object.freeze({
   'fight.won': 'You win!',
   'fight.lost': 'You lose',
   'fight.again': 'Play again',
+  'fight.rematch': 'Your opponent wants to play again',
   'fight.leave': 'Leave',
   'fight.exit': 'Leave the fight',
   'fight.exitTitle': 'Leave the fight?',

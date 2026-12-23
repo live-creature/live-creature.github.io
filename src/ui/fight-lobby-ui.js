@@ -10,7 +10,7 @@ import { createNotice, createStatusIndicator } from './status-ui.js';
 
 /**
  * To, co kartka zawodnika bierze z trybu (fight-mode.js) — opis przy createFighterSheet.
- * @typedef {Pick<Parameters<typeof createFighterSheet>[0], 'drawing' | 'preview' | 'canFight' | 'onReady'>} FighterOptions
+ * @typedef {Pick<Parameters<typeof createFighterSheet>[0], 'drawing' | 'preview' | 'loadPick' | 'onReady'>} FighterOptions
  */
 
 // Co robi połączony przeciwnik — w miejscu napisu „połączono”, który nic więcej już nie mówi.
@@ -58,12 +58,14 @@ function createLobbyStatus(role) {
  *   hideNotice: () => void,
  *   focus: () => void,
  *   showLobby: ReturnType<typeof createFighterSheet>['showLobby'],
+ *   showLeft: () => void,
  *   setCovered: (covered: boolean) => void,
- *   showBotFailed: () => void,
+ *   showLoadFailed: () => void,
  *   destroy: () => void,
  * }} jak w widoku hosta Zabawy (host-ui.js): setRoomVisible(false) chowa kod, QR i link, gdy pokoju nie ma;
- *   showLobby — własna gotowość i stan przeciwnika; setCovered — poczekalnię zakrywa arena, więc nie łapie fokusu ani
- *   klawiszy, a po odsłonięciu fokus wraca na „Fight a bot”; showBotFailed — mecz z botem się nie wczytał
+ *   showLobby — własna gotowość i stan przeciwnika; showLeft — przeciwnik wyszedł z walki; setCovered — poczekalnię
+ *   zakrywa arena, więc nie łapie fokusu ani klawiszy; po meczu z botem fokus wraca na „Fight a bot”; showLoadFailed —
+ *   mecz się nie wczytał
  */
 export function createLobbyHostView(container, { onFightBot, ...options }) {
   const view = document.createElement('section');
@@ -137,10 +139,12 @@ export function createLobbyHostView(container, { onFightBot, ...options }) {
       status.showOpponent(state.opponent);
       fighter.showLobby(state);
     },
+    showLeft: fighter.showLeft,
     setCovered: (covered) => {
       view.inert = covered;
     },
-    showBotFailed: () => notice.show({ title: t('notice.mode-load.title'), text: t('notice.mode-load.text') }),
+    showLoadFailed: () =>
+      fighter.whenFree('notice', () => notice.show({ title: t('notice.mode-load.title'), text: t('notice.mode-load.text') })),
     destroy() {
       fighter.destroy();
       roomPanel.destroy();
@@ -160,8 +164,11 @@ export function createLobbyHostView(container, { onFightBot, ...options }) {
  *   hideNotice: () => void,
  *   showLobby: ReturnType<typeof createFighterSheet>['showLobby'],
  *   showRefused: () => void,
+ *   showLeft: () => void,
+ *   setCovered: (covered: boolean) => void,
+ *   showLoadFailed: () => void,
  *   destroy: () => void,
- * }} showLobby — jak u hosta; showRefused — host odrzucił zawodnika, więc kartka mówi dlaczego
+ * }} showRefused — host odrzucił zawodnika, więc kartka mówi dlaczego; reszta jak u hosta
  */
 export function createLobbyGuestView(container, { roomCode, ...options }) {
   const view = document.createElement('section');
@@ -199,6 +206,12 @@ export function createLobbyGuestView(container, { roomCode, ...options }) {
       fighter.showLobby(state);
     },
     showRefused: fighter.showRefused,
+    showLeft: fighter.showLeft,
+    setCovered: (covered) => {
+      view.inert = covered;
+    },
+    showLoadFailed: () =>
+      fighter.whenFree('notice', () => notice.show({ title: t('notice.mode-load.title'), text: t('notice.mode-load.text') })),
     destroy() {
       fighter.destroy();
       view.remove();

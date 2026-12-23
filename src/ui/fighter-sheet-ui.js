@@ -1,7 +1,8 @@
 // Kartka zawodnika (E15-02): wspólna kartka z narzędziami (sheet-ui.js), paleta części, manekin na pustej kartce,
 // limit tuszu z miernikiem (E15-03), podgląd — szkielet, który silnik widzi w rysunku, oraz jedno zdanie, co dorysować
-// albo połączyć — i „Gotowy” (E15-05), który kartkę blokuje. Podgląd i sprawdzenie zawodnika liczą funkcje z zewnątrz,
-// bo ui/ nie zna fight/ (§3.3); tu jest tylko to, kiedy je liczyć i jak pokazać wynik.
+// albo połączyć — i „Gotowy” (E15-05), który pyta, kim gram — rysunkiem czy gotowym zawodnikiem (E17-05) — i kartkę
+// blokuje. Podgląd i okno wyboru dają funkcje z zewnątrz, bo ui/ nie zna fight/ (§3.3); tu jest tylko to, kiedy je wołać
+// i jak pokazać wynik.
 
 import { APP_CONFIG } from '../config/app-config.js';
 import { applySheetTransform, drawStroke } from '../drawing/canvas.js';
@@ -49,6 +50,8 @@ const WAITING = Object.freeze({
 // Czerwona poświata pod kreskami, których dotyczy wskazówka: szersza od tuszu, więc widać ją przy każdym kolorze
 // części, a sama kreska zostaje w swoim kolorze.
 const HALO = Object.freeze({ color: 'rgba(214, 40, 28, 0.35)', extra: 34 });
+// Zdanie stoi u góry kartki, więc obrazek gotowego zawodnika zaczyna się pod nim — w częściach jej wysokości.
+const PICTURE_TOP = 0.16;
 /** Kreska poświaty; pod gotowym okiem to koło wokół całego oka, a nie wokół niewidocznego znaku. */
 function haloOf(stroke) {
   if (isInk(stroke)) return { points: stroke.points, lineWidth: stroke.lineWidth + HALO.extra };
@@ -56,11 +59,24 @@ function haloOf(stroke) {
   return { points: [x, y], lineWidth: 2 * radius + HALO.extra };
 }
 
+const drawBelowMessage = (draw) => (ctx, { width, height }) => {
+  const top = height * PICTURE_TOP;
+  ctx.save();
+  ctx.translate(0, top);
+  draw(ctx, { width, height: height - top });
+  ctx.restore();
+};
+
+/**
+ * Wybór gracza: name i draw — gotowy zawodnik i jego obrazek na kartkę; null — własny rysunek.
+ * @typedef {{ name: string | null, draw: ((ctx: CanvasRenderingContext2D, size: { width: number, height: number }) => void) | null }} Picked
+ */
+
 /**
  * Wstawia kartkę z paletą i miernikiem tuszu do widoku, który jest już na stronie. Bez wybranej części kartka nie rysuje:
  * mówi, że trzeba ją wybrać, i zwraca uwagę na paletę; bez tuszu mówi, jak go odzyskać. Wybór części w trakcie ścierania
- * wraca do pióra — kto wybiera część, chce ją rysować. „Gotowy” działa zawsze: z niedokończonym rysunkiem kartka mówi,
- * czego mu brakuje, a przycisk wyróżnia się dopiero wtedy, gdy z rysunku powstaje zawodnik.
+ * wraca do pióra — kto wybiera część, chce ją rysować. „Gotowy” działa zawsze, bo gotowym zawodnikiem da się grać bez
+ * rysunku, a wyróżnia się dopiero wtedy, gdy z rysunku powstaje zawodnik.
  * @param {{
  *   view: HTMLElement,
  *   stage: HTMLElement,
@@ -71,20 +87,24 @@ function haloOf(stroke) {
  *     strokes: number[],
  *     draw: (ctx: CanvasRenderingContext2D, size: { width: number, height: number }, style: { paper: string }) => void,
  *   },
- *   canFight: (snapshot: object) => boolean,
- *   onReady: (ready: boolean) => void,
+ *   loadPick: () => Promise<((missing: string) => Promise<Picked | null>) | null>,
+ *   onReady: (ready: boolean, name: string | null) => void,
  * }} options stage, tools — scena i pasek narzędzi widoku (createSheet); miernik i paleta stają w widoku zaraz za sceną,
  *   a „Gotowy” na końcu paska; preview — co silnik rozumie z migawki rysunku (K-1): wskazówka albo null, numery kresek,
- *   których dotyczy, i rysowanie szkieletu; canFight — czy z migawki wolno walczyć; onReady — gracz potwierdził
- *   gotowość zawodnikiem, który może walczyć, albo ją cofnął: kartka zmieni się dopiero po showLobby
+ *   których dotyczy, i rysowanie szkieletu; loadPick — wczytuje okno wyboru zawodnika (null — nie da się go otworzyć):
+ *   missing to zdanie, czego brakuje rysunkowi, gdyby nie dało się nim walczyć, a null w odpowiedzi — rezygnacja;
+ *   onReady — gracz potwierdził gotowość (name — gotowy zawodnik, null — rysunek) albo ją cofnął: kartka zmieni się
+ *   dopiero po showLobby
  * @returns {{
  *   whenFree: ReturnType<typeof createSheet>['whenFree'],
  *   showLobby: (state: { ready: boolean, opponent: 'absent' | 'drawing' | 'ready' }) => void,
  *   showRefused: () => void,
+ *   showLeft: () => void,
  *   destroy: () => void,
- * }} showLobby — własna gotowość (kartka zablokowana) i stan przeciwnika; showRefused — host odrzucił zawodnika
+ * }} showLobby — własna gotowość (kartka zablokowana) i stan przeciwnika; showRefused — host odrzucił zawodnika;
+ *   showLeft — przeciwnik wyszedł z walki, dlatego gracz znowu widzi kartkę
  */
-export function createFighterSheet({ view, stage, tools, drawing, preview, canFight, onReady }) {
+export function createFighterSheet({ view, stage, tools, drawing, preview, loadPick, onReady }) {
   const paper = getComputedStyle(view).getPropertyValue('--paper').trim();
   let shown = null; // podgląd bieżącego rysunku; null — pusta kartka albo jeszcze nie policzony
   const adviceText = (advice = shown?.advice) => {
@@ -93,6 +113,7 @@ export function createFighterSheet({ view, stage, tools, drawing, preview, canFi
     return t(ADVICE[part === null ? type : `${type} ${part}`]);
   };
   let lobby = { ready: false, opponent: 'absent' };
+  let picked = { name: null, draw: null }; // ostatni potwierdzony wybór
 
   // Tusz przerwał kreskę albo nie pozwolił jej zacząć. Mówi o tym zdanie zamiast wskazówki, dopóki gracz czegoś nie
   // zetrze ani nie cofnie: bez tego żadnej wskazówki i tak nie da się wykonać.
@@ -136,6 +157,11 @@ export function createFighterSheet({ view, stage, tools, drawing, preview, canFi
   supplies.className = 'supplies';
   supplies.append(meter.element, palette.element);
   stage.after(supplies);
+  // Kto nie chce rysować, nie domyśli się, że gotowi zawodnicy są pod „Ready”, więc pusta kartka mówi o nich sama.
+  const pickButton = document.createElement('button');
+  pickButton.type = 'button';
+  pickButton.className = 'button fighter__pick';
+  pickButton.textContent = t('duel.pick.open');
   const sheet = createSheet({
     name: 'fighter',
     stage,
@@ -175,6 +201,7 @@ export function createFighterSheet({ view, stage, tools, drawing, preview, canFi
       ctx.restore();
     },
     drawOver: (ctx, size) => shown?.draw(ctx, size, { paper }),
+    emptyAction: pickButton,
   });
 
   const readyButton = document.createElement('button');
@@ -197,20 +224,49 @@ export function createFighterSheet({ view, stage, tools, drawing, preview, canFi
     showPreview();
   };
 
-  // Odpowiedź na „Gotowy” z niedokończonym zawodnikiem: czego mu brakuje — także na pustej kartce i bez tuszu, bo o to
-  // gracz teraz pyta. Odmowa bez wskazówki (rysunek ponad limitem tuszu, inna wersja u hosta) ma ogólne zdanie.
-  const showRefused = () => {
-    inkOut = false;
-    const { advice } = shown ?? preview(drawing.snapshot());
-    sheet.say(advice ? adviceText(advice) : t('duel.refused'), { insist: true });
+  // Okno wyboru wczytuje się dopiero przy pierwszym otwarciu, a w tym czasie gracz może zacząć następną kreskę, więc
+  // samo otwarcie też czeka na jej koniec.
+  let isGone = false;
+  let isPicking = false;
+  const pickFighter = async () => {
+    if (isPicking) return;
+    isPicking = true;
+    readyButton.disabled = true;
+    pickButton.disabled = true;
+    const open = await loadPick();
+    if (isGone) return;
+    readyButton.disabled = false;
+    pickButton.disabled = false;
+    if (open === null) {
+      isPicking = false;
+      return;
+    }
+    sheet.whenFree('pick', async () => {
+      // Odświeżony gość mógł w tym czasie wrócić do meczu, który zakrył kartkę.
+      if (view.inert) {
+        isPicking = false;
+        return;
+      }
+      update(); // podgląd ostatniej kreski mógł jeszcze czekać
+      const missing = shown === null ? t('bot.drawnMissing') : t('duel.pick.missing', { advice: adviceText() || t('duel.refused') });
+      const choice = await open(missing);
+      isPicking = false;
+      if (isGone) return;
+      readyButton.focus(); // przycisk z pustej kartki mógł zniknąć razem z fokusem
+      if (choice === null) return;
+      picked = choice;
+      onReady(true, picked.name);
+    });
   };
+  pickButton.addEventListener('click', pickFighter);
   readyButton.addEventListener('click', () => {
     // Drugi palec może właśnie rysować: gotowość dotyczy skończonej kreski.
     sheet.whenFree('ready', () => {
-      if (lobby.ready) return onReady(false);
-      update(); // podgląd ostatniej kreski mógł jeszcze czekać
-      if (canFight(drawing.snapshot())) onReady(true);
-      else showRefused();
+      if (lobby.ready) {
+        onReady(false, null);
+        if (picked.name === null) return; // „Keep drawing”; „Change fighter” od razu pyta o następnego
+      }
+      pickFighter();
     });
   });
   const unsubscribe = drawing.subscribe(({ type }) => {
@@ -238,19 +294,33 @@ export function createFighterSheet({ view, stage, tools, drawing, preview, canFi
       const wasReady = lobby.ready;
       lobby = next;
       if (lobby.ready !== wasReady) {
+        const { name, draw } = picked;
         sheet.setLocked(lobby.ready);
+        sheet.showPicture(lobby.ready && draw ? drawBelowMessage(draw) : null);
         supplies.inert = lobby.ready;
-        readyButton.textContent = t(lobby.ready ? 'duel.keepDrawing' : 'duel.ready');
+        const inReady = name === null ? 'duel.keepDrawing' : 'duel.changeFighter';
+        readyButton.textContent = t(lobby.ready ? inReady : 'duel.ready');
         showPreview();
       } else if (lobby.ready) {
         showMessage();
       }
     },
-    showRefused,
+    // Odmowa bez wskazówki — gotowy zawodnik albo rysunek, który u hosta nie przechodzi — ma ogólne zdanie.
+    showRefused() {
+      inkOut = false;
+      const advice = picked.name === null ? adviceText() : '';
+      sheet.say(advice || t('duel.refused'), { insist: true });
+    },
+    // O przeciwniku, z którym nie ma połączenia, mówi komunikat połączenia: nie wiadomo, czy wyszedł.
+    showLeft() {
+      if (lobby.opponent !== 'absent') sheet.say(t('duel.left'), { insist: true });
+    },
     destroy() {
+      isGone = true;
       clearTimeout(timer);
       unsubscribe();
       readyButton.remove();
+      pickButton.remove();
       sheet.destroy();
       pen.destroy();
       palette.destroy();

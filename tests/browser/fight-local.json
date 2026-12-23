@@ -120,7 +120,7 @@
       "label": "telefon w poziomie: okno wyboru mieści się bez przewijania, a na arenie jest pad @ phone-landscape",
       "viewport": "phone-landscape",
       "goto": "./?duel",
-      "eval": "(async () => { await keepFighter('squat'); await enter(); await openSetup(); const list = q('.bot-setup__groups'); must(list.scrollHeight <= list.clientHeight, 'okno bez przewijania: ' + list.scrollHeight + ' w ' + list.clientHeight); choose('hydra', '@doodle', 'easy'); await pressFight(); must(q('.fight--touch'), 'pad na ekranie dotykowym'); await waitUntil(() => message() === 'Fight!', 'początku rundy', 6000); return 'pad'; })()",
+      "eval": "(async () => { await keepFighter('squat'); await enter(); await openSetup(); const list = q('.bot-setup .choice-dialog__groups'); must(list.scrollHeight <= list.clientHeight, 'okno bez przewijania: ' + list.scrollHeight + ' w ' + list.clientHeight); choose('hydra', '@doodle', 'easy'); await pressFight(); must(q('.fight--touch'), 'pad na ekranie dotykowym'); await waitUntil(() => message() === 'Fight!', 'początku rundy', 6000); return 'pad'; })()",
       "checkOverflow": true,
       "separate": [
         ".fight__exit",
@@ -134,18 +134,31 @@
       "shot": "fight-pad"
     },
     {
-      "label": "skok kciukiem: przytrzymany ładuje się i kosztuje energię",
-      "pointer": {
-        "type": "touch",
-        "target": ".pad__button--jump",
-        "path": [
-          [
-            0.5,
-            0.5
-          ]
-        ],
-        "holdMs": 500
-      },
+      "label": "skok kciukiem: przytrzymany ładuje się i kosztuje energię (dwa, bo ogłuszony przez bota nie skacze)",
+      "pointer": [
+        {
+          "type": "touch",
+          "target": ".pad__button--jump",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ],
+          "holdMs": 500
+        },
+        {
+          "type": "touch",
+          "target": ".pad__button--jump",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ],
+          "holdMs": 500
+        }
+      ],
       "eval": "(async () => { await waitUntil(() => energy() < 90, 'spadku energii', 2000); const least = energy(); await waitUntil(() => energy() > 97, 'powrotu energii', 6000); return 'energia ' + least + ' i z powrotem ' + energy(); })()"
     },
     {
@@ -163,7 +176,7 @@
     {
       "label": "z powrotem w poziomie: walka idzie dalej @ phone-landscape",
       "viewport": "phone-landscape",
-      "eval": "(async () => { await sleep(200); const before = clock(); await waitUntil(() => clock() < before, 'zegara', 4000); return 'zegar ' + before + ' → ' + clock(); })()"
+      "eval": "(async () => { await sleep(200); /* Zegar stoi też między rundami, a wtedy zmienia się napis; walka zatrzymana nie zmienia niczego. */ const state = () => [clock(), message(), wins()].join(' | '); const before = state(); await waitUntil(() => state() !== before, 'dalszej walki (stoi: ' + before + ')', 4000); return before + ' → ' + state(); })()"
     }
   ]
 }

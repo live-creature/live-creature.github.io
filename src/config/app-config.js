@@ -205,6 +205,28 @@ export const APP_CONFIG = Object.freeze({
     // Szybkie mrugnięcie lustro zamyka płycej, bo powieki też są w pozie co 66 ms (tests/browser/mirror.json).
     // Ten sam odstęp ma punkt palca gościa ze sterami (E6-07, K-2 `point`) w drugą stronę.
     poseIntervalMs: 66,
+    // Pozy walki dla lustra u gościa (E17-04), do 1160 B każda, częściej niż w Zabawie: kanał odzyskuje zgubiony pakiet dopiero
+    // po trzech następnych, więc co 33 ms zacięcie trwa krócej niż co 66 ms. Co 25 ms pomiar nie dał już zysku
+    // (tools/fight-stage-tests.mjs, część siec).
+    fightPoseIntervalMs: 33,
+    // Gdy gość tak długo nie potwierdza doręczenia, host przestaje dosyłać pozy (lag-meter.js). Mniej wstrzymywałoby je na
+    // słabym łączu po każdym zgubionym pakiecie, a bez następnych pakietów wraca on później; więcej dawałoby starszy
+    // obraz na łączu zatkanym (ten sam pomiar: 400 ms — ok. 1 s za hostem, 700 ms — 1,7 s, bez progu — ponad 10 s).
+    fightPoseMaxLagMs: 400,
+    // O ile obraz, na który patrzył gość naciskając obronę, może być starszy od najnowszego, który już dostał (seen-limit.js):
+    // bufor lustra i nierówna droga. Pomiar (część siec): przy 100 ms uczciwemu przepada najwyżej 2% parowań, a zmyślona
+    // chwila 200 ms po zobaczeniu ciosu paruje 0–3% ciosów; przy 150 ms — 20%, a bez granicy — prawie każdy.
+    fightSeenSlackMs: 100,
+    // Działania gościa w walce (intent-gate.js, E17-01), osobno stuknięcia, szarże i naciśnięcia obrony: ile przechodzi
+    // na sekundę i ile naraz. Człowiek stuka najwyżej ok. 10 razy na sekundę. Naraz tyle, ile po zatorze sieci nie daje
+    // więcej ruchu niż zwykłe szybkie stukanie: z boku 2 stuknięcia w jednej klatce to droga 1,5 wielkości postaci
+    // (4 kolejne, 8 na sekundę — 1,9), a 3 naładowane wyrzucają za arenę 2 z 3 gotowych zawodników.
+    intentsPerSecond: 12,
+    intentBurst: 2,
+    // Po takiej ciszy gościa host wstrzymuje mecz (match-link.js, E17-02): przeciwnik, którego nie słychać, nie powinien
+    // zbierać ciosów. Bezczynny gość odzywa się samym pulsem, co najmniej raz na heartbeatIntervalMs, więc krótszy próg
+    // wstrzymywałby mecz bez powodu; sekunda zapasu jest na nierówną sieć.
+    guestSilenceMs: 3_000,
   }),
   dialog: Object.freeze({
     // Stuknięcie w tło zamyka okno potwierdzenia i panel wysuwany (ui/drawer.js, E8-03) dopiero po tym czasie
