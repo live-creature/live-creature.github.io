@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { createSkin } from '../../src/creature/skin.js';
 import { FIGHT_CONFIG } from '../../src/fight/fight-config.js';
 import { parseFighter } from '../../src/fight/fighter-parser.js';
-import { drawingOf, FIGHTER_DRAWINGS, line, oval } from './fighter-drawings.js';
+import { drawingOf, FIGHTER_DRAWINGS, line, LONG_NECK, oval } from './fighter-drawings.js';
+import { measureShape } from './fighter-shape-measure.js';
 
 const { detachedArm, ...COMPLETE } = FIGHTER_DRAWINGS;
 const TORSO = [['spine', line(500, 345, 500, 760)], ['head', oval(500, 260, 85)]];
@@ -19,6 +20,9 @@ const onSheet = ({ origin, scale }, points) =>
 const nodesOf = (fighter, chain) => onSheet(fighter, chain.nodes);
 const chainsOf = (fighter, role) => fighter.chains.filter((chain) => chain.role === role);
 const skinOf = ({ nodes, axis, strokes }) => createSkin({ spine: nodes, axis, strokes });
+/** Długości odcinków łańcucha w jednostkach areny. */
+const spansOf = ({ nodes }) =>
+  Array.from({ length: nodes.length / 2 - 1 }, (_, i) => Math.hypot(nodes[2 * i + 2] - nodes[2 * i], nodes[2 * i + 3] - nodes[2 * i + 1]));
 const near = ([x, y], [wantedX, wantedY], tolerance, message) =>
   assert.ok(Math.hypot(x - wantedX, y - wantedY) <= tolerance, `${message}: ${x.toFixed(0)}, ${y.toFixed(0)}`);
 
@@ -210,14 +214,112 @@ test('masa z ilości tuszu, promień z jego rozrzutu: koło głowy, kreska ręki
   const squat = fighterOf(FIGHTER_DRAWINGS.squat);
   assert.ok(squat.mass > 1.3 * stickman.mass, 'przysadzisty jest cięższy');
   assert.ok(Math.max(...squat.chains[0].radii) / squat.scale > 200, 'promień brzucha');
-  for (const { nodes, radii } of [...stickman.chains, ...squat.chains]) {
-    const spans = radii.slice(1).map((_, i) => Math.hypot(nodes[2 * i + 2] - nodes[2 * i], nodes[2 * i + 3] - nodes[2 * i + 1]));
+  // Koło nie wystaje za koniec części, a za jej początek tylko wtedy, gdy część zaczyna się otwartym obrysem:
+  // ręce i nogi przysadzistego dotykają tułowia dwoma końcami kreski, a za nimi jest ciało.
+  const outlined = new Set(squat.chains.filter((chain) => chain.strikes));
+  for (const chain of [...stickman.chains, ...squat.chains]) {
+    const spans = spansOf(chain);
     const total = spans.reduce((sum, span) => sum + span, 0);
     let passed = 0;
-    radii.forEach((radius, i) => {
-      assert.ok(radius <= Math.min(passed, total - passed) + halfWidth + 1e-9);
+    chain.radii.forEach((radius, i) => {
+      assert.ok(radius <= total - passed + halfWidth + 1e-9, 'za koniec');
+      if (!outlined.has(chain)) assert.ok(radius <= passed + halfWidth + 1e-9, `${chain.role}: za początek`);
       passed += spans[i] ?? 0;
     });
+  }
+  // Promień przy tułowiu to połowa otwarcia obrysu: między końcami kreski ręki jest 101 jednostek kartki, nogi — 81.
+  const mouths = { arm: 101 / 2, leg: 81 / 2 };
+  for (const { role, radii } of outlined) {
+    const wanted = mouths[role] + 9.5 / 2;
+    assert.ok(Math.abs(radii[0] / squat.scale - wanted) < 0.2 * wanted, `${role}: promień przy tułowiu ${radii[0] / squat.scale}`);
+  }
+});
+
+test('głowa na długiej szyi: węzeł stoi w środku koła i ma jego promień, a szyja zostaje cienka (E14-02)', () => {
+  const sized = (fighter, value) => (value * fighter.scale) / fighter.size; // jednostki kartki → wielkości postaci
+  const heads = [
+    [LONG_NECK, [[500, 310, 90]]],
+    [FIGHTER_DRAWINGS.dragon, [[105, 460, 60], [290, 270, 62], [510, 330, 58]]],
+    [FIGHTER_DRAWINGS.stickman, [[500, 260, 85]]],
+  ];
+  for (const [drawing, ovals] of heads) {
+    const fighter = fighterOf(drawing);
+    const shape = measureShape(fighter);
+    const widest = fighter.chains.map((chain, i) => (chain.role === 'head' ? shape.widest(i) : null)).filter(Boolean);
+    for (const [x, y, radius] of ovals) {
+      const circle = widest.reduce((a, b) => (Math.hypot(a.x - x, a.y - y) < Math.hypot(b.x - x, b.y - y) ? a : b));
+      assert.ok(sized(fighter, Math.hypot(circle.x - x, circle.y - y)) < 0.01, `środek koła głowy ${circle.x.toFixed(0)}, ${circle.y.toFixed(0)} zamiast ${x}, ${y}`);
+      assert.ok(Math.abs(circle.radius - sized(fighter, radius + 9.5 / 2)) < 0.01, `promień głowy ${(circle.radius * fighter.size) / fighter.scale} zamiast ${radius}`);
+    }
+  }
+  // Przed głową nie ma koła szerszego od szyi: węzły dalej od środka głowy niż jej promień mają promień kreski.
+  const long = fighterOf(LONG_NECK);
+  const [head] = chainsOf(long, 'head');
+  const halfWidth = (9.5 / 2) * long.scale;
+  nodesOf(long, head).forEach(([x, y], i) => {
+    if (Math.hypot(x - 500, y - 310) > 90 + 20) assert.ok(head.radii[i] < 1.5 * halfWidth, `węzeł szyi ${i}: promień ${head.radii[i] / long.scale}`);
+  });
+  // Kształt trzyma się tuszu: ani tusz nie wystaje z kół, ani koła poza tusz (przed E14-02: 2,6% i 3,0%).
+  const fit = measureShape(long);
+  assert.ok(fit.uncovered < 0.01 && fit.overshoot < 0.02, `tusz poza ${fit.uncovered}, kształt poza ${fit.overshoot}`);
+});
+
+test('tępy koniec z obrysu ma węzeł o promień przed końcem; kręgosłup i części z kresek mają węzły równo (E14-02)', () => {
+  const { maxSpanRatio } = FIGHT_CONFIG.skeleton;
+  const squat = fighterOf(FIGHTER_DRAWINGS.squat);
+  // Dłoń i stopa z obrysu: przedostatni węzeł leży od końca nie dalej niż półtora swojego promienia, więc jego koło
+  // sięga końca części (przy równym rozstawie było to 1,9–2,1 promienia, a tusz wystawał o 3,6–4,0% wielkości).
+  for (const chain of squat.chains.filter(({ strikes }) => strikes)) {
+    const [toEnd] = spansOf(chain).slice(-1);
+    assert.ok(toEnd < 1.5 * chain.radii.at(-2), `${chain.role}: do końca ${toEnd}, promień ${chain.radii.at(-2)}`);
+  }
+  assert.ok(measureShape(squat).uncovered < 0.03, `tusz poza kształtem ${measureShape(squat).uncovered}`);
+
+  // Równo: wszystkie odcinki jednej długości, poza tym, o co łańcuch wydłużył się na końcach, żeby objąć tusz.
+  const even = (chain) => Math.max(...spansOf(chain)) < 1.15 * Math.min(...spansOf(chain));
+  assert.ok(even(squat.chains[0]), 'kręgosłup przysadzistego');
+  for (const name of ['stickman', 'noArms', 'fourArmsFourLegs']) {
+    for (const chain of fighterOf(FIGHTER_DRAWINGS[name]).chains) assert.ok(even(chain), `${name}: ${chain.role}`);
+  }
+  // Przesunięty węzeł nie zostawia bardzo krótkiego odcinka obok długiego (skóra rwałaby tusz w zgięciu).
+  for (const [name, drawing] of Object.entries({ ...COMPLETE, longNeck: LONG_NECK })) {
+    for (const chain of fighterOf(drawing).chains) {
+      const spans = spansOf(chain);
+      assert.ok(Math.max(...spans) < 1.15 * maxSpanRatio * Math.min(...spans), `${name}: ${chain.role} ${spans.map(Math.round)}`);
+    }
+  }
+});
+
+test('drżenie ręki nie przesuwa węzłów: patyczak narysowany niepewną ręką ma łańcuchy jak narysowany równo (E14-02)', () => {
+  // Kreski z drżeniem do ±0,5% wielkości postaci: dwie fale o różnych długościach i szum punktów, stałe ziarno.
+  let seed = 11;
+  const random = () => ((seed = (seed * 48271) % 2147483647) / 2147483647);
+  const shaky = (...corners) => {
+    const points = [corners[0], corners[1]];
+    const [fromX, fromY, toX, toY] = corners;
+    const length = Math.hypot(toX - fromX, toY - fromY);
+    const count = Math.round(length / 9);
+    const [phase, other, long, short] = [random() * 6.28, random() * 6.28, 40 + random() * 50, 14 + random() * 16];
+    for (let k = 1; k <= count; k += 1) {
+      const along = (length * k) / count;
+      const wave = k === count ? 0 : 5 * (0.6 * Math.sin(phase + (6.28 * along) / long) + 0.3 * Math.sin(other + (6.28 * along) / short) + 0.2 * (random() - 0.5));
+      points.push(fromX + ((toX - fromX) * k) / count - ((toY - fromY) / length) * wave, fromY + ((toY - fromY) * k) / count + ((toX - fromX) / length) * wave);
+    }
+    return points;
+  };
+  for (let round = 0; round < 12; round += 1) {
+    const fighter = fighterOf(drawingOf(
+      ['head', oval(500, 260, 85)],
+      ['spine', shaky(500, 345, 500, 760)],
+      ['arm', shaky(500, 430, 330, 600)],
+      ['arm', shaky(500, 430, 670, 600)],
+      ['leg', shaky(500, 760, 400, 1120)],
+      ['leg', shaky(500, 760, 600, 1120)],
+    ));
+    for (const chain of fighter.chains) {
+      const spans = spansOf(chain);
+      assert.ok(Math.max(...spans) < 1.2 * Math.min(...spans), `runda ${round}: ${chain.role} ${spans.map(Math.round)}`);
+    }
   }
 });
 

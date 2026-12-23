@@ -409,3 +409,106 @@ test('wybicie (E12-06): całe ciało dostaje dokładnie zadaną prędkość i pr
   assert.ok(Math.abs(turning) < 1e-6 * mass * size * 300, `moment pędu ${turning}`);
   assert.ok(Math.abs(body.velocities[0] - body.velocities[2]) > 5, 'drganie głowy zostało');
 });
+
+test('fazy kroku (K-3 wersja 10): prepare, begin, settle i finish dają co do bitu to samo co step', () => {
+  for (const [name, description] of ALL) {
+    const whole = make(description, { lift: 0.4 });
+    const phased = make(description, { lift: 0.4 });
+    assert.ok(Number.isInteger(phased.substeps) && phased.substeps >= 1 && Number.isInteger(phased.passes) && phased.passes >= 1, name);
+    const push = [pusher(whole, 5), pusher(phased, 5)];
+    for (let step = 0; step < seconds(4); step += 1) {
+      if (step % 90 === 30) push.forEach((kick) => kick(2));
+      if (step === seconds(2)) [whole, phased].forEach((body) => body.setTone(0.2));
+      if (step === seconds(3)) [whole, phased].forEach((body) => body.positions[0] = NaN);
+      const repaired = phased.prepare();
+      for (let part = 0; part < phased.substeps; part += 1) {
+        phased.begin();
+        for (let pass = 0; pass < phased.passes; pass += 1) phased.settle();
+        phased.finish();
+      }
+      assert.equal(repaired, whole.step(), `${name}: naprawy w kroku ${step}`);
+      assert.deepEqual(phased.positions, whole.positions, `${name}: położenia w kroku ${step}`);
+      assert.deepEqual(phased.velocities, whole.velocities, `${name}: prędkości w kroku ${step}`);
+    }
+  }
+});
+
+test('poprawka z zewnątrz między przebiegami: prędkość wynika z drogi, a przesunięcie razem z previous jej nie daje', () => {
+  for (const [name, description] of ALL) {
+    const speedAfter = (correct) => {
+      const body = make(description, { changes: { gravity: 0, damping: 0 } });
+      body.setGround(null);
+      body.prepare();
+      body.begin();
+      correct(body);
+      for (let pass = 0; pass < body.passes; pass += 1) body.settle();
+      body.finish();
+      let [x, mass] = [0, 0];
+      body.masses.forEach((value, i) => {
+        x += value * body.velocities[2 * i];
+        mass += value;
+      });
+      return x / mass / body.size;
+    };
+    const dtS = STEP_S / SETTINGS.substeps;
+    const shift = 0.01;
+    // Całe ciało przesunięte w prawo o 1% wielkości: prędkość to ta droga w czasie podkroku…
+    const moved = speedAfter((body) => {
+      for (let i = 0; i < body.positions.length; i += 2) body.positions[i] += shift * body.size;
+    });
+    assert.ok(Math.abs(moved - shift / dtS) < 1e-6 * (shift / dtS), `${name}: prędkość z drogi ${moved}`);
+    // …a to samo przesunięcie wpisane także do previous zostawia ciało w spoczynku.
+    const carried = speedAfter((body) => {
+      for (let i = 0; i < body.positions.length; i += 2) {
+        body.positions[i] += shift * body.size;
+        body.previous[i] += shift * body.size;
+      }
+    });
+    assert.ok(Math.abs(carried) < 1e-9, `${name}: przesunięcie bez prędkości dało ${carried}`);
+  }
+});
+
+test('disturb: w locie ciało zachowuje obrót, chyba że właściciel zgłosi poprawkę z zewnątrz', () => {
+  for (const [name, description] of fighters) {
+    // Ciało wiruje w locie; między przebiegami coś z zewnątrz popycha jeden węzeł w bok.
+    const spinAfter = (disturbed) => {
+      const body = make(description, { changes: { gravity: 0 } });
+      body.setGround(null);
+      const { positions, velocities, masses, size } = body;
+      const [centerX, centerY] = [body.centerX(), body.centerY()];
+      for (let i = 0; i < masses.length; i += 1) {
+        velocities[2 * i] = -2 * (positions[2 * i + 1] - centerY);
+        velocities[2 * i + 1] = 2 * (positions[2 * i] - centerX);
+      }
+      const turning = () => {
+        let [turn, x, y, vx, vy, mass] = [0, 0, 0, 0, 0, 0];
+        masses.forEach((value, i) => {
+          mass += value;
+          x += value * positions[2 * i];
+          y += value * positions[2 * i + 1];
+          vx += value * velocities[2 * i];
+          vy += value * velocities[2 * i + 1];
+          turn += value * (positions[2 * i] * velocities[2 * i + 1] - positions[2 * i + 1] * velocities[2 * i]);
+        });
+        return (turn - (x * vy - y * vx) / mass) / size ** 2;
+      };
+      const before = turning();
+      body.prepare();
+      body.begin();
+      // Węzeł najdalszy od środka dostaje poprawkę w poprzek ramienia: to zmienia obrót ciała.
+      let far = 0;
+      for (let i = 1; i < masses.length; i += 1) {
+        if (Math.hypot(positions[2 * i] - centerX, positions[2 * i + 1] - centerY) > Math.hypot(positions[2 * far] - centerX, positions[2 * far + 1] - centerY)) far = i;
+      }
+      positions[2 * far] -= 0.02 * size * Math.sign(positions[2 * far + 1] - centerY || 1);
+      if (disturbed) body.disturb();
+      for (let pass = 0; pass < body.passes; pass += 1) body.settle();
+      body.finish();
+      return [before, turning()];
+    };
+    const [before, kept] = spinAfter(false);
+    assert.ok(Math.abs(kept - before) < 1e-6 * Math.abs(before), `${name}: bez zgłoszenia obrót zostaje ${before} → ${kept}`);
+    const [, changed] = spinAfter(true);
+    assert.ok(Math.abs(changed - before) > 1e-3 * Math.abs(before), `${name}: po zgłoszeniu obrót wynika z poprawki ${before} → ${changed}`);
+  }
+});

@@ -4,13 +4,16 @@
 // stopy. Do łańcucha przypięty jest tusz części (ink-pins.js), jej oczy i następne części, a ilość i rozrzut tuszu
 // dają masy i promienie węzłów (§3.6). Opis jest w jednostkach areny: każda postać ma tę samą wielkość, niezależnie
 // od tego, ile miejsca zajęła na kartce. Rysunek, z którego zawodnik nie powstaje, kończy się listą powodów, a nie
-// wyjątkiem. Czysta funkcja bez DOM; parametry w fight-config.js.
+// wyjątkiem. Węzły i promienie są zarazem kształtem kolizji (E14-02): koło węzła mieści się w narysowanym kształcie
+// (ink-profile.js), a największe koło części — środek głowy na długiej szyi — ma własny węzeł.
+// Czysta funkcja bez DOM; parametry w fight-config.js.
 
 import { APP_CONFIG } from '../config/app-config.js';
 import { FIGHT_CONFIG } from './fight-config.js';
 import { findParts } from './fighter-parts.js';
-import { createInkGraph, farthestNode, inkDistances, lineLength, nearestNode, resampleLine, traceAxis } from './ink-axis.js';
+import { createInkGraph, farthestNode, inkDistances, lineLength, nearestNode, pointsAlong, resampleLine, traceAxis } from './ink-axis.js';
 import { coverPoints, createPinner } from './ink-pins.js';
+import { createInkProfile, inkReach } from './ink-profile.js';
 
 // Ranią tylko ręce i nogi (D-31).
 const STRIKING_ROLES = Object.freeze(['arm', 'leg']);
@@ -35,7 +38,8 @@ const STRIKING_ROLES = Object.freeze(['arm', 'leg']);
  *   węzła w przypięciu do tamtego łańcucha; strikes — część zadaje ciosy; nodes — węzły w pozie z rysunku
  *   [x0, y0, …]: co najmniej trzy, sąsiednie w różnych miejscach; axis — układ odniesienia skóry i oczu: kierunek
  *   łańcucha przy oczach, a bez nich od początku do końca, i długość łańcucha; strokes — tusz z przypięciami
- *   [s0, d0, …] jak w skórze; masses, radii — masa i promień kolizji w każdym węźle
+ *   [s0, d0, …] jak w skórze; masses, radii — masa i promień kolizji w każdym węźle; kształt kolizji części to koła
+ *   węzłów i odcinki między nimi o promieniu zmieniającym się równo od węzła do węzła
  * @typedef {{ size: number, mass: number, scale: number, origin: { x: number, y: number }, chains: FighterChain[] }} Fighter
  *   size — wielkość postaci w jednostkach areny: przekątna ramki jej tuszu; mass — suma mas; chains — kręgosłup
  *   pierwszy, a każdy następny po tym, z którego wyrasta. Układ postaci: x = 0 pod środkiem masy, y = 0 na najniższym brzegu tuszu, oś y w dół, więc postać stoi
@@ -57,13 +61,18 @@ export function parseFighter(snapshot, config = FIGHT_CONFIG) {
   // mniejsza, a przeskalowana nią wielkogłowa postać byłaby na arenie większa od innych.
   const figure = inkDiagonal(inks.flatMap((ink) => ink.strokes));
 
+  // Kręgosłup ma węzły zawsze równo: na nim zaczepiają się wszystkie części, a tusz szerokiego tułowia leży daleko
+  // od osi i przy nierównych odcinkach rwałby się w zgięciu (pomiar E14-02: tułów kota o 6,6 jednostki areny zamiast
+  // o 2,6).
+  const places = axes.map((axis, index) => placeNodes(axis, inks[index].strokes, size, config, index === 0));
   // Od końców do kręgosłupa: łańcuch obejmuje swój tusz i początki łańcuchów, które z niego wyrastają.
   const nodes = [];
   const settle = (index) => {
     const children = parts.map((_, i) => i).filter((i) => parts[i].parent === index);
     const joints = children.map((child) => settle(child).slice(0, 2));
     const eyeCenters = inks[index].eyes.map(({ x, y }) => [x, y]);
-    nodes[index] = coverPoints(axes[index], [...inks[index].strokes.map((stroke) => stroke.points), ...eyeCenters, ...joints]);
+    const placed = pointsAlong(axes[index].line, places[index].slice(1, -1));
+    nodes[index] = coverPoints(placed, [...inks[index].strokes.map((stroke) => stroke.points), ...eyeCenters, ...joints]);
     return nodes[index];
   };
   settle(0);
@@ -80,7 +89,7 @@ export function parseFighter(snapshot, config = FIGHT_CONFIG) {
       nodes: nodes[index],
       axis: frameOf(nodes[index], pinned.eyes),
       ...pinned,
-      ...weighInk(pinned.strokes, nodes[index], figure, config.body),
+      ...weighInk(pinned.strokes, nodes[index], size, figure, config),
     };
   });
   return { fighter: toArena(chains, figure, config.arena.fighterSize), problems };
@@ -88,21 +97,21 @@ export function parseFighter(snapshot, config = FIGHT_CONFIG) {
 
 // --- Osie łańcuchów ----------------------------------------------------------------------------------------------
 
-/** Węzły każdego łańcucha na osi tuszu jego części, w jednostkach rysunku. */
+/** Oś tuszu każdej części i liczba węzłów jej łańcucha (toAxis), w jednostkach rysunku. */
 function traceChains(parts, size, settings) {
   const graphOf = (part) =>
     createInkGraph(part.pieces.map((piece) => piece.points), { cell: size * settings.cell, link: size * settings.link });
   const step = size * settings.axisStep;
   const heads = parts.filter((part) => part.role === 'head' && part.parent === 0);
   const body = graphOf(parts[0]);
-  const spine = toChain(traceSpine(body, heads.flatMap((head) => head.roots), step), body, 'spine', size, settings);
-  const pelvis = spine.slice(0, 2);
-  const neck = spine.slice(-2);
+  const spine = toAxis(traceSpine(body, heads.flatMap((head) => head.roots), step), body, 'spine', size, settings);
+  const pelvis = spine.line.slice(0, 2);
+  const neck = spine.line.slice(-2);
   return parts.map((part, index) => {
     if (index === 0) return spine;
     const graph = graphOf(part);
     const starts = chooseRoots(part, part.role === 'leg' ? pelvis : neck, settings).map(([x, y]) => nearestNode(graph, x, y));
-    return toChain(traceAxis(graph, starts, { step }), graph, part.role, size, settings);
+    return toAxis(traceAxis(graph, starts, { step }), graph, part.role, size, settings);
   });
 }
 
@@ -151,8 +160,11 @@ function distanceToSegment(x, y, [ax, ay], [bx, by]) {
 // Kierunek części narysowanej kropką: głowa i szyja w górę, noga w dół, ręka w bok.
 const DOT_DIRECTION = Object.freeze({ spine: [0, -1], head: [0, -1], arm: [1, 0], leg: [0, 1] });
 
-/** Węzły łańcucha: równo na osi, tyle, ile zgięć potrzebuje jej długość; oś za krótka na łańcuch rośnie do minimum. */
-function toChain(axis, graph, role, size, settings) {
+/**
+ * Oś łańcucha i liczba jego węzłów: tyle, ile zgięć potrzebuje długość osi; oś za krótka na łańcuch rośnie do minimum.
+ * @returns {{ line: number[], count: number }}
+ */
+function toAxis(axis, graph, role, size, settings) {
   const shortest = size * settings.minLength;
   let line = straighten(axis, graph, settings);
   let length = lineLength(line);
@@ -164,7 +176,75 @@ function toChain(axis, graph, role, size, settings) {
     length = shortest;
   }
   const wanted = Math.round(length / (size * settings.segment)) + 1;
-  return resampleLine(line, Math.min(settings.maxNodes, Math.max(settings.minNodes[role], wanted)));
+  return { line, count: Math.min(settings.maxNodes, Math.max(settings.minNodes[role], wanted)) };
+}
+
+/**
+ * Miejsca węzłów na osi części. Kształtem kolizji są koła węzłów i odcinki między nimi, więc węzły stoją równo
+ * tylko wtedy, gdy taki kształt obejmuje rysunek: głowa na długiej szyi wypada między węzłami, a tępy koniec ręki
+ * z obrysu zostaje poza stożkiem do ostatniego węzła. Wtedy jeden węzeł — najbliższy — staje tam, gdzie kształt
+ * zostawia najmniej tuszu poza sobą (środek głowy, miejsce o promień przed końcem dłoni), a pozostałe rozkładają się
+ * równo po obu jego stronach. Miejsce wybiera pole tuszu poza kształtem, a o samym przesunięciu decyduje wyraźna
+ * poprawa (placeGain, placeArea w fight-config.js): drżenie ręki na zwykłej kresce jej nie daje.
+ * @param {boolean} even bez przesuwania: węzły równo
+ * @returns {number[]} odległości węzłów od początku osi, wzdłuż niej
+ */
+function placeNodes({ line, count }, strokes, size, config, even) {
+  const { skeleton } = config;
+  const total = lineLength(line);
+  const uniform = Array.from({ length: count }, (_, i) => (total * i) / (count - 1));
+  if (even) return uniform;
+  const { profile, halfWidth } = profileOf(line, strokes, size, config);
+  const { length, before, after } = profile;
+  /** Tusz poza kształtem przy węzłach w podanych miejscach; skrajne węzły obejmą tusz za końcami osi. */
+  const spill = (places) => {
+    const centers = places.map((at, i) => (i === 0 ? -before : i === count - 1 ? length + after : at));
+    const radii = centers.map((center, i) => roomAt(profile, halfWidth, places[i], center + before, length + after - center));
+    return profile.spill(centers, radii);
+  };
+
+  // Równy rozstaw zostaje, dopóki przesunięcie węzła nie poprawia wyraźnie: postacie z kresek się nie zmieniają.
+  // Samo wystawanie nie wystarcza przy głowie z czułkami: te wystają tak samo w każdym układzie, a głowa już nie.
+  const [gain, area] = [size * skeleton.placeGain, size * size * skeleton.placeArea];
+  const plain = spill(uniform);
+  if (plain.depth <= gain && plain.area <= area) return uniform; // nie ma czego poprawiać: większość części z kresek
+
+  const scan = Math.max(2, Math.ceil((length * SCANS_PER_CELL) / (size * skeleton.profileStep)));
+  let [best, least] = [uniform, { area: Infinity, depth: Infinity }];
+  for (let k = 1; k < scan; k += 1) {
+    const center = (length * k) / scan;
+    const node = Math.min(count - 2, Math.max(1, Math.round((center / length) * (count - 1))));
+    // Odcinki po obu stronach przesuniętego węzła, razem z tym, o co łańcuch wydłuży się na końcach.
+    const [near, far] = [center / node, (length - center) / (count - 1 - node)];
+    const spans = [near + (node === 1 ? before : 0), far + (node === count - 2 ? after : 0), near, far];
+    if (Math.max(...spans) > skeleton.maxSpanRatio * Math.min(...spans)) continue;
+    const places = uniform.map((_, i) =>
+      i <= node ? (center * i) / node : center + ((length - center) * (i - node)) / (count - 1 - node),
+    );
+    const spilled = spill(places);
+    if (spilled.area < least.area) [best, least] = [places, spilled];
+  }
+  return plain.depth - least.depth > gain || plain.area - least.area > area ? best : uniform;
+}
+
+// Miejsca przeglądu osi na komórkę profilu przy szukaniu miejsca węzła.
+const SCANS_PER_CELL = 4;
+
+/** Profil tuszu części wzdłuż łamanej (osi tuszu albo łańcucha) i połowa grubości jej najcieńszej kreski. */
+function profileOf(line, strokes, size, { skeleton, body }) {
+  const profile = createInkProfile(line, strokes, { step: size * skeleton.profileStep, share: body.radiusPercentile });
+  return { profile, halfWidth: Math.min(...strokes.map((stroke) => stroke.lineWidth)) / 2 };
+}
+
+/**
+ * Promień największego koła, które mieści się w kształcie części: w zasięgu tuszu wokół (profil) i przed końcami
+ * łańcucha. Za końcem tusz się kończy, więc większe koło wystawałoby poza rysunek, a postać stałaby nad podłożem;
+ * przy początku część bywa otwarta — obrys ręki zaczyna się dwoma końcami po bokach osi, a za nimi jest ciało.
+ * @param {number} toStart odległość od początku łańcucha wzdłuż niego
+ * @param {number} toEnd odległość od końca
+ */
+function roomAt(profile, halfWidth, at, toStart, toEnd) {
+  return Math.min(profile.room(at), toEnd + halfWidth, Math.hypot(toStart, profile.mouth) + halfWidth);
 }
 
 /** Prostuje oś szerokiej części w stronę odcinka między jej końcami (dlaczego — straightFrom w fight-config.js). */
@@ -178,7 +258,7 @@ function straighten(axis, graph, { straightInkShare, straightFrom, straightFull 
     }
     return { reach, weight };
   });
-  const share = Math.min(1, Math.max(0, (percentile(reaches, straightInkShare) / length - straightFrom) / (straightFull - straightFrom)));
+  const share = Math.min(1, Math.max(0, (inkReach(reaches, straightInkShare) / length - straightFrom) / (straightFull - straightFrom)));
   if (share === 0) return axis;
   const straight = resampleLine([axis[0], axis[1], axis.at(-2), axis.at(-1)], axis.length / 2);
   return axis.map((value, i) => value + (straight[i] - value) * share);
@@ -261,15 +341,18 @@ function frameOf(nodes, eyes) {
 /**
  * Masa i promień każdego węzła z tuszu wokół niego. Masa to długość kresek (kropka waży tyle, ile jej średnica),
  * jak u stworka Zabawy; jednostką jest jeden odcinek łańcucha narysowany jedną kreską. Promień to rozrzut tuszu
- * w poprzek łańcucha razem z połową grubości kreski, ale najwyżej do końca łańcucha: tam tusz się kończy, więc
- * większe koło wystawałoby poza rysunek, a postać stałaby nad podłożem.
+ * w poprzek łańcucha razem z połową grubości kreski, ale najwyżej taki, żeby koło mieściło się w narysowanym
+ * kształcie (roomAt) — liczonym od odcinków łańcucha, bo to one są osią kształtu kolizji.
+ * @param {number} size wielkość z rozpoznania części: miara ustawień szkieletu
+ * @param {number} figure wielkość całej postaci: miara masy
  */
-function weighInk(strokes, nodes, size, settings) {
+function weighInk(strokes, nodes, size, figure, config) {
+  const settings = config.body;
+  const { profile, halfWidth } = profileOf(nodes, strokes, size, config);
   const count = nodes.length / 2;
   const segments = count - 1;
   const masses = new Array(count).fill(0);
   const around = Array.from({ length: count }, () => []);
-  const halfWidth = Math.min(...strokes.map((stroke) => stroke.lineWidth)) / 2;
   for (const { points, pins, lineWidth } of strokes) {
     for (let i = 0; i < points.length; i += 2) {
       const weight = pointWeight(points, i, lineWidth);
@@ -280,12 +363,13 @@ function weighInk(strokes, nodes, size, settings) {
       around[Math.round(t)].push({ reach: Math.abs(pins[i + 1]) + lineWidth / 2, weight });
     }
   }
-  const unit = size * settings.massUnit;
+  const unit = figure * settings.massUnit;
   return {
     masses: masses.map((mass) => Math.min(settings.maxMass, Math.max(settings.minMass, mass / unit))),
     radii: around.map((ink, i) => {
-      const toEnd = Math.min(lineLength(nodes.slice(0, 2 * i + 2)), lineLength(nodes.slice(2 * i)));
-      return Math.max(halfWidth, Math.min(toEnd + halfWidth, percentile(ink, settings.radiusPercentile)));
+      const [toStart, toEnd] = [lineLength(nodes.slice(0, 2 * i + 2)), lineLength(nodes.slice(2 * i))];
+      const room = roomAt(profile, halfWidth, toStart, toStart, toEnd);
+      return Math.max(halfWidth, Math.min(room, inkReach(ink, settings.radiusPercentile)));
     }),
   };
 }
@@ -295,18 +379,6 @@ function pointWeight(points, i, lineWidth) {
   const span = (a, b) => (a >= 0 && b < points.length ? Math.hypot(points[b] - points[a], points[b + 1] - points[a + 1]) : 0);
   const weight = (span(i - 2, i) + span(i, i + 2)) / 2;
   return i === 0 && lineLength(points) === 0 ? lineWidth : weight;
-}
-
-/** Zasięg, w którym mieści się podana część tuszu; bez tuszu zero. */
-function percentile(ink, share) {
-  const sorted = [...ink].sort((a, b) => a.reach - b.reach);
-  const total = sorted.reduce((sum, { weight }) => sum + weight, 0);
-  let passed = 0;
-  for (const { reach, weight } of sorted) {
-    passed += weight;
-    if (passed >= share * total) return reach;
-  }
-  return 0;
 }
 
 // --- Jednostki areny ---------------------------------------------------------------------------------------------

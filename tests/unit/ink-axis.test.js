@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createInkGraph, farthestNode, inkDistances, lineLength, nearestNode, resampleLine, traceAxis } from '../../src/fight/ink-axis.js';
+import { createInkGraph, farthestNode, inkDistances, lineLength, nearestNode, pointsAlong, resampleLine, traceAxis } from '../../src/fight/ink-axis.js';
 import { line, oval } from './fighter-drawings.js';
 
 const GRID = { cell: 9, link: 32 };
@@ -60,4 +60,11 @@ test('kropka daje jeden punkt; łamana dzieli się równo i zachowuje końce', (
   assert.deepEqual(resampleLine(bent, 2), [0, 0, 100, 10]);
   near(even.slice(2, 4), [27.5, 0], 1e-9, 'ćwierć długości');
   near(even.slice(6, 8), [72.5, 10], 1e-9, 'trzy czwarte długości');
+});
+
+test('punkty w podanych odległościach wzdłuż łamanej: końce zostają, równe odstępy dają to samo co resampleLine', () => {
+  const bent = [0, 0, 30, 0, 30, 10, 100, 10];
+  assert.deepEqual(pointsAlong(bent, [27.5, 35, 60]), [0, 0, 27.5, 0, 30, 5, 50, 10, 100, 10]);
+  assert.deepEqual(pointsAlong(bent, []), [0, 0, 100, 10]);
+  assert.deepEqual(pointsAlong(bent, [27.5, 55, 82.5]), resampleLine(bent, 5));
 });

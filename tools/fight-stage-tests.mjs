@@ -6,7 +6,10 @@
 // parametrach oraz na koniec etapu.
 //
 // Użycie (z folderu projektu):
-//   node tools/fight-stage-tests.mjs      wynik PASS albo FAIL (kod wyjścia 1), ok. 1 min
+//   node tools/fight-stage-tests.mjs            wynik PASS albo FAIL (kod wyjścia 1), ok. 3 min
+//   node tools/fight-stage-tests.mjs cialo      tylko część: cialo — jeden zawodnik, starcie — zderzenia dwóch, walka —
+//                                               ciosy i całe rundy ze skryptu, koszt — czas klatki. Części cialo,
+//                                               starcie i walka wolno puścić naraz w osobnych oknach, a koszt sam: na zajętym komputerze pomiar czasu kłamie
 //
 // Losowość ma stałe ziarno, więc wyniki są powtarzalne. Długości i prędkości są w wielkościach postaci. Progi stoją
 // w LIMITS z uzasadnieniem — zmiana progu wymaga tego samego co zmiana kodu: powodu i pomiaru.
@@ -18,9 +21,23 @@ import { parseFighter } from '../src/fight/fighter-parser.js';
 import { createFighterSkin } from '../src/fight/fighter-skin.js';
 import { logger } from '../src/utils/logger.js';
 import { measureBody, seeded } from '../tests/unit/body-measure.js';
-import { drawingOf, FIGHTER_DRAWINGS, line, oval } from '../tests/unit/fighter-drawings.js';
+import { drawingOf, FIGHTER_DRAWINGS, line, LONG_NECK, oval } from '../tests/unit/fighter-drawings.js';
+import { measureShape } from '../tests/unit/fighter-shape-measure.js';
+import { measureOverlap } from '../tests/unit/overlap-measure.js';
+import { createScriptPlayer } from '../tests/unit/script-player.js';
 
 const LIMITS = Object.freeze({
+  // Kształt kolizji — koła węzłów i odcinki między nimi — względem tuszu w pozie z rysunku (E14-02), w wielkościach
+  // postaci. Tusz poza kształtem: bez 3% długości kresek, które wystają najdalej (cienkie ozdoby — czułki smoka),
+  // i w całości; kształt poza tuszem: koło w pustym miejscu; środek i promień największego koła głowy względem
+  // narysowanego koła. Pomiar E14-02: tusz 0,1–1,9% (przysadzisty: narożniki dłoni i stóp z obrysu), z czułkami 7,3%;
+  // kształt poza tuszem do 2,8%; głowy do 0,3% od środka. Przed dopasowaniem: tusz do 4,9%, kształt do 4,0%, głowy
+  // na długich szyjach 2,5–4,9% od środka.
+  shapeInk: 0.025,
+  shapeDetail: 0.08,
+  shapeAir: 0.035,
+  headCenter: 0.01,
+  headRadius: 0.015,
   // Szkielet w platformie: poniżej grubości kreski, więc niewidoczny.
   depth: 0.002,
   // Rozejście stawu w chwili najmocniejszego uderzenia: zwykłe postacie do 2,1%, postać z 25 częściami do 3,4% (pomiar
@@ -74,6 +91,28 @@ const LIMITS = Object.freeze({
   dashFar: [1.5, 2.1],
   dashOverTap: 0.3,
   dashRise: [0.6, 1.1],
+  // Zderzenia (E14-02): osie części dwóch zawodników nigdy się nie krzyżują, a kształty wchodzą w siebie najwyżej o tyle
+  // (wielkości postaci) — przy szarżach, upuszczeniu na przeciwnika i w przepychance. Pomiar E14-02: do 0,5%.
+  contactDepth: 0.015,
+  // Zderzenie czołowe przy limicie prędkości silnika, trzy razy szybsze od szarży: tu wolno rozepchnąć staw i splątać
+  // części, ale najwyżej na tyle sekund — potem ciała mają być rozplątane, całe i bez przybywania energii.
+  tangledS: 0.6,
+  // Energia w takim zderzeniu: w jednym podkroku ciała zbliżają się o 32 jednostki, więc w chwili styku duży krok
+  // potrafi ją na moment zawyżyć (o ponad 0,1% raz na 150 zderzeń, najwyżej o 1,2%; przy czterech podkrokach wcale —
+  // pomiar E14-02). Po zderzeniu ma jej być wyraźnie mniej. Szarże trzymają zwykły próg energyGrowth.
+  clashGrowth: 1.02,
+  clashLeft: 0.95,
+  // Walka (E14-04). Zamiana stron: te same zamiary w lustrzanym odbiciu dają po mirrorS sekundach te same ciosy i położenia
+  // z dokładnością do mirrorGap wielkości postaci. Dłużej nie ma sensu porównywać: zderzenia są chaotyczne i różnica
+  // zaokrągleń po 5–7 s rozdziela przebiegi (pomiar E14-04: po 2 s najwyżej 0,0001 wielkości przy postaci z 25 częściami, przy zwykłych poniżej miliardowej).
+  mirrorS: 2,
+  mirrorGap: 0.001,
+  // W rundach dwóch jednakowych zawodników żadna strona nie wygrywa częściej, niż pozwala przypadek: 84 rundy, trzy
+  // odchylenia to 16 punktów. Pomiar E14-04 na 336 rundach: lewa 173, prawa 158, remis 5.
+  sideShare: [0.34, 0.66],
+  // Energia ruchu i wysokości w bijatyce (wielkości²/s² na jednostkę masy obu): szarża naprzeciw szarży to 4,5, odrzut
+  // i skok dokładają resztę. Wybuch poznaje się po wartości, której działania graczy nie mogą dać.
+  brawlEnergy: 12,
   // Koszt dwóch zawodników na klatkę 60 Hz na komputerze (ms). Telefon jest kilka razy wolniejszy, a w klatce 16,7 ms
   // musi się zmieścić jeszcze rysowanie i sieć: fizyka bierze więc najwyżej 1/8 klatki komputera, także przy największej
   // liczbie części. Przeliczenie kresek zależy od ilości tuszu, nie od fizyki; przy największym rysunku K-1 ma ten sam
@@ -81,6 +120,15 @@ const LIMITS = Object.freeze({
   physicsMs: 2,
   inkMs: 8,
 });
+
+const PARTS = ['cialo', 'starcie', 'walka', 'koszt'];
+const [only] = process.argv.slice(2);
+if (only !== undefined && !PARTS.includes(only)) {
+  console.error(`Nieznana część „${only}” — do wyboru: ${PARTS.join(', ')}; bez argumentu wszystkie.`);
+  process.exit(1);
+}
+/** Lista dla części testów: pusta, gdy wybrano inną. */
+const when = (part, list) => (only === undefined || only === part ? list : []);
 
 const FRAME_MS = 1000 / 60;
 const STEP_MS = CREATURE_CONFIG.physics.stepMs;
@@ -98,7 +146,7 @@ const dense = (() => {
   for (let k = 0; total() < 19_500; k += 1) strokes.push(['head', oval(500, 260, 40 + (k % 45), 40 + ((k * 7) % 45))]);
   return drawingOf(...strokes);
 })();
-const fighters = Object.entries({ ...FIGHTER_DRAWINGS, wieleKonczyn: manyLimbs, gesty: dense })
+const fighters = Object.entries({ ...FIGHTER_DRAWINGS, dlugaSzyja: LONG_NECK, wieleKonczyn: manyLimbs, gesty: dense })
   .map(([name, drawing]) => [name, parseFighter(drawing)])
   .filter(([name, { fighter, problems }]) => {
     if (fighter === null && name !== 'detachedArm') throw new Error(`rysunek ${name} nie daje zawodnika: ${JSON.stringify(problems)}`);
@@ -161,8 +209,38 @@ logger.warn = (...args) => {
   warn(...args);
 };
 
+// --- Kształt kolizji w pozie z rysunku: tusz w kołach, koła przy tuszu, koło głowy w środku narysowanej głowy. ---
+// Narysowane koła głów: środek i promień w jednostkach kartki (tests/unit/fighter-drawings.js). Przysadzisty ma głowę
+// owalną, a gęsty — zamazaną kołami różnej wielkości, więc ich promień nie jest promieniem jednego koła.
+const HEADS = {
+  stickman: [[500, 260, 85]],
+  squat: [[500, 400, NaN]],
+  longArms: [[500, 300, 70]],
+  noArms: [[500, 260, 85]],
+  dragon: [[105, 460, 60], [290, 270, 62], [510, 330, 58]],
+  fourArmsFourLegs: [[500, 230, 80]],
+  dlugaSzyja: [[500, 310, 90]],
+  wieleKonczyn: [[500, 260, 85]],
+  gesty: [[500, 260, NaN]],
+};
+for (const [name, fighter] of when('cialo', fighters)) {
+  const shape = measureShape(fighter);
+  const main = shape.uncoveredBy(0.03);
+  check('kształt kolizji', name, main < LIMITS.shapeInk && shape.uncovered < LIMITS.shapeDetail && shape.overshoot < LIMITS.shapeAir, `tusz poza kształtem ${percent(main)} (z ozdobami ${percent(shape.uncovered)}), kształt poza tuszem ${percent(shape.overshoot)}`);
+  const circles = fighter.chains.map((chain, i) => (chain.role === 'head' ? shape.widest(i) : null)).filter(Boolean);
+  const toSize = fighter.scale / fighter.size;
+  let [off, wrong] = [0, 0];
+  for (const [x, y, radius] of HEADS[name]) {
+    const circle = circles.reduce((a, b) => (Math.hypot(a.x - x, a.y - y) < Math.hypot(b.x - x, b.y - y) ? a : b));
+    off = Math.max(off, Math.hypot(circle.x - x, circle.y - y) * toSize);
+    // Promień koła kolizji sięga zewnętrznego brzegu kreski.
+    if (!Number.isNaN(radius)) wrong = Math.max(wrong, Math.abs(circle.radius - (radius * toSize + fighter.chains[0].strokes[0].lineWidth / 2 / fighter.size)));
+  }
+  check('koło głowy', name, off < LIMITS.headCenter && wrong < LIMITS.headRadius, `środek ${percent(off)} od narysowanego, promień różni się o ${percent(wrong)}`);
+}
+
 // --- Minuta spoczynku. ---
-for (const [name, fighter] of bodies) {
+for (const [name, fighter] of when('cialo', bodies)) {
   const { body, measure, run } = enter(fighter);
   run(5);
   const [from] = measure.center();
@@ -174,7 +252,7 @@ for (const [name, fighter] of bodies) {
 }
 
 // --- Upadki z wysokości, w różnych obrotach: energia, odbicie, wstanie. ---
-for (const [name, fighter] of bodies) {
+for (const [name, fighter] of when('cialo', bodies)) {
   const world = enter(fighter);
   const { body, measure, run, height } = world;
   let [growth, bounce, slowest] = [0, 0, 0];
@@ -206,7 +284,7 @@ for (const [name, fighter] of bodies) {
 }
 
 // --- Wstawanie z każdej pozycji, co 15 stopni. ---
-for (const [name, fighter] of bodies) {
+for (const [name, fighter] of when('cialo', bodies)) {
   const world = enter(fighter);
   let slowest = 0;
   let from = 0;
@@ -225,7 +303,7 @@ for (const [name, fighter] of bodies) {
 }
 
 // --- Dziesięć minut pchnięć i ogłuszeń: nic się nie kumuluje, ciało zostaje w całości. ---
-for (const [name, fighter] of bodies) {
+for (const [name, fighter] of when('cialo', bodies)) {
   const world = enter(fighter);
   const { body, measure, run, isOut } = world;
   const random = seeded(23);
@@ -254,7 +332,7 @@ for (const [name, fighter] of bodies) {
 }
 
 // --- Stuknięcie gracza (E13-01): skok od dołu i sus z boku, krótkie i w pełni naładowane. ---
-for (const [name, fighter] of bodies) {
+for (const [name, fighter] of when('cialo', bodies)) {
   const taps = { jump: [], hop: [] };
   let [drift, slowest, fell] = [0, 0, 0];
   const worst = { depth: 0, joint: 0, stretch: 0, speed: 0 };
@@ -300,7 +378,7 @@ for (const [name, fighter] of bodies) {
 }
 
 // --- Energia (E13-02): seriami stuknięć od dołu nie da się latać ani wyskoczyć z kadru. ---
-for (const [name, fighter] of bodies) {
+for (const [name, fighter] of when('cialo', bodies)) {
   const worst = { depth: 0, joint: 0, stretch: 0, speed: 0 };
   let [longest, highest, least, outs] = [0, 0, 1, 0];
   // Krótkie stuknięcia w trzech tempach i najmocniejsze połączenie: naładowane, a zaraz po nim krótkie.
@@ -339,7 +417,7 @@ for (const [name, fighter] of bodies) {
 // --- Szarża (E13-03): zasięg po platformie, wysokość w górę, przerwa i koszt. ---
 {
   const { dash } = FIGHT_CONFIG.controls;
-  for (const [name, fighter] of bodies) {
+  for (const [name, fighter] of when('cialo', bodies)) {
     const worst = { depth: 0, joint: 0, stretch: 0, speed: 0 };
     let [slowest, fell, refused] = [0, 0, 0];
     /** Szarża z naciągiem (wielkości postaci) z miejsca startu; wynik: droga w bok i wzniesienie. */
@@ -376,7 +454,7 @@ for (const [name, fighter] of bodies) {
 }
 
 // --- Koszt klatki: dwóch jednakowych zawodników w ruchu, fizyka i pozy z kreskami. ---
-for (const [name, fighter] of fighters) {
+for (const [name, fighter] of when('koszt', fighters)) {
   const world = createFightWorld([fighter, fighter]);
   const skins = world.fighters.map(() => createFighterSkin(fighter));
   const random = seeded(5);
@@ -406,6 +484,300 @@ for (const [name, fighter] of fighters) {
   ink /= frames;
   const points = fighter.chains.reduce((sum, { strokes }) => sum + strokes.reduce((s, stroke) => s + stroke.points.length / 2, 0), 0);
   check('koszt klatki, dwóch zawodników', name, physics < LIMITS.physicsMs && ink < LIMITS.inkMs, `fizyka ${physics.toFixed(2)} ms, kreski ${ink.toFixed(2)} ms — części ${fighter.chains.length}, węzłów ${world.fighters[0].body.masses.length}, punktów rysunku ${points} na zawodnika`);
+}
+
+// --- Zderzenia dwóch zawodników: każda postać z następną z listy. ---
+/** Świat z dwoma zawodnikami i pomiarami ich ciał oraz nałożenia. */
+function pair(first, second) {
+  const world = createFightWorld([first, second]);
+  const [a, b] = world.fighters.map(({ body }) => body);
+  const measures = [measureBody(first, a), measureBody(second, b)];
+  const overlap = measureOverlap(first, second, a, b);
+  const worst = { depth: 0, joint: 0, stretch: 0, speed: 0 };
+  const clash = { crossed: 0, deepest: 0 };
+  return {
+    world,
+    a,
+    b,
+    worst,
+    clash,
+    /** Energia ruchu i wysokości obu ciał razem (wielkości²/s²), na jednostkę ich masy. */
+    energy: () => (first.mass * measures[0].energy(gravity) + second.mass * measures[1].energy(gravity)) / (first.mass + second.mass),
+    /** Krokuje świat; nałożenie mierzy co drugi krok, bo sprawdza każdą parę odcinków. */
+    run(seconds, watch = () => {}) {
+      const steps = Math.round((seconds * 1000) / STEP_MS);
+      for (let step = 0; step < steps; step += 1) {
+        watch(step);
+        world.update(STEP_MS);
+        for (const measure of measures) {
+          worst.depth = Math.max(worst.depth, measure.boneDepth(world.arena.platform));
+          worst.joint = Math.max(worst.joint, measure.jointGap());
+          worst.stretch = Math.max(worst.stretch, measure.stretch());
+          worst.speed = Math.max(worst.speed, measure.fastest());
+        }
+        if (step % 2 !== 0) continue;
+        if (overlap.crossings() > 0) clash.crossed += (2 * STEP_MS) / 1000;
+        else clash.deepest = Math.max(clash.deepest, overlap.depth());
+      }
+    },
+  };
+}
+const { maxSpeed: dashSpeed } = FIGHT_CONFIG.controls.dash;
+const { maxSpeed: topSpeed } = CREATURE_CONFIG.body;
+const pairs = bodies.map(([name, fighter], i) => {
+  const [other, rival] = bodies[(i + 1) % bodies.length];
+  return [`${name} × ${other}`, fighter, rival];
+});
+const tilts = [0, 60, 145, 250];
+for (const [name, first, second] of when('starcie', pairs)) {
+  // Szarże w powietrzu, naprzeciw siebie, w różnych obrotach.
+  const slow = pair(first, second);
+  let added = 0;
+  for (const tilt of tilts) {
+    slow.world.reset();
+    slow.a.place(-450, -500, tilt * TURN);
+    slow.b.place(450, -480, -0.7 * tilt * TURN);
+    slow.a.launch(dashSpeed * first.size, 0);
+    slow.b.launch(-dashSpeed * first.size, 0);
+    const start = slow.energy();
+    slow.run(1.2, () => (added = Math.max(added, slow.energy() / start)));
+  }
+  check('zderzenie szarż', name, slow.clash.crossed === 0 && slow.clash.deepest < LIMITS.contactDepth && added < LIMITS.energyGrowth, `osie skrzyżowane ${slow.clash.crossed.toFixed(2)} s, najgłębiej ${percent(slow.clash.deepest, 2)}, energia najwyżej ${added.toFixed(3)} początkowej`);
+  checkSafety('całość w zderzeniu szarż', name, slow.worst);
+
+  // To samo przy limicie prędkości silnika: energii nie przybywa, a splątane części się rozchodzą.
+  const fast = pair(first, second);
+  let [growth, left, rest] = [0, 0, 0]; // energia w trakcie, czas splątania i energia na koniec
+  for (const tilt of tilts) {
+    fast.world.reset();
+    fast.a.place(-500, -500, tilt * TURN);
+    fast.b.place(500, -480, -0.7 * tilt * TURN);
+    fast.a.launch(topSpeed * first.size, 0);
+    fast.b.launch(-topSpeed * first.size, 0);
+    const start = fast.energy();
+    const before = fast.clash.crossed;
+    fast.run(1.2, () => (growth = Math.max(growth, fast.energy() / start)));
+    left = Math.max(left, fast.clash.crossed - before);
+    rest = Math.max(rest, fast.energy() / start);
+  }
+  check('zderzenie przy limicie prędkości', name, left < LIMITS.tangledS && growth < LIMITS.clashGrowth && rest < LIMITS.clashLeft && fast.worst.speed < 2 * LIMITS.speed, `osie skrzyżowane najdłużej ${left.toFixed(2)} s, energia najwyżej ${growth.toFixed(3)}, a na koniec ${rest.toFixed(2)} początkowej, najszybciej ${fast.worst.speed.toFixed(1)}`);
+
+  // Upuszczenie na stojącego przeciwnika z trzech wysokości.
+  const drop = pair(first, second);
+  let gained = 0;
+  for (const [i, height] of [0.8, 1.6, 2.4].entries()) {
+    drop.world.reset();
+    drop.b.place(0, 0);
+    drop.a.place(20 * (i - 1), -(1 + height) * first.size, i * 0.8);
+    const start = drop.energy();
+    drop.run(4, () => (gained = Math.max(gained, drop.energy() / start)));
+  }
+  check('upuszczenie na przeciwnika', name, drop.clash.crossed === 0 && drop.clash.deepest < LIMITS.contactDepth && gained < LIMITS.energyGrowth, `osie skrzyżowane ${drop.clash.crossed.toFixed(2)} s, najgłębiej ${percent(drop.clash.deepest, 2)}, energia najwyżej ${gained.toFixed(3)} początkowej`);
+
+  // Przepychanka: obaj stukają i szarżują na siebie, czasem ktoś jest ogłuszony.
+  const brawl = pair(first, second);
+  const random = seeded(41);
+  let [acts, falls] = [0, 0];
+  brawl.run(45, () => {
+    if (brawl.world.fighters.some(({ isOut }) => isOut())) {
+      falls += 1;
+      brawl.world.reset();
+    }
+    for (let who = 0; who < 2; who += 1) {
+      if (random() > 0.015) continue;
+      const [me, foe] = who === 0 ? [brawl.a, brawl.b] : [brawl.b, brawl.a];
+      const toward = foe.centerX() > me.centerX() ? 1 : -1;
+      const dash = random() < 0.35;
+      const intent = dash
+        ? { type: 'dash', x: me.centerX() - toward * (150 + 350 * random()), y: me.centerY() + 120 * (random() - 0.3) }
+        : { type: 'tap', x: me.centerX() - toward * 120 * random(), y: me.centerY() + 250 * (random() - 0.2), power: random() };
+      if (brawl.world.act(who, intent)) acts += 1;
+      if (random() < 0.08) me.stun(0.8);
+    }
+  });
+  check('przepychanka', name, brawl.clash.crossed === 0 && brawl.clash.deepest < LIMITS.contactDepth && acts > 40, `45 s, działań ${acts}, wypadnięć ${falls}; osie skrzyżowane ${brawl.clash.crossed.toFixed(2)} s, najgłębiej ${percent(brawl.clash.deepest, 2)}`);
+  checkSafety('całość w przepychance', name, brawl.worst);
+}
+
+// --- Walka: ciosy, obrona i całe rundy. Zawodnikami gra skrypt (tests/unit/script-player.js). ---
+/** Zawodnik odbity w pionowym lustrze: węzły, stawy, tusz z przypięciami i oczy. */
+function mirrored(fighter) {
+  const flip = (points) => points.map((value, i) => (i % 2 === 0 ? -value : value));
+  const turn = (pins) => pins.map((value, i) => (i % 2 === 1 ? -value : value));
+  return {
+    ...fighter,
+    chains: fighter.chains.map((chain) => ({
+      ...chain,
+      joint: chain.joint && { s: chain.joint.s, d: -chain.joint.d },
+      nodes: flip(chain.nodes),
+      axis: { ...chain.axis, dirX: -chain.axis.dirX, normX: -chain.axis.dirY, normY: -chain.axis.dirX },
+      strokes: chain.strokes.map((stroke) => ({ ...stroke, points: flip(stroke.points), pins: turn(stroke.pins) })),
+      eyes: chain.eyes.map((eye) => ({ ...eye, x: -eye.x, d: -eye.d })),
+    })),
+  };
+}
+
+/** Świat z dwoma zawodnikami ze skryptu; order — którym ziarnem gra który z nich. */
+function scripted(first, second, seeds) {
+  const world = createFightWorld([first, second]);
+  const players = seeds.map((seed, who) => createScriptPlayer(world, who, { random: seeded(seed) }));
+  const events = [];
+  world.subscribe((event) => events.push(event));
+  return {
+    world,
+    events,
+    step() {
+      for (const player of players) player.step();
+      world.update(STEP_MS);
+    },
+  };
+}
+
+for (const [name, first, second] of when('walka', pairs)) {
+  const steps = Math.round((1000 * LIMITS.mirrorS) / STEP_MS);
+  const [one, again] = [scripted(first, second, [5, 50]), scripted(first, second, [5, 50])];
+  const swapped = scripted(mirrored(second), mirrored(first), [50, 5]);
+  for (let i = 0; i < steps; i += 1) for (const duel of [one, again, swapped]) duel.step();
+  const state = ({ world }) => world.fighters.map(({ body }) => [...body.positions]);
+  const same = JSON.stringify([state(one), one.events]) === JSON.stringify([state(again), again.events]);
+  const [here, there] = [state(one), state(swapped)];
+  let gap = 0;
+  here.forEach((positions, who) => positions.forEach((value, i) => (gap = Math.max(gap, Math.abs(value - (i % 2 === 0 ? -1 : 1) * there[1 - who][i])))));
+  gap /= first.size;
+  const outline = (events, turned) => events.map(({ type, victim, time, damage = 0 }) => `${type} ${turned ? 1 - victim : victim} ${time.toFixed(3)} ${damage.toFixed(4)}`).sort().join('; ');
+  const equal = outline(one.events, false) === outline(swapped.events, true);
+  check('powtarzalność i zamiana stron', name, same && equal && gap < LIMITS.mirrorGap && one.events.length > 0, `druga walka ${same ? 'identyczna' : 'INNA'}, lustrzana różni się o ${gap.toExponential(0)} wielkości, zdarzenia ${equal ? 'te same' : 'INNE'} (${one.events.length} w ${LIMITS.mirrorS} s)`);
+}
+
+/** Zawodnik wykonuje działanie w stronę stojącego przeciwnika; oddaje zdarzenia i świat po podanym czasie. */
+function strike(first, second, act, defend = () => {}, seconds = 1) {
+  const world = createFightWorld([first, second]);
+  const [a, b] = world.fighters;
+  const reach = (fighter, side) => Math.max(...fighter.chains.flatMap(({ nodes, radii }) => radii.map((radius, i) => side * nodes[2 * i] + radius)));
+  const distance = reach(first, 1) + reach(second, -1) + 0.15 * first.size;
+  a.body.place(-distance / 2, 0);
+  b.body.place(distance / 2, 0);
+  const events = [];
+  world.subscribe((event) => events.push(event));
+  for (let i = 0; i < 60; i += 1) world.update(STEP_MS);
+  act(world, a.body);
+  const until = world.time() + seconds;
+  while (world.time() < until) {
+    defend(world);
+    world.update(STEP_MS);
+  }
+  return { world, events, a, b };
+}
+const dashWith = (pull) => (world, body) => world.act(0, { type: 'dash', x: body.centerX() - pull * body.size, y: body.centerY() });
+const tapWith = (power) => (world, body) => world.act(0, { type: 'tap', x: body.centerX() - 0.3 * body.size, y: body.centerY() + 0.1 * body.size, power });
+
+for (const [name, fighter] of when('walka', bodies)) {
+  // Średnia po wszystkich przeciwnikach, bez mnożnika za głowę: pojedynczy cios zależy od tego, która część trafi.
+  const average = (act) => {
+    const damages = bodies.map(([, rival]) => {
+      const hit = strike(fighter, rival, act).events.find(({ type }) => type === 'hit');
+      return hit === undefined ? 0 : hit.damage / (hit.head ? FIGHT_CONFIG.hits.headFactor : 1);
+    });
+    return damages.reduce((sum, damage) => sum + damage, 0) / damages.length;
+  };
+  const { minPull, maxPull } = FIGHT_CONFIG.controls.dash;
+  const taps = [0, 1].map((power) => average(tapWith(power)));
+  const dashes = [1.01 * minPull, (minPull + maxPull) / 2, maxPull].map((pull) => average(dashWith(pull)));
+  const grows = taps[0] < taps[1] && dashes[0] < dashes[1] && dashes[1] < dashes[2] && taps[1] < dashes[2];
+  check('obrażenia rosną z prędkością', name, grows, `stuknięcie ${taps.map((value) => percent(value)).join(' i ')}, szarża ${dashes.map((value) => percent(value)).join(', ')} życia`);
+}
+
+for (const [name, first, second] of when('walka', pairs)) {
+  const { parryS } = FIGHT_CONFIG.controls.guard;
+  const act = dashWith(FIGHT_CONFIG.controls.dash.maxPull);
+  const [hit] = strike(first, second, act).events;
+  /** Obrona naciśnięta o tyle od chwili ciosu (ujemne — przed nim), dostarczona delay sekund później. */
+  const guarded = (press, delay) => {
+    let sent = false;
+    const { events, b } = strike(first, second, act, (world) => {
+      if (sent || world.time() < hit.time + press + delay) return;
+      sent = true;
+      world.act(1, { type: 'guard', down: true, seenAt: hit.time + press });
+    });
+    const [last] = events.filter(({ type }) => type !== 'ringout').slice(-1);
+    return last.type === 'parry' ? (b.life() === 1 ? `parowanie${last.late ? ' wstecz' : ''}` : 'BŁĄD') : last.blocked ? 'blok' : 'cios';
+  };
+  const cases = [
+    // Tuż przy granicach okna: dziesiąta jego część to dwa i pół kroku symulacji.
+    [-1.1 * parryS, 0, 'blok'],
+    [-0.9 * parryS, 0, 'parowanie'],
+    [-0.1 * parryS, 0, 'parowanie'],
+    [0.1 * parryS, 0, 'cios'],
+    [-1.1 * parryS, 0.25, 'cios'],
+    [-0.9 * parryS, 0.25, 'parowanie wstecz'],
+    [-0.1 * parryS, 0.25, 'parowanie wstecz'],
+    [0.1 * parryS, 0.25, 'cios'],
+    [-0.2 * parryS, 1.5 * FIGHT_CONFIG.controls.guard.rewindS, 'cios'],
+  ];
+  const wrong = cases.filter(([press, delay, wanted]) => guarded(press, delay) !== wanted).map(([press, delay, wanted]) => `${(1000 * press).toFixed(0)} ms, dostawa +${1000 * delay} ms: ${guarded(press, delay)} zamiast ${wanted}`);
+  check('okno parowania i korekta wstecz', name, wrong.length === 0, wrong.length === 0 ? `${cases.length} chwil naciśnięcia wokół ciosu — wynik zgodny z oknem` : wrong.join('; '));
+}
+
+if (when('walka', [true]).length > 0) {
+  const wins = [0, 0];
+  let [draws, endless, knockOuts, seconds] = [0, 0, 0, 0];
+  const rounds = 84;
+  for (let round = 0; round < rounds; round += 1) {
+    const [, fighter] = bodies[round % (bodies.length - 1)]; // bez postaci z 25 częściami: liczy się kilka razy dłużej
+    const { world, events, step } = scripted(fighter, fighter, [1 + 100 * round, 2 + 100 * round]);
+    const lost = () => events.filter(({ type }) => type === 'ko' || type === 'ringout');
+    while (lost().length === 0 && world.time() < 90) step();
+    seconds += world.time();
+    const [loss, second] = lost();
+    if (loss === undefined) endless += 1;
+    else if (second?.since === loss.since) draws += 1;
+    else wins[1 - loss.victim] += 1;
+    if (loss?.type === 'ko') knockOuts += 1;
+  }
+  const share = wins[0] / (wins[0] + wins[1]);
+  const [low, high] = LIMITS.sideShare;
+  check('strona areny', `${rounds} rund równych`, share > low && share < high && endless === 0, `lewa wygrała ${wins[0]}, prawa ${wins[1]}, remis ${draws}, bez końca ${endless}; nokautem ${percent(knockOuts / rounds, 0)}, średnio ${(seconds / rounds).toFixed(1)} s`);
+}
+
+// Dziesięć minut bijatyki razem: po równo na każdą parę, runda za rundą.
+for (const [i, [name, first, second]] of when('walka', pairs).entries()) {
+  const { world, a, b, worst, clash, energy, run } = pair(first, second);
+  const random = seeded(300 + i);
+  const players = [0, 1].map((who) => createScriptPlayer(world, who, { random, pace: 0.5 }));
+  const counts = { hit: 0, parry: 0, ko: 0, ringout: 0 };
+  world.subscribe(({ type }) => (counts[type] += 1));
+  let [top, pause, broken] = [0, 0, false];
+  run(600 / pairs.length, () => {
+    for (const player of players) player.step();
+    top = Math.max(top, energy());
+    if (![a, b].every(({ positions }) => Number.isFinite(positions[0])) || !world.fighters.every(({ life }) => life() >= 0 && life() <= 1)) broken = true;
+    // Nowa runda sekundę po rozstrzygnięciu: znokautowany zdąży upaść.
+    if (world.fighters.some(({ life, isOut }) => life() === 0 || isOut())) pause += 1;
+    if (pause < 125) return;
+    pause = 0;
+    world.reset();
+  });
+  check('bijatyka (razem 10 minut)', name, !broken && clash.crossed === 0 && clash.deepest < LIMITS.contactDepth && top < LIMITS.brawlEnergy && counts.hit > 20, `ciosów ${counts.hit}, parowań ${counts.parry}, nokautów ${counts.ko}, wypadnięć ${counts.ringout}; energia do ${top.toFixed(1)}, osie skrzyżowane ${clash.crossed.toFixed(2)} s, najgłębiej ${percent(clash.deepest, 2)}`);
+  checkSafety('całość w bijatyce', name, worst);
+}
+
+// --- Koszt klatki w starciu: dwaj jednakowi zawodnicy szarżują na siebie bez przerwy. ---
+for (const [name, fighter] of when('koszt', bodies)) {
+  const world = createFightWorld([fighter, fighter]);
+  const [a, b] = world.fighters.map(({ body }) => body);
+  let total = 0;
+  const frames = 540;
+  for (let i = -120; i < frames; i += 1) {
+    if (i % 60 === 0) {
+      world.reset();
+      a.launch(dashSpeed * fighter.size, -300);
+      b.launch(-dashSpeed * fighter.size, -300);
+    }
+    const start = performance.now();
+    world.update(FRAME_MS);
+    if (i >= 0) total += performance.now() - start; // wcześniej rozgrzewka: pomiar zoptymalizowanego kodu
+  }
+  check('koszt klatki w starciu', name, total / frames < LIMITS.physicsMs, `fizyka ${(total / frames).toFixed(2)} ms`);
 }
 
 check('wartości nieskończone', 'wszystkie przebiegi', repairs === 0, `napraw w całym teście: ${repairs}`);

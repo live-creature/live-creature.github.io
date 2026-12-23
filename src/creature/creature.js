@@ -33,6 +33,8 @@
 // Wersja 9 (E12-05, D-32): scena z podłogą. Stworek zaczyna w miejscu z rysunku i spada na pas podłoża na dole sceny;
 // podłoga ma to samo miejsce ekranu przy każdej wielkości i jest ta sama w lustrze gościa, które wylicza ją z kadru.
 // Górę pasa silnik pisze kontenerowi w zmiennej CSS --ground-top (render/scene-ground.js), a rysuje go styl strony.
+// Wersja 10 (E14-02): fazy kroku ciała — prepare, begin, settle, finish — dla właściciela, który prowadzi kilka ciał
+// naraz (świat walki): zderzenie zawodników wchodzi między przebiegi poprawek. step() i ruch stworka bez zmian.
 
 import { createCanvas, sheetScale } from '../drawing/canvas.js';
 import { logger } from '../utils/logger.js';
@@ -78,7 +80,7 @@ export { createMirror as createCreatureMirror } from './mirror.js';
 
 /**
  * Ciało wspólnego silnika (K-3 wersja 8, D-23): createBody({ size, chains }, changes) ze step / poke / setGround —
- * opis w body.js. Bez sceny i bez pętli: rysuje i krokuje je właściciel.
+ * opis w body.js. Bez sceny i bez pętli: rysuje i krokuje je właściciel, całym krokiem albo jego fazami (wersja 10).
  */
 export { createBody } from './body.js';
 

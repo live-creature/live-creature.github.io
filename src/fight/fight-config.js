@@ -80,6 +80,22 @@ export const FIGHT_CONFIG = Object.freeze({
     straightFull: 0.35,
     // Najkrótszy łańcuch: część narysowana kropką też ma kierunek (węzły w jednym miejscu dałyby NaN w skórze).
     minLength: 0.03,
+    // Długość komórki profilu tuszu wzdłuż osi (ink-profile.js, E14-02), z którego wynika koło mieszczące się
+    // w narysowanym kształcie: z taką dokładnością koło trafia w środek głowy.
+    profileStep: 0.0125,
+    // Węzeł opuszcza równy rozstaw (staje w środku głowy na długiej szyi, przy tępym końcu dłoni), gdy tusz wystaje
+    // wtedy z kształtu kolizji o placeGain mniej albo gdy pole tuszu poza kształtem — długość kresek razy to, jak
+    // daleko wystają, w wielkościach postaci — maleje o placeArea. 1% wielkości to na telefonie około piksela.
+    // Samo drżenie ręki, nawet mocne (±1% wielkości), daje na zwykłej kresce najwyżej 0,7% i pole 0,0022 (pomiar
+    // E14-02 na 200 częściach); dłonie i stopy z obrysu dają 1,2–1,7%, głowy na szyjach 4,1–4,7%, a głowa
+    // z czułkami, które wystają w każdym układzie, tylko 0,5% — ale pole 0,006.
+    placeGain: 0.01,
+    placeArea: 0.004,
+    // Najdłuższy odcinek łańcucha przy przesuniętym węźle to najwyżej tyle najkrótszego. Krzywa skóry liczy styczną
+    // z sąsiednich węzłów, więc bardzo krótki odcinek obok długiego wygina ją (przy stosunku 5 — w pętlę), a tusz
+    // rwie się w zgięciu: przy 4,5 rozejście sąsiednich punktów kreski było dwa razy większe niż przy równych
+    // odcinkach (pomiar E14-02).
+    maxSpanRatio: 2.5,
   }),
   // Masa i promień węzłów z tuszu (fighter-parser.js, E11-02); ruch z tymi wartościami sprawdzony w E12-04.
   body: Object.freeze({
@@ -109,6 +125,24 @@ export const FIGHT_CONFIG = Object.freeze({
     // najmocniejszym stuknięciu.
     body: Object.freeze({ pokeLift: 0.3, pokeSide: 0.75, pokeSpin: 0.1 }),
   }),
+  // Zderzenia zawodników (contacts.js, E14-02). Długości i prędkości w wielkościach postaci.
+  contacts: Object.freeze({
+    // Przebiegi po stykach w każdym przebiegu poprawek ciała. Przy jednym zderzenie szarż zostawiało sploty, które
+    // trzeba było łączyć w strefy (145 z 26 tys. kroków), i rozciągało kończyny o 22%; przy 4 splotów prawie nie ma,
+    // a kończyny rozciągają się o 13% (pomiar E14-02). Kosztuje tylko wtedy, gdy ciała są blisko siebie.
+    iterations: 4,
+    // Zastane nałożenie części (resztka po ciasnym starciu) znika z tą prędkością, bez nadawania ruchu.
+    releaseSpeed: 1,
+    // Ciała skrzyżowane z zewnątrz — postawione jedno na drugim, długie ręce na miejscach startu — rozsuwają się całe
+    // z tą prędkością, aż się rozplączą.
+    partSpeed: 1,
+    // Zapas przy szukaniu styków: tyle mogą jeszcze przesunąć części poprawki tego podkroku. Gdy przesuną dalej, koniec
+    // podkroku szuka styków od nowa, więc mniejszy zapas nie przepuszcza niczego, a przy 0,04 dwie postacie
+    // z 25 częściami kosztowały w starciu o jedną czwartą więcej (pomiar E14-02).
+    reach: 0.02,
+    // Styk bliższy niż tyle jest mierzony w każdym przebiegu po stykach, dalszy tylko w pierwszym.
+    nearGap: 0.0025,
+  }),
   // Sterowanie (controls.js, E13): zamiary gracza zamienione na ruch jego zawodnika. Długości w wielkościach postaci,
   // czasy w sekundach. Wartości wstępne z pomiaru E13-01 na sześciu zawodnikach; odczucie stroi się w piaskownicy.
   controls: Object.freeze({
@@ -123,6 +157,9 @@ export const FIGHT_CONFIG = Object.freeze({
       // tego nie ma — gęste stukanie składałoby się na lot bez końca.
       weakPush: 0.2,
     }),
+    // Stuknięcie i szarża uderzają tylko wtedy, gdy była na nie co najmniej taka część potrzebnej energii: słabsze
+    // porusza zawodnika, ale nie rani, choćby kilka takich złożyło się na zwykłą prędkość (hits.js).
+    strikeShare: 0.5,
     tap: Object.freeze({
       // Stuknięcie działa, gdy palec jest w zawodniku albo najwyżej tyle od jego sylwetki: na telefonie postać ma
       // ok. 120 pikseli, a palec zasłania jej trzecią część — trzeba móc stuknąć obok.
@@ -140,7 +177,7 @@ export const FIGHT_CONFIG = Object.freeze({
       // (pomiar E13-02). Naładowane daje o szóstą część więcej ruchu za tę samą energię: przytrzymanie ma się opłacać.
       minCost: 0.5,
       maxCost: 0.8,
-      // Tyle kończyna najbliższa stuknięciu jest „uderzająca” (ciosy: E14) — mniej więcej czas susa do przeciwnika.
+      // Tyle po stuknięciu ręce i nogi są „uderzające” (hits.js) — mniej więcej czas susa do przeciwnika.
       strikeS: 0.5,
     }),
     // Szarża (E13-03): proca zaczepiona na zawodniku. Naciąg to odległość palca od środka masy, a całe ciało dostaje
@@ -162,7 +199,7 @@ export const FIGHT_CONFIG = Object.freeze({
       minCost: 0.6,
       maxCost: 0.9,
       cooldownS: 1.5,
-      // Tyle po wystrzale ręce i nogi są „uderzające”, a zawodnik „w szarży” (mnożnik ciosu: E14) — czas lotu
+      // Tyle po wystrzale ręce i nogi są „uderzające”, a zawodnik „w szarży” (mocniejszy cios: dashFactor) — czas lotu
       // na pełnym naciągu.
       strikeS: 0.6,
     }),
@@ -177,11 +214,52 @@ export const FIGHT_CONFIG = Object.freeze({
       // Przerwa po obronie, w której nic nie sparowano: przez tyle sekund nie da się jej włączyć znowu. Bez niej
       // parowanie dałoby się powtarzać bez ryzyka.
       recoverS: 0.5,
+      // Korekta wstecz (hits.js, §3.6): obrona, którą gość nacisnął, zanim zobaczył cios, a która dotarła po nim, działa
+      // jeszcze tyle sekund. Lustro jest 240–310 ms za hostem (pomiar E6-07), do tego droga zamiaru. O tyle później
+      // walka ogłasza też nokaut, bo ostatni cios również może zostać sparowany.
+      rewindS: 0.4,
     }),
+  }),
+  // Ciosy i życie (hits.js, E14-03). Życie i obrażenia są częściami pełnego życia, prędkości — w wielkościach postaci na
+  // sekundę. Wartości wstępne: wyważa je E18.
+  hits: Object.freeze({
+    // Prędkość zbliżania, od której dotknięcie jest ciosem. Stuknięcie bez energii dochodzi do 0,26, a zwykłe krótkie
+    // ma w medianie 1,0, pełne 2,0, szarża 2,3–2,9 (pomiar E14-03 na siedmiu postaciach).
+    minSpeed: 0.4,
+    // Obrażenia na jednostkę prędkości: pełne stuknięcie zabiera ok. 12% życia, krótkie 6%, a pełna szarża 21%, więc
+    // runda to ok. 5 pełnych szarż albo 8 pełnych stuknięć.
+    damagePerSpeed: 0.06,
+    // Głowa boli bardziej, a szarża jest droga i ma przerwę, więc jej cios jest mocniejszy, niż wynika z prędkości.
+    headFactor: 1.5,
+    dashFactor: 1.2,
+    // Granica jednego ciosu: rozpędzony spadaniem albo cudzym ciosem nie nokautuje od razu.
+    maxDamage: 0.4,
+    // Odrzut trafionego: dodatkowa prędkość na jednostkę prędkości ciosu i najniższy łuk stojącego (jak w szarży).
+    // Samo zderzenie pełnej szarży przesuwa trafionego o pół wielkości postaci, z odrzutem 0,5 — o całą, ale wtedy
+    // trzy czwarte rund kończyło się wypadnięciem; przy 0,25 — sześć na dziesięć (pomiar E14-03, skrypt pilnujący
+    // krawędzi). Życie i krawędź mają się liczyć obie (D-26).
+    push: Object.freeze({ perSpeed: 0.3, lift: 0.3 }),
+    // Ogłuszenie: od takich obrażeń (bez bloku) i na tyle sekund na jednostkę obrażeń. Krótkie stuknięcie nie ogłusza,
+    // pełne na 0,3 s, szarża na pół. W rundach ze skryptu ogłuszony jest ktoś przez 10–15% czasu, najdłużej 1,7 s.
+    stun: Object.freeze({ minDamage: 0.1, perDamage: 2.5, maxS: 0.6 }),
+    // Zatrzymanie walki w chwili ciosu: sekundy na jednostkę zabranego życia.
+    pause: Object.freeze({ perDamage: 0.4, maxS: 0.1 }),
+    // Blok: tyle zostaje z obrażeń i z odrzutu; ogłuszenia nie ma.
+    block: Object.freeze({ damage: 0.25, push: 0.3 }),
+    // Parowanie: atakujący odskakuje z tą prędkością, ogłuszony na tyle sekund, a walka staje na chwilę.
+    parry: Object.freeze({ push: 1.5, stunS: 1, pauseS: 0.1 }),
   }),
   scene: Object.freeze({
     // Atrament postaci, gdy kontener sceny nie ma zmiennej CSS --ink — jak w scenie stworka.
     fallbackInk: '#1b1d22',
+    // Atrament zawodników na arenie (E14-01): kolor gracza, w kolejności miejsc startu; w tym kolorze są też jego
+    // obręcz obrony i linia celowania. Pomarańczowy i niebieski różnią się także przy zaburzeniach widzenia czerwieni
+    // i zieleni, a każdy ma kontrast co najmniej 3:1 zarówno na papierze kartki, jak i na ciemnej scenie aplikacji —
+    // jedna para na oba tła. Podgląd pozy z rysunku zostaje w atramencie sceny.
+    fighterInks: Object.freeze(['#d55e00', '#1f77d0']),
+    // Zawodnik z gotowymi oczami rysuje się na własnej warstwie (fight-scene.js), a na płótno trafia jej wycinek:
+    // ramka tuszu powiększona o tyle pikseli płótna — zapas na wygładzone krawędzie kresek.
+    layerPadPx: 2,
     // Wolne miejsce wokół postaci w podglądzie pozy z rysunku, w wielkościach postaci.
     margin: 0.12,
     // Krycie tuszu pod rentgenem: rysunek zostaje widoczny, a szkielet jest na wierzchu.
@@ -197,6 +275,10 @@ export const FIGHT_CONFIG = Object.freeze({
     // Pierścień ładowania stuknięcia przy palcu (E13-05): blady tor i łuk, który domyka się z siłą. Rozmiary
     // w pikselach ekranu (CSS), bo pierścień ma wystawać spod palca tak samo na telefonie i na komputerze.
     charge: Object.freeze({ radiusPx: 34, linePx: 5, trackAlpha: 0.2, alpha: 0.85 }),
+    // Ślad ciosu (E14-03): promienie w kolorze atakującego, które przez lifeS sekund uciekają od miejsca trafienia i bledną,
+    // a przy parowaniu obręcz w kolorze broniącego się. Zasięg w wielkościach postaci: najmniejszy i dodatek na całe
+    // zabrane życie, więc mocny cios widać z daleka. Grubości w jednostkach areny.
+    impact: Object.freeze({ lifeS: 0.3, rays: 8, reach: 0.18, perDamage: 0.8, line: 9, alpha: 0.95, parryReach: 0.4 }),
     // Obręcz obrony wokół zawodnika (E13-05): promień w wielkościach postaci, grubości w jednostkach areny. W oknie
     // parowania jest gruba i mocna — trwa ułamek sekundy, więc ma być widać, że się otworzyło — a w bloku cieńsza.
     guard: Object.freeze({ radius: 0.6, parryLine: 14, parryAlpha: 0.9, blockLine: 8, blockAlpha: 0.55 }),

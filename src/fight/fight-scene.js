@@ -7,9 +7,16 @@
 // liczy ta sama funkcja co sterowanie (controls.js), więc strzałka pokazuje wystrzał przy pełnej energii — i blednie,
 // gdy szarża teraz tak nie wystrzeli (przerwa, obrona, ogłuszenie, za mało energii). Tak samo pierścień
 // ładowania stuknięcia przy palcu (E13-05): wejście podaje miejsce i chwilę naciśnięcia, a siłę liczy krzywa
-// sterowania. Obręcz obrony wokół zawodnika scena bierze wprost ze stanu jego sterowania.
+// sterowania. Obręcz obrony wokół zawodnika scena bierze wprost ze stanu jego sterowania, a ślad ciosu i parowania — ze
+// zdarzeń świata (K-6). Ślad gaśnie na zegarze ekranu, a nie gry: po ciosie walka na chwilę staje i właśnie wtedy ma
+// być widać, gdzie trafił.
 // Postacie rysuje skóra zawodnika (fighter-skin.js) rendererem stworka, więc kreski i oczy wyglądają jak w Zabawie.
-// Scena nic nie wie o kartce ani o zasadach walki. Jeden z modułów Pojedynku z prawem do DOM (§3.6).
+// Na arenie każdy zawodnik ma kolor swojego gracza (E14-01), a w tym kolorze także obręcz obrony i linię celowania.
+// Gotowe oko to otwór w tuszu: renderer wycina go z tego, co już jest na płótnie — na arenie byłby to także tusz
+// drugiego zawodnika i platforma. Zawodnik z gotowymi oczami rysuje się więc na własnej warstwie (płótno pomocnicze),
+// a na płótno sceny trafia gotowy wycinek z jego ramką tuszu: otwór wycina tylko jego tusz i widać przez niego to,
+// co jest za nim. Renderer zostaje wspólny z Zabawą, a zawodnik bez gotowych oczu rysuje się wprost, bez warstwy.
+// Scena nic nie wie o kartce ani o zasadach walki — pokazuje to, co świat ogłosił. Jeden z modułów Pojedynku z prawem do DOM (§3.6).
 
 import { createCreatureRenderer } from '../creature/render/creature-renderer.js';
 import { applySheetTransform, createCanvas, sceneToSheet, sheetScale } from '../drawing/canvas.js';
@@ -33,7 +40,8 @@ import { drawXray } from './fighter-xray.js';
  *   world: () => ReturnType<typeof import('./fight-world.js').createFightWorld> | null,
  *   pokeTarget: (clientX: number, clientY: number) => { x: number, y: number } | null,
  *   destroy: () => void,
- * }} show — zawodnik w pozie z rysunku zamiast tego, co było, null — pusta scena; watch — świat walki w ruchu: scena
+ * }} show — zawodnik w pozie z rysunku zamiast tego, co było, w atramencie sceny, null — pusta scena; watch — świat
+ *   walki w ruchu, zawodnicy w kolorach graczy (scene.fighterInks, w kolejności miejsc startu): scena
  *   przesuwa go o czas każdej klatki, aż do następnego show, watch albo destroy; setXray — rentgen: szkielet
  *   w kolorach części na przygaszonym rysunku; setAim — linia celowania szarży zawodnika o tym numerze: miejsce palca
  *   w jednostkach areny (z pokeTarget) albo null — koniec celowania; rysuje się tylko na arenie, a nowy widok ją
@@ -48,8 +56,16 @@ export function createFightScene(container, { config = FIGHT_CONFIG, onFrame = (
   const style = {
     color: getComputedStyle(container).getPropertyValue('--ink').trim() || config.scene.fallbackInk,
   };
-  /** @type {Array<{ fighter: object, skin: object, renderer: object }>} postacie na scenie */
+  // Kolory graczy jako gotowe style dla renderera — raz, nie w klatce.
+  const inks = config.scene.fighterInks.map((color) => ({ color }));
+  /**
+   * @type {Array<{ fighter: object, skin: object, renderer: object, ink: { color: string }, holes: boolean }>}
+   *   postacie na scenie; ink — styl atramentu tej postaci, holes — ma gotowe oczy, czyli otwory w tuszu
+   */
   let actors = [];
+  let layer = null; // płótno pomocnicze zawodnika z gotowymi oczami; powstaje, gdy pierwszy raz jest potrzebne
+  let layerCtx = null;
+  const inkBox = { minX: 0, minY: 0, maxX: 0, maxY: 0 }; // ramka tuszu rysowanej postaci, w jednostkach areny
   let frame = null; // kadr wpisany w scenę, w jednostkach areny
   let world = null;
   let frameRequest = 0;
@@ -65,17 +81,25 @@ export function createFightScene(container, { config = FIGHT_CONFIG, onFrame = (
   let charging = false; // czy gracz ładuje stuknięcie
   const charge = { x: 0, y: 0, since: 0 }; // gdzie jest palec i kiedy nacisnął (zegar klatek, ms)
   let frameTime = 0; // chwila bieżącej klatki na zegarze ekranu, ms
+  // Ślady ciosów: stała pula, najstarszy ustępuje nowemu. Obaj trafiają się naraz, więc bywa ich kilka.
+  const impacts = Array.from({ length: 4 }, () => ({ x: 0, y: 0, reach: 0, since: -Infinity, color: '', isParry: false }));
+  let nextImpact = 0;
+  let stopListening = null; // wypisanie się ze zdarzeń oglądanego świata
 
   const canvas = createCanvas(container, {
     draw(ctx, size) {
       if (frame === null) return;
       if (world !== null) drawPlatform(ctx, size);
+      const inkAlpha = xray ? config.scene.inkUnderXray : 1;
       for (let i = 0; i < actors.length; i += 1) {
-        const { fighter, skin, renderer } = actors[i];
-        ctx.save();
-        if (xray) ctx.globalAlpha = config.scene.inkUnderXray;
-        renderer.draw(ctx, size);
-        ctx.restore();
+        const { fighter, skin, renderer, holes } = actors[i];
+        // W podglądzie pozy postać jest na płótnie sama, więc otwór oka nie ma czego zepsuć — warstwa tylko na arenie.
+        if (!(world !== null && holes && drawThroughLayer(ctx, size, actors[i], inkAlpha))) {
+          ctx.save();
+          ctx.globalAlpha = inkAlpha;
+          renderer.draw(ctx, size);
+          ctx.restore();
+        }
         if (!xray) continue;
         enterArena(ctx, size);
         drawXray(ctx, fighter, skin.chains, config.xray);
@@ -83,10 +107,53 @@ export function createFightScene(container, { config = FIGHT_CONFIG, onFrame = (
       }
       if (world === null) return;
       drawGuards(ctx, size);
+      drawImpacts(ctx, size);
       if (aiming) drawAim(ctx, size);
       if (charging) drawCharge(ctx, size);
     },
   });
+
+  /**
+   * Rysuje postać na warstwie i przenosi na płótno sceny wycinek z jej ramką tuszu, piksel w piksel. Wycinek zamiast
+   * całej warstwy, bo postać zajmuje kilka procent płótna, a czyszczenie i przenoszenie całego ekranu w każdej klatce
+   * byłoby na telefonie kosztem bez pożytku. Co zostaje na warstwie poza wycinkiem, nigdy nie trafia na scenę.
+   * @returns {boolean} false — przeglądarka nie dała warstwy i postać trzeba narysować wprost
+   */
+  function drawThroughLayer(ctx, size, actor, alpha) {
+    const target = ctx.canvas;
+    if (layer === null) {
+      layer = document.createElement('canvas');
+      layerCtx = layer.getContext('2d');
+    }
+    if (layerCtx === null) return false;
+    // Przypisanie rozmiaru czyści płótno i zwalnia jego pamięć, więc tylko przy rzeczywistej zmianie.
+    if (layer.width !== target.width) layer.width = target.width;
+    if (layer.height !== target.height) layer.height = target.height;
+    // Ramka tuszu w pikselach płótna: to samo przejście, które ustawia renderer (kadr wpisany w scenę), i skala bufora.
+    actor.skin.inkBounds(inkBox);
+    const scale = sheetScale(frame, size);
+    const perCssX = target.width / size.width;
+    const perCssY = target.height / size.height;
+    const originX = (size.width - frame.width * scale) / 2 - frame.x * scale;
+    const originY = (size.height - frame.height * scale) / 2 - frame.y * scale;
+    const pad = config.scene.layerPadPx;
+    const left = Math.max(0, Math.floor((originX + inkBox.minX * scale) * perCssX) - pad);
+    const top = Math.max(0, Math.floor((originY + inkBox.minY * scale) * perCssY) - pad);
+    const width = Math.min(target.width, Math.ceil((originX + inkBox.maxX * scale) * perCssX) + pad) - left;
+    const height = Math.min(target.height, Math.ceil((originY + inkBox.maxY * scale) * perCssY) + pad) - top;
+    // Postać poza płótnem albo bez skończonych punktów: nie ma czego rysować.
+    if (!(width > 0 && height > 0)) return true;
+    layerCtx.setTransform(1, 0, 0, 1, 0, 0);
+    layerCtx.clearRect(left, top, width, height);
+    layerCtx.setTransform(perCssX, 0, 0, perCssY, 0, 0);
+    actor.renderer.draw(layerCtx, size);
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(layer, left, top, width, height, left, top, width, height);
+    ctx.restore();
+    return true;
+  }
 
   /** Odtąd rysowanie w jednostkach areny, aż do ctx.restore(). */
   function enterArena(ctx, size) {
@@ -120,7 +187,7 @@ export function createFightScene(container, { config = FIGHT_CONFIG, onFrame = (
     const fromX = body.centerX();
     const fromY = body.centerY();
     enterArena(ctx, size);
-    ctx.strokeStyle = style.color;
+    ctx.strokeStyle = actors[aim.index].ink.color;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.globalAlpha = bandAlpha;
@@ -158,11 +225,53 @@ export function createFightScene(container, { config = FIGHT_CONFIG, onFrame = (
       const state = controls.guard();
       if (state === 'none' || isOut()) continue;
       enterArena(ctx, size);
-      ctx.strokeStyle = style.color;
+      ctx.strokeStyle = actors[i].ink.color;
       ctx.globalAlpha = state === 'parry' ? parryAlpha : blockAlpha;
       ctx.lineWidth = state === 'parry' ? parryLine : blockLine;
       ctx.beginPath();
       ctx.arc(body.centerX(), body.centerY(), radius * body.size, 0, 2 * Math.PI);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  /** Zapamiętuje ślad ciosu albo parowania do pokazania od bieżącej klatki. */
+  function markImpact(event) {
+    if (event.type !== 'hit' && event.type !== 'parry') return;
+    const isParry = event.type === 'parry';
+    const { reach, perDamage, parryReach } = config.scene.impact;
+    const { fighter } = actors[event.attacker];
+    const mark = impacts[nextImpact];
+    nextImpact = (nextImpact + 1) % impacts.length;
+    mark.x = event.x;
+    mark.y = event.y;
+    mark.reach = fighter.size * (isParry ? parryReach : reach + perDamage * event.damage);
+    mark.since = frameTime;
+    mark.color = actors[isParry ? event.victim : event.attacker].ink.color;
+    mark.isParry = isParry;
+  }
+
+  /** Ślady ciosów: promienie albo obręcz, które rosną i bledną. */
+  function drawImpacts(ctx, size) {
+    const { lifeS, rays, line, alpha } = config.scene.impact;
+    for (let k = 0; k < impacts.length; k += 1) {
+      const { x, y, reach, since, color, isParry } = impacts[k];
+      const age = (frameTime - since) / (1000 * lifeS);
+      if (!(age >= 0 && age < 1)) continue;
+      enterArena(ctx, size);
+      ctx.strokeStyle = color;
+      ctx.lineCap = 'round';
+      ctx.lineWidth = line;
+      ctx.globalAlpha = alpha * (1 - age * age);
+      ctx.beginPath();
+      if (isParry) ctx.arc(x, y, reach * (0.4 + 0.6 * age), 0, 2 * Math.PI);
+      for (let i = 0; i < (isParry ? 0 : rays); i += 1) {
+        const angle = (2 * Math.PI * (i + 0.5)) / rays;
+        const inner = reach * (0.35 + 0.55 * age);
+        const outer = reach * (0.75 + 0.25 * age);
+        ctx.moveTo(x + inner * Math.cos(angle), y + inner * Math.sin(angle));
+        ctx.lineTo(x + outer * Math.cos(angle), y + outer * Math.sin(angle));
+      }
       ctx.stroke();
       ctx.restore();
     }
@@ -189,16 +298,19 @@ export function createFightScene(container, { config = FIGHT_CONFIG, onFrame = (
     ctx.restore();
   }
 
-  function actorOf(fighter, skin = createFighterSkin(fighter)) {
-    const renderer = createCreatureRenderer({ ...frame, strokes: skin.strokes, style, eyes: skin.eyes, frame });
-    return { fighter, skin, renderer };
+  function actorOf(fighter, skin, ink) {
+    const renderer = createCreatureRenderer({ ...frame, strokes: skin.strokes, style: ink, eyes: skin.eyes, frame });
+    return { fighter, skin, renderer, ink, holes: skin.eyes.some((eye) => eye.strokeIndex < 0) };
   }
 
   function runFrame(time) {
     frameRequest = requestAnimationFrame(runFrame);
-    world.update(lastFrameTime === 0 ? 0 : time - lastFrameTime); // pierwsza klatka nie ma poprzedniej
+    const elapsed = lastFrameTime === 0 ? 0 : time - lastFrameTime; // pierwsza klatka nie ma poprzedniej
     lastFrameTime = time;
-    frameTime = time;
+    frameTime = time; // przed krokiem świata: zdarzenia z tej klatki mają jej chwilę
+    const current = world;
+    current.update(elapsed);
+    if (world !== current) return; // słuchacz zdarzenia przełączył widok albo zniszczył scenę
     for (let i = 0; i < actors.length; i += 1) {
       world.show(i, actors[i].skin);
       actors[i].skin.pose();
@@ -212,6 +324,9 @@ export function createFightScene(container, { config = FIGHT_CONFIG, onFrame = (
     cancelAnimationFrame(frameRequest);
     frameRequest = 0;
     lastFrameTime = 0;
+    stopListening?.();
+    stopListening = null;
+    for (const mark of impacts) mark.since = -Infinity;
     world = null;
     actors = [];
     frame = null;
@@ -226,7 +341,7 @@ export function createFightScene(container, { config = FIGHT_CONFIG, onFrame = (
       if (fighter !== null) {
         const skin = createFighterSkin(fighter);
         frame = frameOf(skin.strokes, fighter.size * config.scene.margin);
-        actors = [actorOf(fighter, skin)];
+        actors = [actorOf(fighter, skin, style)];
       }
       canvas.requestRedraw();
     },
@@ -235,7 +350,8 @@ export function createFightScene(container, { config = FIGHT_CONFIG, onFrame = (
       clear();
       world = next;
       frame = world.arena.view;
-      actors = world.fighters.map(({ fighter }) => actorOf(fighter));
+      actors = world.fighters.map(({ fighter }, i) => actorOf(fighter, createFighterSkin(fighter), inks[i % inks.length]));
+      stopListening = world.subscribe(markImpact);
       frameRequest = requestAnimationFrame(runFrame);
     },
     setXray(visible) {
@@ -274,6 +390,10 @@ export function createFightScene(container, { config = FIGHT_CONFIG, onFrame = (
       destroyed = true;
       clear();
       canvas.destroy();
+      // Bufor warstwy ma rozmiar płótna sceny; zerowy rozmiar zwalnia go od razu, bez czekania na odśmiecanie.
+      if (layer !== null) layer.width = layer.height = 0;
+      layer = null;
+      layerCtx = null;
     },
   };
 }

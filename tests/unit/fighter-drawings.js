@@ -136,5 +136,19 @@ const fourArmsFourLegs = drawingOf(
   ...eyes(500, 220),
 );
 
+/**
+ * Długa szyja (E14-02): głowa daleko od tułowia, szyja i koło osobnymi kreskami. Poza listą FIGHTER_DRAWINGS, bo ta
+ * jest też listą przykładów piaskownicy; środek głowy to (500, 310), promień 90.
+ */
+export const LONG_NECK = drawingOf(
+  ['spine', line(500, 700, 500, 1000)],
+  ['head', line(500, 700, 500, 400)],
+  ['head', oval(500, 310, 90)],
+  ['arm', line(500, 760, 330, 900)],
+  ['arm', line(500, 760, 670, 900)],
+  ['leg', line(500, 1000, 400, 1300)],
+  ['leg', line(500, 1000, 600, 1300)],
+);
+
 /** Rysunki, z których powstaje zawodnik, i rysunek z oderwaną ręką — ten kończy się odmową. */
 export const FIGHTER_DRAWINGS = Object.freeze({ stickman, squat, longArms, noArms, dragon, fourArmsFourLegs, detachedArm });

@@ -1,5 +1,5 @@
 // Testy sterowania (E13-01): stuknięcie odpycha własnego zawodnika od palca — także obok ciała, w zasięgu — z siłą
-// z czasu przytrzymania; impuls dostaje najbliższa część, a najbliższa ręka albo noga jest przez chwilę uderzająca.
+// z czasu przytrzymania; impuls dostaje najbliższa część, a ręce i nogi są przez chwilę uderzające (E14-03).
 // Energia (E13-02): działanie kosztuje, energia wraca z czasem, a bez niej stuknięcie jest słabe — latać się nie da.
 // Szarża (E13-03): proca od palca, wystrzał zamiast dotychczasowego ruchu, duży koszt, przerwa i uderzające kończyny.
 // Obrona (E13-04): okno parowania, blok z kosztem energii i bez ruchu, przerwa po nietrafionej obronie.
@@ -21,8 +21,10 @@ const STEP_MS = CREATURE_CONFIG.physics.stepMs;
 const SIZE = FIGHT_CONFIG.arena.fighterSize;
 const { tap: TAP } = FIGHT_CONFIG.controls;
 
+// Czas gry, a nie liczba wywołań: po ciosie walka na chwilę staje (E14-03).
 const run = (world, seconds) => {
-  for (let i = 0; i < Math.round((seconds * 1000) / STEP_MS); i += 1) world.update(STEP_MS);
+  const steps = Math.round((seconds * 1000) / STEP_MS);
+  for (let done = 0; done < steps; ) done += world.update(STEP_MS);
 };
 
 /** Zawodnik stojący spokojnie na środku platformy. */
@@ -142,47 +144,54 @@ test('impuls rozkłada się wokół najbliższej części: to ona rusza pierwsza
   }
 });
 
-test('najbliższa ręka albo noga jest przez chwilę uderzająca; głowa i kręgosłup nigdy', () => {
-  const { world, body, controls } = standing(stickman);
-  const striking = () => stickman.chains.map((_, chain) => controls.striking(chain));
-  const arms = stickman.chains.flatMap(({ role }, chain) => (role === 'arm' ? [chain] : []));
-  const hand = (chain) => body.chains[chain].positions.slice(-2);
-  assert.deepEqual(striking(), stickman.chains.map(() => false), 'przed stuknięciem żadna');
-
-  const [x, y] = hand(arms[0]);
-  const outward = Math.sign(x - body.centerX());
-  assert.equal(world.act(0, { type: 'tap', x: x + outward * 0.05 * SIZE, y }), true);
-  assert.deepEqual(striking(), stickman.chains.map((_, chain) => chain === arms[0]));
-  run(world, TAP.strikeS - 2 * (STEP_MS / 1000));
-  assert.equal(controls.striking(arms[0]), true, 'trwa przez strikeS');
-  run(world, 4 * (STEP_MS / 1000));
-  assert.deepEqual(striking(), stickman.chains.map(() => false), 'i mija');
-
-  // Dwa stuknięcia przy dwóch dłoniach: obie ręce naraz.
-  for (const arm of arms) world.act(0, { type: 'tap', x: hand(arm)[0], y: hand(arm)[1] });
-  assert.deepEqual(striking(), stickman.chains.map((_, chain) => arms.includes(chain)));
-  world.reset();
-  assert.deepEqual(striking(), stickman.chains.map(() => false), 'nowe ustawienie zaczyna bez uderzających');
-
-  // Palec przy głowie: impuls dostaje głowa, a uderzająca jest najbliższa kończyna — tu ręka, bez rąk noga.
-  for (const [fighter, role] of [[stickman, 'arm'], [noArms, 'leg']]) {
-    const figure = standing(fighter);
-    const head = fighter.chains.findIndex((chain) => chain.role === 'head');
-    const top = Math.min(...figure.body.chains[head].positions.filter((_, i) => i % 2 === 1));
-    assert.equal(figure.world.act(0, { type: 'tap', x: figure.body.centerX() + 3, y: top - 0.2 * SIZE }), true);
-    const marked = fighter.chains.flatMap((_, chain) => (figure.controls.striking(chain) ? [chain] : []));
-    assert.equal(marked.length, 1);
-    assert.equal(fighter.chains[marked[0]].role, role);
-  }
-
+test('po stuknięciu wszystkie ręce i nogi są przez chwilę uderzające; głowa i kręgosłup nigdy', () => {
   for (const [name, fighter] of FIGHTERS) {
-    const figure = standing(fighter);
-    for (let k = 0; k < 12; k += 1) {
-      const angle = (k * Math.PI) / 6;
-      figure.world.act(0, { type: 'tap', x: figure.body.centerX() + 0.6 * SIZE * Math.cos(angle), y: figure.body.centerY() + 0.6 * SIZE * Math.sin(angle) });
-    }
-    fighter.chains.forEach(({ strikes, role }, chain) => assert.ok(strikes || !figure.controls.striking(chain), `${name}: ${role} ${chain} nie zadaje ciosów`));
+    const { world, body, controls } = standing(fighter);
+    const striking = () => fighter.chains.map((_, chain) => controls.striking(chain));
+    const none = fighter.chains.map(() => false);
+    const limbs = fighter.chains.map(({ role }) => role === 'arm' || role === 'leg');
+    assert.deepEqual(striking(), none, `${name}: przed stuknięciem żadna`);
+    // Palec z boku: uderzają także kończyny po drugiej stronie, bo to nimi zawodnik wpada na przeciwnika.
+    assert.equal(world.act(0, { type: 'tap', x: body.centerX() - 0.3 * SIZE, y: body.centerY() }), true, name);
+    assert.deepEqual(striking(), limbs, name);
+    run(world, TAP.strikeS - 2 * (STEP_MS / 1000));
+    assert.deepEqual(striking(), limbs, `${name}: trwa przez strikeS`);
+    run(world, 4 * (STEP_MS / 1000));
+    assert.deepEqual(striking(), none, `${name}: i mija`);
+    world.act(0, { type: 'tap', x: body.centerX() - 0.3 * SIZE, y: body.centerY() });
+    world.reset();
+    assert.deepEqual(striking(), none, `${name}: nowe ustawienie zaczyna bez uderzających`);
   }
+});
+
+test('numer działania rośnie z każdym stuknięciem i szarżą, a nie z obroną ani odrzuconym zamiarem', () => {
+  const { world, body, controls } = standing(stickman);
+  const near = () => ({ x: body.centerX() - 0.3 * SIZE, y: body.centerY() });
+  assert.equal(controls.attack(), 0);
+  assert.equal(world.act(0, { type: 'tap', ...near() }), true);
+  assert.equal(controls.attack(), 1);
+  assert.equal(world.act(0, { type: 'tap', x: body.centerX() + 3 * SIZE, y: 0 }), false, 'poza zasięgiem');
+  assert.equal(controls.attack(), 1);
+  run(world, 2);
+  // W stronę środka platformy: stuknięcie odrzuciło zawodnika w prawo, a za krawędzią już nie steruje.
+  assert.equal(world.act(0, { type: 'dash', x: body.centerX() + SIZE, y: body.centerY() }), true);
+  assert.equal(controls.attack(), 2);
+  assert.equal(world.act(0, { type: 'dash', x: body.centerX() + SIZE, y: body.centerY() }), false, 'w przerwie');
+  run(world, 2);
+  assert.equal(world.act(0, { type: 'guard', down: true }), true);
+  assert.equal(controls.attack(), 2);
+  world.reset();
+  assert.equal(controls.attack(), 0);
+});
+
+test('stuknięcie w locie szarży to nowe uderzenie, bez jej premii', () => {
+  const { world, body, controls } = standing(stickman);
+  assert.equal(world.act(0, { type: 'dash', x: body.centerX() - 0.75 * SIZE, y: body.centerY() }), true);
+  run(world, 0.05);
+  assert.equal(controls.dashing(), true);
+  assert.equal(world.act(0, { type: 'tap', x: body.centerX() - 0.2 * SIZE, y: body.centerY() }), true);
+  assert.deepEqual([controls.attack(), controls.dashing()], [2, false]);
+  assert.ok(stickman.chains.some((_, chain) => controls.striking(chain)));
 });
 
 test('tylko własny zawodnik: stuknięcie nie rusza przeciwnika, nawet gdy palec jest na nim', () => {
@@ -312,7 +321,7 @@ test('bez energii stuknięcie jest słabe, a nie martwe: na platformie zawodnik 
   assert.ok(Math.abs(weak / usual - weakPush) < 0.05, `słabe stuknięcie daje ${weak / usual} zwykłej prędkości`);
   assert.ok(flight(ground.world, ground.body, 1).rise > 0.003, 'zawodnik drgnął');
 
-  // W powietrzu: ciało nie dostaje prędkości, ale dotknięta część się ugina i jest uderzająca.
+  // W powietrzu: ciało nie dostaje prędkości, ale dotknięta część się ugina. Uderzeniem to nie jest.
   const air = enter(-2 * SIZE);
   for (let i = 0; i < 3; i += 1) air.world.act(0, { type: 'tap', x: air.body.centerX(), y: air.body.centerY() + 0.45 * SIZE, power: 1 });
   assert.equal(air.controls.energy(), 0);
@@ -323,7 +332,11 @@ test('bez energii stuknięcie jest słabe, a nie martwe: na platformie zawodnik 
   const [afterX, afterY] = wholeSpeed(air.body);
   assert.ok(Math.hypot(afterX - speedX, afterY - speedY) < 1e-6, `ciało bez energii nie przyspiesza w locie: ${afterX - speedX}, ${afterY - speedY}`);
   assert.notDeepEqual([...air.body.velocities], still, 'część pod palcem się ugina');
-  assert.ok(stickman.chains.some((_, chain) => air.controls.striking(chain)));
+  run(air.world, TAP.strikeS); // mija uderzanie po stuknięciach, które miały energię
+  const attacks = air.controls.attack();
+  air.world.act(0, { type: 'tap', x: air.body.centerX() - 0.3 * SIZE, y: air.body.centerY(), power: 1 });
+  assert.ok(stickman.chains.every((_, chain) => !air.controls.striking(chain)), 'bez energii kończyny nie uderzają');
+  assert.equal(air.controls.attack(), attacks);
 });
 
 test('stukaniem od dołu nie da się latać: seria w każdym tempie kończy się na platformie, w kadrze', () => {

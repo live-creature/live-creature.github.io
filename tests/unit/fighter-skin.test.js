@@ -145,3 +145,49 @@ test('staw z miejsca na łańcuchu: po zgięciu ciała nasada ręki znajduje si�
     assert.ok(nearest < 12, `${role}: ${nearest.toFixed(1)} od obrysu`);
   }
 });
+
+test('ramka tuszu: obejmuje kreski z grubością, gotowe oczy i spojrzenie, idzie za pozą i jest ciasna', () => {
+  const ready = drawingOf(['spine', line(500, 345, 500, 760)], ['head', oval(500, 260, 85)], ['leg', line(500, 760, 400, 1120)], ['eye-spot', oval(640, 250, 60)]);
+  for (const [name, drawing] of Object.entries({ ...COMPLETE, ready })) {
+    const skin = createFighterSkin(fighterOf(drawing));
+    const box = { minX: 0, minY: 0, maxX: 0, maxY: 0 };
+    const holds = (x, y, reach, what) =>
+      assert.ok(x - reach >= box.minX && x + reach <= box.maxX && y - reach >= box.minY && y + reach <= box.maxY, `${name}: ${what} poza ramką`);
+    // Wszystko, co rysuje renderer: kreska z połową grubości, kreska oka przesunięta spojrzeniem, koło gotowego oka.
+    const check = () => {
+      skin.inkBounds(box);
+      skin.strokes.forEach(({ points, lineWidth, id }, index) => {
+        const eye = skin.eyes.find((one) => one.strokeIndex === index || one.pupils.includes(index));
+        for (let i = 0; i < points.length; i += 2) holds(points[i] + (eye?.lookX ?? 0), points[i + 1] + (eye?.lookY ?? 0), lineWidth / 2, `kreska ${id}`);
+      });
+      for (const eye of skin.eyes) if (eye.strokeIndex < 0) holds(eye.x, eye.y, eye.radius, 'gotowe oko');
+    };
+    check();
+    // Ciasna: najwyżej grubość pióra i przesunięcie spojrzenia ponad skrajne punkty, a nie zapas „na oko”.
+    const corners = skin.strokes.flatMap(({ points }) => [...points]);
+    const xs = corners.filter((_, i) => i % 2 === 0);
+    const slack = Math.max(...skin.strokes.map(({ lineWidth }) => lineWidth)) / 2 + Math.max(0, ...skin.eyes.map((eye) => (eye.strokeIndex < 0 ? eye.radius : eye.travel)));
+    assert.ok(Math.min(...xs) - box.minX <= slack + 1e-9 && box.maxX - Math.max(...xs) <= 2 * slack + 1e-9, `${name}: ramka za szeroka`);
+
+    for (const [lookX, lookY] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      skin.look(lookX, lookY);
+      skin.pose(0.4);
+      check();
+    }
+    // Postać przeniesiona i zgięta: ramka idzie za nią.
+    const before = { ...box };
+    for (const { nodes } of skin.chains) for (let i = 0; i < nodes.length; i += 2) [nodes[i], nodes[i + 1]] = [nodes[i] + 700 + 0.2 * nodes[i + 1], nodes[i + 1] - 300];
+    skin.pose();
+    check();
+    assert.ok(box.minX > before.minX + 400 && box.maxY < before.maxY - 250, `${name}: ramka została w miejscu`);
+  }
+});
+
+test('ramka tuszu postaci bez skończonych punktów jest odwrócona — scena nie ma wtedy czego rysować', () => {
+  const skin = createFighterSkin(fighterOf(FIGHTER_DRAWINGS.stickman));
+  for (const { nodes } of skin.chains) nodes.fill(NaN);
+  skin.pose();
+  const box = { minX: 0, minY: 0, maxX: 0, maxY: 0 };
+  skin.inkBounds(box);
+  assert.ok(box.minX > box.maxX && box.minY > box.maxY);
+});

@@ -144,3 +144,75 @@ test('następne ogłuszenie nie skraca trwającego, błędny czas nic nie robi, 
   assert.equal(body.isStunned(), false);
   assert.equal('setTone' in body, false, 'napięciem mięśni rządzi tylko ogłuszenie');
 });
+
+test('fazy kroku (E14-02): prepare z fazami silnika to to samo co step — także zegar ogłuszenia i poza do wygładzania', () => {
+  for (const [name, fighter] of fighters) {
+    const [whole, phased] = [createFighterBody(fighter), createFighterBody(fighter)];
+    const [wholeSkin, phasedSkin] = [createFighterSkin(fighter), createFighterSkin(fighter)];
+    for (const body of [whole, phased]) {
+      body.setGround({ y: 0 });
+      body.place(0, -0.5 * fighter.size, 0.4);
+    }
+    for (let step = 0; step < 400; step += 1) {
+      if (step === 60) [whole, phased].forEach((body) => body.stun(0.6));
+      if (step === 250) [whole, phased].forEach((body) => body.poke(body.centerX() - 20, body.centerY(), { reach: 0.5 * fighter.size, strength: 2 }));
+      assert.equal(phased.prepare(), whole.step(), name);
+      for (let part = 0; part < phased.substeps; part += 1) {
+        phased.begin();
+        for (let pass = 0; pass < phased.passes; pass += 1) phased.settle();
+        phased.finish();
+      }
+      assert.deepEqual(phased.positions, whole.positions, `${name}: krok ${step}`);
+      assert.equal(phased.isStunned(), whole.isStunned(), `${name}: ogłuszenie w kroku ${step}`);
+      // Poza w połowie kroku: ta sama, więc prepare zapamiętał tę samą pozę sprzed kroku.
+      whole.show(wholeSkin, 0.5);
+      phased.show(phasedSkin, 0.5);
+      assert.deepEqual(phasedSkin.chains.map(({ nodes }) => [...nodes]), wholeSkin.chains.map(({ nodes }) => [...nodes]), `${name}: poza w kroku ${step}`);
+    }
+  }
+});
+
+test('nokaut nie mija sam: ciało leży wiotkie, aż wróci siła (wake) albo nowa runda (place)', () => {
+  const [, fighter] = fighters.find(([name]) => name === 'stickman');
+  const create = () => {
+    const body = createFighterBody(fighter);
+    body.setGround({ y: 0 });
+    body.place(0, 0);
+    return body;
+  };
+  const run = (body, seconds) => {
+    for (let i = 0; i < Math.round((seconds * 1000) / body.stepMs); i += 1) body.step();
+  };
+  const body = create();
+  const standing = -body.centerY();
+  run(body, 0.5);
+  body.knockOut();
+  body.stun(0.2); // cios w leżącego nie skraca nokautu
+  run(body, 6);
+  assert.equal(body.isStunned(), true);
+  assert.ok(-body.centerY() < 0.6 * standing, `leży: środek masy na ${-body.centerY()} z ${standing}`);
+  body.wake();
+  assert.equal(body.isStunned(), false);
+  run(body, 4);
+  assert.ok(-body.centerY() > 0.95 * standing && body.grounded(), 'wstał');
+
+  body.knockOut();
+  run(body, 1);
+  body.place(0, 0);
+  assert.equal(body.isStunned(), false);
+  run(body, 1);
+  assert.ok(-body.centerY() > 0.95 * standing, 'nowa runda zaczyna się na nogach');
+
+  // Obudzony tuż po ogłuszeniu odzyskuje siły tak samo jak po zwykłym, bez skoku.
+  const [woken, usual] = [create(), create()];
+  for (const one of [woken, usual]) run(one, 0.5);
+  woken.stun(5);
+  usual.stun(woken.stepMs / 1000 / 2);
+  run(woken, woken.stepMs / 1000);
+  run(usual, usual.stepMs / 1000);
+  woken.wake();
+  run(woken, 0.3);
+  run(usual, 0.3);
+  woken.positions.forEach((value, i) => assert.ok(Math.abs(value - usual.positions[i]) < 0.02 * fighter.size));
+});
+

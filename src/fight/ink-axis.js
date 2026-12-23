@@ -205,11 +205,19 @@ export function lineLength(line) {
  */
 export function resampleLine(line, count) {
   const total = lineLength(line);
+  return pointsAlong(line, Array.from({ length: count - 2 }, (_, k) => (total * (k + 1)) / (count - 1)));
+}
+
+/**
+ * Oba końce łamanej, a między nimi jej punkty w podanych odległościach od początku, liczonych wzdłuż niej.
+ * @param {ReadonlyArray<number>} line co najmniej dwa różne punkty
+ * @param {ReadonlyArray<number>} places odległości w kolejności rosnącej, między zerem a długością łamanej
+ */
+export function pointsAlong(line, places) {
   const result = [line[0], line[1]];
   let passed = 0;
   let i = 2;
-  for (let k = 1; k < count - 1; k += 1) {
-    const target = (total * k) / (count - 1);
+  for (const target of places) {
     let segment = Math.hypot(line[i] - line[i - 2], line[i + 1] - line[i - 1]);
     while (passed + segment < target && i < line.length - 2) {
       passed += segment;

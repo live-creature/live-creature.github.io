@@ -4,6 +4,10 @@
 // przebyły. Poprawka nie może więc dodać energii, której nie widać w ruchu, i żadna sztywność nie rozsadza ciała.
 // Podkrok: grawitacja → kontakt z podłożem (prędkości) → ruch → powrót do pozy → przebiegi poprawek (połączenia,
 // podłoże) → prędkość z drogi → tłumienie drgań.
+// Podkrok ma trzy fazy (E14-02, K-3 wersja 10): begin — wszystko do powrotu do pozy, settle — jeden przebieg własnych
+// poprawek, finish — prędkość z drogi i tłumienie. step() składa je sam, a świat walki prowadzi nimi dwa ciała naraz
+// i między przebiegami dokłada zderzenie zawodników: poprawka od drugiego ciała trafia wtedy do tej samej pętli co
+// połączenia i podłoże, zamiast psuć gotowy krok.
 // Ciało nie zna ról ani trybu: opis dostaje od parsera stworka albo zawodnika, a krokuje je właściciel — scena walki
 // liczy obu zawodników w jednej pętli (§4.4). Bez DOM (D-16) i bez alokacji w kroku.
 
@@ -54,6 +58,14 @@ import { createRigidMotion } from './physics/rigid-motion.js';
  *   chains: ReadonlyArray<{ count: number, positions: Float64Array, velocities: Float64Array, masses: Float64Array,
  *     widths: Float64Array }>,
  *   step: () => number,
+ *   substeps: number,
+ *   passes: number,
+ *   previous: Float64Array,
+ *   prepare: () => number,
+ *   begin: () => void,
+ *   settle: () => void,
+ *   finish: () => void,
+ *   disturb: () => void,
  *   poke: (x: number, y: number, options?: { reach?: number, strength?: number, whole?: number, sway?: number,
  *     aim?: { x: number, y: number } | null }) => number,
  *   setGround: (platform: { y: number, minX?: number, maxX?: number } | null) => void,
@@ -72,6 +84,14 @@ import { createRigidMotion } from './physics/rigid-motion.js';
  *   między krokami; widths — grubość ciała w każdym węźle (na starcie 1), pisze ją właściciel: rozsuwa punkty podparcia
  *   obrysu; chains — te same dane widziane osobno dla każdego łańcucha, w kolejności opisu; step — jeden stały
  *   krok, zwraca liczbę węzłów naprawionych po wartości nieskończonej (zwykle 0 — wołający wpisuje to do dziennika);
+ *   fazy kroku dla właściciela, który prowadzi kilka ciał naraz (E14-02) — step() to dokładnie prepare, a potem
+ *   substeps razy: begin, passes razy settle, finish: prepare — początek kroku: naprawa węzłów, zwraca ich liczbę;
+ *   begin — początek podkroku: siły, kontakt z podłożem, ruch i powrót do pozy; settle — jeden przebieg poprawek
+ *   połączeń i podłoża; finish — prędkość z przebytej drogi i tłumienie; między settle właściciel może poprawiać
+ *   położenia (zderzenie z drugim ciałem), a prędkość wyniknie z nich sama; previous — położenia z początku podkroku,
+ *   od których finish liczy prędkość: poprawka, która nie ma nadać prędkości, zmienia tak samo positions i previous;
+ *   disturb — zgłoszenie, że w tym podkroku węzły poprawiło coś spoza ciała: w locie finish nie przywraca wtedy
+ *   obrotu sprzed ruchu (zachowuje go tylko ciało, którego nic nie dotknęło);
  *   poke — szturchnięcie w punkcie (body-poke.js): numer trafionego łańcucha albo −1; reach — jak daleko obok ciała
  *   jeszcze trafia, strength — mnożnik siły, whole — osobny mnożnik ruchu całego ciała (0 — tylko
  *   dotknięta część), sway — kołysanie stojącego ciała nad stopami (domyślnie 0), aim — kierunek długości 1 zamiast kierunku od
@@ -248,32 +268,48 @@ export function createBody({ size, chains: described }, changes = {}, config = C
     }
   }
 
+  // Moment pędu, który ciało w locie ma zachować w tym podkroku (opis: damp); NaN — coś go zmieniło.
+  let turning = NaN;
+
+  /** Początek podkroku: siły, kontakt z podłożem na prędkościach, ruch i powrót do pozy. */
+  function begin() {
+    accelerate();
+    pose.aim();
+    if (tone > 0 && ground.standing()) {
+      const lean = leanAngle + rocking.angle();
+      balance(pose.angle() - lean, tone, ground.footX(), ground.footY(), ground.footReach(), leanTurning + rocking.turning());
+    }
+    rocking.step();
+    ground.contact(tone);
+    turning = NaN;
+    if (ground.touching() === 0) {
+      motion.measure();
+      turning = motion.spin * motion.inertia;
+    }
+    previous.set(positions);
+    for (let i = 0; i < 2 * count; i += 1) positions[i] += velocities[i] * dt;
+    pose.aim();
+    pose.pull(Math.max(tone, settings.limpTone));
+  }
+
+  /** Jeden przebieg własnych poprawek położeń: połączenia i podłoże. */
+  function settle() {
+    links.settle();
+    if (ground.settle()) turning = NaN;
+  }
+
+  /** Koniec podkroku: prędkość z drogi, którą węzły naprawdę przebyły, i tłumienie drgań. */
+  function finish() {
+    for (let i = 0; i < 2 * count; i += 1) velocities[i] = (positions[i] - previous[i]) / dt;
+    damp(turning);
+  }
+
   function step() {
     const repaired = repair();
     for (let part = 0; part < settings.substeps; part += 1) {
-      accelerate();
-      pose.aim();
-      if (tone > 0 && ground.standing()) {
-        const lean = leanAngle + rocking.angle();
-        balance(pose.angle() - lean, tone, ground.footX(), ground.footY(), ground.footReach(), leanTurning + rocking.turning());
-      }
-      rocking.step();
-      ground.contact(tone);
-      let turning = NaN;
-      if (ground.touching() === 0) {
-        motion.measure();
-        turning = motion.spin * motion.inertia;
-      }
-      previous.set(positions);
-      for (let i = 0; i < 2 * count; i += 1) positions[i] += velocities[i] * dt;
-      pose.aim();
-      pose.pull(Math.max(tone, settings.limpTone));
-      for (let pass = 0; pass < settings.passes; pass += 1) {
-        links.settle();
-        if (ground.settle()) turning = NaN;
-      }
-      for (let i = 0; i < 2 * count; i += 1) velocities[i] = (positions[i] - previous[i]) / dt;
-      damp(turning);
+      begin();
+      for (let pass = 0; pass < settings.passes; pass += 1) settle();
+      finish();
     }
     return repaired;
   }
@@ -287,6 +323,16 @@ export function createBody({ size, chains: described }, changes = {}, config = C
     widths,
     chains: Object.freeze(chains),
     step,
+    substeps: settings.substeps,
+    passes: settings.passes,
+    previous,
+    prepare: repair,
+    begin,
+    settle,
+    finish,
+    disturb() {
+      turning = NaN;
+    },
     poke,
     setGround: ground.setPlatform,
     setRoom: ground.setRoom,

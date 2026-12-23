@@ -13,7 +13,10 @@
      sterowanie i arenę — na telefonie, w poziomie (D-36), jest wtedy dość duża, żeby sterować palcem. „Jak gość”
      (R-10) udaje sieć, żeby stroić sterowanie także z opóźnieniem: obraz areny jest o 0,2 s w tyle, a zamiary dochodzą
      po 40–100 ms i trafiają w miejsce, w którym gracz widział zawodnika. To tylko odczucie opóźnienia — prawdziwe
-     lustro walki u gościa powstaje w E17-03. „Zrzuć” upuszcza z wysokości w losowym obrocie, a „Ogłusz” na chwilę odbiera mu siły (E12-04). Kto wypadnie, wraca po „Zrzuć”. Lista „Wczytaj rysunek” ma rysunki testowe
+     lustro walki u gościa powstaje w E17-03. Lista „Przeciwnik” (E14-01) stawia na arenie drugiego zawodnika — rysunek
+     testowy albo kopię własnego — w kolorze drugiego gracza; zawodnicy się zderzają, a sterujesz zawsze pierwszym, pomarańczowym. Ciosy (E14-03) zabierają życie z pasków u dołu areny; nokaut albo wypadnięcie
+     kończy rundę, a następna zaczyna się sama. „Walczy” (E14-04) ożywia przeciwnika: gra nim prosty skrypt z testów
+     (tests/unit/script-player.js), więc da się stoczyć próbną walkę — prawdziwy bot powstaje w E16-02. „Zrzuć” upuszcza z wysokości w losowym obrocie, a „Ogłusz” na chwilę odbiera mu siły (E12-04). Kto wypadnie bez przeciwnika, wraca po „Zrzuć”. Lista „Wczytaj rysunek” ma rysunki testowe
      zawodników (tests/unit/fighter-drawings.js) — można je też poprawiać i dorysowywać.
      Strona rozwojowa: nie jest częścią aplikacji, więc ma własne style i polskie napisy, bez słownika z i18n/. -->
 <html lang="pl">
@@ -29,7 +32,10 @@
            background: #dcd8cf; color: var(--ink); }
     header { display: flex; gap: 8px; align-items: center; padding: 10px 12px; flex-wrap: wrap; }
     button, select { font: inherit; padding: 8px 12px; }
-    button[aria-pressed='true']:is(.sandbox__xray, .sandbox__arena, .sandbox__wide, .sandbox__guest, .sandbox__dash, .sandbox__guard) { background: var(--ink); color: var(--paper); }
+    /* Obie listy mieszczą się w jednym wierszu także na telefonie w pionie (360 px): osobny wiersz na listę przeciwnika
+       zabierał arenie połowę wysokości. Wąska lista ucina napis, a rozwinięta pokazuje go w całości. */
+    header select { flex: 1 1 110px; min-width: 0; max-width: 300px; }
+    button[aria-pressed='true']:is(.sandbox__xray, .sandbox__arena, .sandbox__wide, .sandbox__guest, .sandbox__dash, .sandbox__guard, .sandbox__fights) { background: var(--ink); color: var(--paper); }
     /* Sterowanie zawodnikiem: przyciski tuż nad areną, pod kciukiem, i pasek energii. */
     .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 6px; }
     .controls button { position: relative; overflow: hidden; padding: 10px 16px; }
@@ -38,6 +44,14 @@
                               background: #a3150c; }
     .energy { flex: 1; min-width: 60px; height: 14px; border: 1px solid #b9b3a6; border-radius: 7px; background: var(--paper); overflow: hidden; }
     .energy__fill { height: 100%; background: var(--ink); transform-origin: left; }
+    /* Życie i wynik rundy: na bloku platformy u dołu areny, gdzie nie zasłaniają zawodników i nie zabierają wysokości.
+       Pasek drugiego gracza kurczy się w lewo, w stronę swojego brzegu. */
+    .lives { position: absolute; left: 10px; right: 10px; bottom: 8px; display: flex; gap: 10px; pointer-events: none; }
+    .lives[hidden] { display: none; }
+    .life { flex: 1; height: 12px; border: 1px solid #b9b3a6; border-radius: 6px; background: var(--paper); overflow: hidden; }
+    .life__fill { height: 100%; transform-origin: left; }
+    .life + .life .life__fill { transform-origin: right; }
+    .round { position: absolute; left: 0; right: 0; bottom: 26px; margin: 0; text-align: center; font-weight: 700; pointer-events: none; }
     /* Sama arena: bez nagłówka, komunikatu, tytułu i kartki — zostaje sterowanie i arena na cały ekran. */
     .sandbox--wide main { grid-template-columns: 1fr; grid-template-rows: 1fr; padding-top: 8px; }
     .sandbox--wide :is(header, .message, .scene__title, main > section:first-child) { display: none; }
@@ -51,7 +65,7 @@
     .message { margin: 0; padding: 0 12px 8px; min-height: 28px; font-size: 14px; }
     .message--problem { color: #a3150c; font-weight: 600; }
     main { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 0 12px 12px; min-height: 0; }
-    section { display: flex; flex-direction: column; min-height: 0; }
+    section { position: relative; display: flex; flex-direction: column; min-height: 0; }
     h2 { margin: 0 0 4px; font-size: 13px; font-weight: 600; }
     .pane { flex: 1; position: relative; border: 1px solid #b9b3a6; border-radius: 8px; overflow: hidden; background: var(--paper); }
     /* Stół jest ciemniejszy od kartki, bo kartka wczytanego rysunku ma własne proporcje i nie wypełnia go całego. */
@@ -74,6 +88,10 @@
     <select class="sandbox__examples" aria-label="Wczytaj rysunek">
       <option value="">Wczytaj rysunek…</option>
     </select>
+    <select class="sandbox__rival" aria-label="Przeciwnik">
+      <option value="">Bez przeciwnika</option>
+      <option value="copy">Przeciwnik: kopia mojego</option>
+    </select>
   </header>
   <p class="message" role="status"></p>
   <main>
@@ -88,24 +106,33 @@
         <button class="sandbox__guard" type="button" aria-pressed="false" disabled>Obrona (D)</button>
         <div class="energy" role="meter" aria-label="Energia" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><div class="energy__fill"></div></div>
         <button class="sandbox__guest" type="button" aria-pressed="false" disabled>Jak gość</button>
+        <button class="sandbox__fights" type="button" aria-pressed="false" title="Przeciwnik gra sam">Walczy</button>
         <button class="sandbox__wide" type="button" aria-pressed="false">Sama arena</button>
       </div>
       <div class="pane pane--scene" role="img" aria-label="Zawodnik"></div>
+      <p class="round" role="status"></p>
+      <div class="lives" hidden>
+        <div class="life" role="meter" aria-label="Życie: pomarańczowy" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><div class="life__fill"></div></div>
+        <div class="life" role="meter" aria-label="Życie: niebieski" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><div class="life__fill"></div></div>
+      </div>
     </section>
   </main>
   <script type="module">
     import { APP_CONFIG } from '../src/config/app-config.js';
+    import { CREATURE_CONFIG } from '../src/creature/creature-config.js';
     import { applySheetTransform, createCanvas, drawStroke, drawStrokes } from '../src/drawing/canvas.js';
     import { createHistory } from '../src/drawing/history.js';
     import { attachPointerInput } from '../src/drawing/input.js';
     import { createDrawing, sheetFrame } from '../src/drawing/strokes.js';
     import { tapPower } from '../src/fight/controls.js';
+    import { FIGHT_CONFIG } from '../src/fight/fight-config.js';
     import { createFightScene } from '../src/fight/fight-scene.js';
     import { createFightWorld } from '../src/fight/fight-world.js';
     import { parseFighter } from '../src/fight/fighter-parser.js';
     import { createFighterSkin } from '../src/fight/fighter-skin.js';
     import { attachFightInput } from '../src/ui/fight-input.js';
     import { FIGHTER_DRAWINGS } from '../tests/unit/fighter-drawings.js';
+    import { createScriptPlayer } from '../tests/unit/script-player.js';
 
     const find = (selector) => document.querySelector(selector);
     const sheetPane = find('.pane--sheet');
@@ -214,7 +241,12 @@
       return 'Kreska bez części ciała — narysuj ją jeszcze raz z palety.';
     };
     // Pasek energii i przerwy na przyciskach odświeża pętla klatek sceny (§4.4), nie druga pętla strony.
-    const scene = createFightScene(find('.pane--scene'), { onFrame: () => showState() });
+    const scene = createFightScene(find('.pane--scene'), {
+      onFrame() {
+        moveRival();
+        showState();
+      },
+    });
     let result = { fighter: null, problems: [] };
     const say = (text, isProblem = false) => {
       message.textContent = text;
@@ -239,25 +271,31 @@
 
     /**
      * Świat widziany z opóźnieniem: te same pola i metody, z których korzysta scena, a pod spodem prawdziwy świat.
-     * Co klatkę zapisuje pozy i stan zawodników, a pokazuje klatkę sprzed VIEW_DELAY_MS.
+     * Co klatkę zapisuje pozy i stan zawodników, a pokazuje klatkę sprzed VIEW_DELAY_MS; zdarzenia walki oddaje wtedy,
+     * gdy ich chwila jest już na obrazie.
      */
     function delayedView(real) {
       const skins = real.fighters.map(({ fighter }) => createFighterSkin(fighter));
       const frames = Array.from({ length: HISTORY }, () => ({
         time: -Infinity,
-        fighters: skins.map((skin) => ({ nodes: skin.chains.map(({ nodes }) => new Float64Array(nodes.length)), x: 0, y: 0, grounded: true, stunned: false, out: false, guard: 'none', dashWait: 0, guardWait: 0, energy: 1 })),
+        worldTime: 0,
+        fighters: skins.map((skin) => ({ nodes: skin.chains.map(({ nodes }) => new Float64Array(nodes.length)), x: 0, y: 0, grounded: true, stunned: false, out: false, guard: 'none', dashWait: 0, guardWait: 0, energy: 1, life: 1 })),
       }));
       let head = -1;
       let shown = frames[0];
+      const listeners = new Set();
+      const waiting = []; // zdarzenia, których gość jeszcze nie widzi
+      let stopListening = null;
       const record = () => {
         head = (head + 1) % HISTORY;
         const frame = frames[head];
         frame.time = performance.now();
-        real.fighters.forEach(({ body, controls, isOut }, i) => {
+        frame.worldTime = real.time();
+        real.fighters.forEach(({ body, controls, isOut, life }, i) => {
           real.show(i, skins[i]);
           const state = frame.fighters[i];
           skins[i].chains.forEach(({ nodes }, k) => state.nodes[k].set(nodes));
-          Object.assign(state, { x: body.centerX(), y: body.centerY(), grounded: body.grounded(), stunned: body.isStunned(), out: isOut(), guard: controls.guard(), dashWait: controls.dashWait(), guardWait: controls.guardWait(), energy: controls.energy() });
+          Object.assign(state, { x: body.centerX(), y: body.centerY(), grounded: body.grounded(), stunned: body.isStunned(), out: isOut(), guard: controls.guard(), dashWait: controls.dashWait(), guardWait: controls.guardWait(), energy: controls.energy(), life: life() });
         });
         // Najnowsza klatka sprzed opóźnienia; tuż po starcie — najstarsza, jaka jest.
         shown = frame;
@@ -265,6 +303,10 @@
           const older = frames[(head - back + HISTORY) % HISTORY];
           if (older.time === -Infinity) break;
           shown = older;
+        }
+        while (waiting.length > 0 && waiting[0].time <= shown.worldTime) {
+          const event = waiting.shift();
+          for (const listener of [...listeners]) listener(event);
         }
       };
       record();
@@ -275,7 +317,19 @@
           body: { size: fighter.size, centerX: () => shown.fighters[i].x, centerY: () => shown.fighters[i].y, grounded: () => shown.fighters[i].grounded, isStunned: () => shown.fighters[i].stunned },
           controls: { guard: () => shown.fighters[i].guard, dashWait: () => shown.fighters[i].dashWait, guardWait: () => shown.fighters[i].guardWait, energy: () => shown.fighters[i].energy },
           isOut: () => shown.fighters[i].out,
+          life: () => shown.fighters[i].life,
         })),
+        time: () => shown.worldTime,
+        subscribe(listener) {
+          listeners.add(listener);
+          stopListening ??= real.subscribe((event) => waiting.push(event));
+          return () => {
+            listeners.delete(listener);
+            if (listeners.size > 0) return;
+            stopListening?.();
+            stopListening = null;
+          };
+        },
         update(elapsedMs) {
           const steps = real.update(elapsedMs);
           record();
@@ -310,7 +364,8 @@
       // pokazanego zawodnika, a „host” odkłada go od miejsca, w którym zawodnik jest przy dostawie; w grze zrobi to
       // ślad ciała i chwila pokazanej pozy (seenAt, E17).
       const seen = scene.world().fighters[0].body;
-      const message = intent.type === 'guard' ? intent : { ...intent, x: intent.x - seen.centerX(), y: intent.y - seen.centerY() };
+      // Obrona niesie chwilę, którą gracz widział: „host” cofnie cios, który przyszedł, zanim się o niej dowiedział.
+      const message = intent.type === 'guard' ? { ...intent, seenAt: scene.world().time() } : { ...intent, x: intent.x - seen.centerX(), y: intent.y - seen.centerY() };
       const target = world;
       guestLog.sent += 1;
       viaNetwork(message, (copy, delayMs) => {
@@ -326,8 +381,24 @@
     // też opóźniony. Style zmieniają się tylko razem z wartością.
     const energyBar = find('.energy');
     const energyFill = find('.energy__fill');
+    energyFill.style.background = FIGHT_CONFIG.scene.fighterInks[0]; // pasek w kolorze zawodnika, którym sterujesz
+    const lives = find('.lives');
+    const lifeBars = [...document.querySelectorAll('.life')].map((bar) => ({ bar, fill: bar.firstElementChild, shown: -1 }));
+    lifeBars.forEach(({ fill }, i) => (fill.style.background = FIGHT_CONFIG.scene.fighterInks[i]));
+    const showLives = () => {
+      const fighters = scene.world()?.fighters ?? [];
+      if (lives.hidden !== fighters.length < 2) lives.hidden = fighters.length < 2;
+      fighters.forEach(({ life }, i) => {
+        const one = lifeBars[i];
+        if (one.shown === life()) return;
+        one.shown = life();
+        one.fill.style.transform = `scaleX(${one.shown})`;
+        one.bar.setAttribute('aria-valuenow', String(Math.round(100 * one.shown)));
+      });
+    };
     const shownState = { energy: -1, percent: -1, dashWait: -1, guardWait: -1 };
     const showState = () => {
+      showLives();
       const controls = scene.world()?.fighters[0].controls ?? null;
       const energy = controls?.energy() ?? 0;
       const dashWait = controls?.dashWait() ?? 0;
@@ -351,6 +422,54 @@
       dashButton,
       guardButton,
     });
+    // Koniec rundy (D-26): kto pierwszy przegra, ten przegrywa rundę, a przegrani w tej samej chwili remisują. Nowa runda
+    // zaczyna się sama. To tylko próba w piaskownicy — mecz do trzech wygranych liczy E16.
+    const ROUND_PAUSE_MS = 2000;
+    const PLAYERS = ['pomarańczowy', 'niebieski'];
+    const roundText = find('.round');
+    let ended = null; // pierwsza przegrana w tej rundzie
+    let nextRound = 0;
+    const startRound = () => {
+      clearTimeout(nextRound);
+      ended = null;
+      roundText.textContent = '';
+    };
+    const endRound = (event) => {
+      if (event.type !== 'ko' && event.type !== 'ringout') return;
+      if (ended !== null) {
+        if (event.since === ended.since) roundText.textContent = 'Obaj naraz — remis';
+        return;
+      }
+      ended = event;
+      const winner = PLAYERS[1 - event.victim];
+      roundText.textContent = `${event.type === 'ko' ? 'Nokaut' : 'Wypadnięcie'} — rundę wygrywa ${winner}`;
+      const finished = world;
+      nextRound = setTimeout(() => {
+        if (world !== finished) return;
+        startRound();
+        world.reset();
+      }, ROUND_PAUSE_MS);
+    };
+    // Przeciwnik ze skryptu (E14-04) działa na zegarze świata, jeden raz na krok, więc na każdym ekranie gra tak samo.
+    // Między rundami odpoczywa: zwycięzca nie skacze nad pokonanym.
+    const fightsButton = find('.sandbox__fights');
+    const STEP_S = CREATURE_CONFIG.physics.stepMs / 1000;
+    let rivalPlayer = null;
+    let rivalTime = 0;
+    const wakeRival = () => {
+      const fights = fightsButton.getAttribute('aria-pressed') === 'true' && world !== null && world.fighters.length > 1;
+      rivalPlayer = fights ? createScriptPlayer(world, 1) : null;
+      rivalTime = world?.time() ?? 0;
+    };
+    function moveRival() {
+      if (rivalPlayer === null) return;
+      for (; rivalTime < world.time(); rivalTime += STEP_S) if (ended === null) rivalPlayer.step();
+    }
+    fightsButton.addEventListener('click', () => {
+      fightsButton.setAttribute('aria-pressed', String(fightsButton.getAttribute('aria-pressed') !== 'true'));
+      if (rivalPlayer !== null) world.act(1, { type: 'guard', down: false }); // wyłączony w trakcie obrony nie zostaje w niej na zawsze
+      wakeRival();
+    });
     const onArena = () => arenaButton.getAttribute('aria-pressed') === 'true';
     const watchWorld = () => {
       if (world === null) scene.show(result.fighter);
@@ -359,9 +478,24 @@
       find('.scene__title').textContent = world === null ? 'Zawodnik w pozie z rysunku' : title;
       showState(); // bez areny scena nie ma klatek, a pasek ma pokazać, że zawodnik nie gra
     };
+    // Przeciwnik (E14-01): drugi zawodnik na arenie. Rysunek testowy parser liczy raz; „kopia mojego” to ten sam
+    // opis zawodnika drugi raz — świat daje każdemu własne ciało.
+    const rivalList = find('.sandbox__rival');
+    const rivals = new Map();
+    const rivalOf = (fighter) => {
+      const name = rivalList.value;
+      if (name === '') return null;
+      if (name === 'copy') return fighter;
+      if (!rivals.has(name)) rivals.set(name, parseFighter(FIGHTER_DRAWINGS[name]).fighter);
+      return rivals.get(name);
+    };
     const showFighter = () => {
       const { fighter } = result;
-      world = onArena() && fighter !== null ? createFightWorld([fighter]) : null;
+      const rival = fighter === null ? null : rivalOf(fighter);
+      world = onArena() && fighter !== null ? createFightWorld(rival === null ? [fighter] : [fighter, rival]) : null;
+      startRound();
+      if (rival !== null) world?.subscribe(endRound); // sam na arenie nie ma z kim przegrać
+      wakeRival();
       watchWorld();
       for (const button of [dropButton, stunButton, dashButton, guardButton, guestButton]) button.disabled = world === null;
       input.armDash(false);
@@ -374,6 +508,7 @@
       arenaButton.setAttribute('aria-pressed', String(!onArena()));
       showFighter();
     });
+    rivalList.addEventListener('change', showFighter); // nowy świat: obaj wracają na miejsca startu
     const wideButton = find('.sandbox__wide');
     wideButton.addEventListener('click', () => {
       const on = wideButton.getAttribute('aria-pressed') !== 'true';
@@ -388,6 +523,7 @@
     const STUN_S = 1.2;
     dropButton.addEventListener('click', () => {
       const { body } = world.fighters[0];
+      startRound();
       world.reset();
       body.place(0, -1.5 * body.size, 2 * Math.PI * Math.random());
     });
@@ -428,6 +564,10 @@
     };
     const examples = find('.sandbox__examples');
     for (const name of Object.keys(FIGHTER_DRAWINGS)) examples.add(new Option(EXAMPLES[name] ?? name, name));
+    // Przeciwnikiem może być każdy rysunek, z którego powstaje zawodnik; na start patyczak.
+    const { detachedArm, ...RIVALS } = FIGHTER_DRAWINGS;
+    for (const name of Object.keys(RIVALS)) rivalList.add(new Option(`Przeciwnik: ${EXAMPLES[name] ?? name}`, name));
+    rivalList.value = 'stickman';
     examples.addEventListener('change', () => {
       if (examples.value === '') return;
       drawing.load(FIGHTER_DRAWINGS[examples.value]);
@@ -466,6 +606,8 @@
       problems: () => result.problems,
       onScene: () => scene.fighter(),
       world: () => world,
+      rival: () => rivalList.value,
+      inks: FIGHT_CONFIG.scene.fighterInks,
       view: () => scene.world(),
       guestLog,
       scene,

@@ -9,7 +9,8 @@ import { createFightWorld } from '../../src/fight/fight-world.js';
 import { parseFighter } from '../../src/fight/fighter-parser.js';
 import { createFighterSkin } from '../../src/fight/fighter-skin.js';
 import { measureBody, seeded } from './body-measure.js';
-import { FIGHTER_DRAWINGS } from './fighter-drawings.js';
+import { drawingOf, FIGHTER_DRAWINGS, line, oval } from './fighter-drawings.js';
+import { measureOverlap } from './overlap-measure.js';
 
 const FIGHTERS = Object.fromEntries(
   Object.entries(FIGHTER_DRAWINGS)
@@ -156,4 +157,80 @@ test('przewieszony przez krawędź zsuwa się z niej albo zostaje w spokoju, ale
 test('od jednego do dwóch zawodników', () => {
   assert.throws(() => createFightWorld([]), TypeError);
   assert.throws(() => createFightWorld([stickman, squat, stickman]), TypeError);
+});
+
+test('wspólna pętla faz (E14-02): dwóch zawodników, którzy się nie dotykają, idzie co do bitu tak, jak każdy osobno', () => {
+  const pairs = [[stickman, squat], [FIGHTERS.dragon, FIGHTERS.longArms]];
+  for (const [first, second] of pairs) {
+    const together = createFightWorld([first, second]);
+    // Osobne światy: drugi zawodnik też na drugim miejscu startu, obok niego nikt.
+    const alone = [createFightWorld([first]), createFightWorld([second])];
+    alone[1].fighters[0].body.place(together.arena.starts[1].x, together.arena.starts[1].y);
+    const random = seeded(31);
+    for (let frame = 0; frame < 900; frame += 1) {
+      const elapsed = 4 + 20 * random();
+      together.update(elapsed);
+      alone.forEach((world) => world.update(elapsed));
+      const who = frame % 2;
+      const { body } = together.fighters[who];
+      // Zamiary i pchnięcia w miejscu, w którym zawodnik jest — te same w obu światach. Z dala od krawędzi wspólnej
+      // połowy areny, więc zawodnicy się nie spotykają.
+      if (frame % 45 === 10) {
+        const intent = { type: 'tap', x: body.centerX() + (who === 0 ? 40 : -40), y: body.centerY() + 150, power: random() };
+        assert.equal(together.act(who, intent), alone[who].act(0, intent));
+      }
+      if (frame % 120 === 60) [together.fighters[who].body, alone[who].fighters[0].body].forEach((one) => one.stun(0.4));
+      for (const i of [0, 1]) {
+        assert.deepEqual(together.fighters[i].body.positions, alone[i].fighters[0].body.positions, `zawodnik ${i}, klatka ${frame}`);
+        assert.equal(together.fighters[i].controls.energy(), alone[i].fighters[0].controls.energy());
+      }
+    }
+    assert.ok(Math.abs(together.time() - alone[0].time()) < 1e-9);
+  }
+});
+
+test('zderzenie na arenie (E14-02): szarże naprzeciw siebie zatrzymują się na sobie, nikt nie przechodzi przez drugiego', () => {
+  for (const [first, second] of [[stickman, squat], [FIGHTERS.dragon, stickman]]) {
+    const world = createFightWorld([first, second]);
+    const [a, b] = world.fighters.map(({ body }) => body);
+    const overlap = measureOverlap(first, second, a, b);
+    for (const [who, sign] of [[0, 1], [1, -1]]) {
+      const { body } = world.fighters[who];
+      assert.equal(world.act(who, { type: 'dash', x: body.centerX() - sign * 500, y: body.centerY() }), true);
+    }
+    let closest = Infinity;
+    for (let i = 0; i < 250; i += 1) {
+      world.update(STEP_MS);
+      assert.equal(overlap.crossings(), 0);
+      assert.ok(overlap.depth() < 0.01, `nałożenie ${overlap.depth()}`);
+      closest = Math.min(closest, b.centerX() - a.centerX());
+    }
+    assert.ok(closest > 0 && closest < SIZE, `najbliżej ${closest}: spotkali się, ale się nie minęli`);
+  }
+});
+
+test('długie ręce skrzyżowane na miejscach startu: zawodnicy rozsuwają się i stoją spokojnie', () => {
+  // Zamazana, ciężka głowa z tułowiem przy brzegu kartki i długa ręka w stronę przeciwnika: od środka masy do dłoni jest
+  // dalej niż do środka areny.
+  const heavy = (sign) => {
+    const x = (value) => 500 + sign * (value - 440);
+    const smear = (role, y, high) => Array.from({ length: 9 }, (_, i) => [role, oval(x(0), y, 60 - 3 * i, high - 3 * i)]);
+    return parseFighter(
+      drawingOf(...smear('head', 300, 60), ...smear('spine', 420, 60), ['arm', line(x(0), 420, x(760), 440)], ['leg', line(x(-10), 470, x(-20), 560)], ['leg', line(x(10), 470, x(20), 560)]),
+    ).fighter;
+  };
+  const [left, right] = [heavy(1), heavy(-1)];
+  const world = createFightWorld([left, right]);
+  const [a, b] = world.fighters.map(({ body }) => body);
+  const overlap = measureOverlap(left, right, a, b);
+  assert.ok(overlap.crossings() > 0, 'rysunki mają się krzyżować na starcie');
+  let fastest = 0;
+  const measures = [measureBody(left, a), measureBody(right, b)];
+  for (let i = 0; i < 400; i += 1) {
+    world.update(STEP_MS);
+    fastest = Math.max(fastest, ...measures.map((measure) => measure.fastest()));
+  }
+  assert.equal(overlap.crossings(), 0);
+  assert.ok(fastest < 1, `rozsuwanie bez wystrzału: ${fastest} wielkości/s`);
+  assert.ok(measures.every((measure) => measure.fastest() < 0.05), 'na koniec stoją');
 });
