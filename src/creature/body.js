@@ -96,10 +96,13 @@ import { createRigidMotion } from './physics/rigid-motion.js';
  *   obrotu sprzed ruchu (zachowuje go tylko ciało, którego nic nie dotknęło);
  *   poke — szturchnięcie w punkcie (body-poke.js): numer trafionego łańcucha albo −1; reach — jak daleko obok ciała
  *   jeszcze trafia, strength — mnożnik siły, whole — osobny mnożnik ruchu całego ciała (0 — tylko
- *   dotknięta część), sway — kołysanie stojącego ciała nad stopami (domyślnie 0), aim — kierunek długości 1 zamiast kierunku od
- *   palca do osi części, seen — wcześniejsza poza (kopie positions i widths), na której wskazano punkt; setGround — platforma: góra (oś y w dół) i ściany, bez nich podłoga bez końca, null — bez podłoża, tak jest na starcie; setRoom — pokój zamiast platformy: podłoga na
- *   maxY, sufit i ściany (wolno zmieniać wymiary w każdej klatce); place — stawia ciało w pozie z rysunku, przesuniętej o
- *   (x, y) i obróconej o angle radianów wokół środka masy, bez prędkości i w tę stronę, w którą ciało teraz patrzy;
+ *   dotknięta część), sway — kołysanie stojącego ciała nad stopami (domyślnie 0), aim — kierunek długości 1 zamiast
+ *   kierunku od palca do osi części, seen — wcześniejsza poza (kopie positions i widths), na której wskazano punkt;
+ *   setGround — platforma: góra (oś y w dół) i krawędzie, za którymi ciało spada: rozstrzyga jego środek masy
+ *   (platform.js); bez krawędzi podłoga bez końca, null — bez podłoża, tak jest na starcie; setRoom — pokój zamiast
+ *   platformy: podłoga na maxY, sufit i ściany (wolno zmieniać wymiary w każdej klatce); place — stawia ciało w pozie
+ *   z rysunku, przesuniętej o (x, y) i obróconej o angle radianów wokół środka masy, bez prędkości i w tę stronę,
+ *   w którą ciało teraz patrzy;
  *   turn — odwraca ciało (E16-06): od razu staje się swoim lustrzanym odbiciem względem pionu przez środek masy, razem
  *   z ruchem węzłów i pozą, do której wraca, a lot całego ciała i wysokość każdego punktu nad podłożem zostają; wołane
  *   między krokami; facing — 1: jak na rysunku, −1: odbite; odbitemu ciału odsunięcia od osi zmieniają stronę, więc
@@ -130,7 +133,6 @@ export function createBody({ size, chains: described }, changes = {}, config = C
   const supports = [];
   const guards = [];
   const bends = []; // węzły łańcucha z limitem zgięcia
-  const bones = []; // odcinki, które mogą oprzeć się środkiem o narożnik platformy
   const chains = described.map((chain, index) => {
     const start = starts[index];
     const length = chain.masses.length;
@@ -148,7 +150,6 @@ export function createBody({ size, chains: described }, changes = {}, config = C
     if (chain.radii) {
       for (let i = 0; i < length; i += 1) {
         supports.push({ from: start + i, to: start + i, along: 0, across: 0, radius: chain.radii[i] });
-        if (i > 0) bones.push({ from: start + i - 1, to: start + i, radiusFrom: chain.radii[i - 1], radiusTo: chain.radii[i] });
       }
     }
     if (chain.parent !== undefined && chain.parent !== null) {
@@ -175,7 +176,7 @@ export function createBody({ size, chains: described }, changes = {}, config = C
   motion.locate();
   const pose = createPoseMatch(nodes, { stiffnessHz, dt });
   const links = createLinks(nodes, { segments, joints, bends, stretch: settings.stretch });
-  const ground = createGround(nodes, motion, pose.goals, { supports, bones, guards }, {
+  const ground = createGround(nodes, motion, pose.goals, { supports, guards }, {
     gravity,
     dt,
     carryWeights: settings.carryWeights,
@@ -186,6 +187,7 @@ export function createBody({ size, chains: described }, changes = {}, config = C
     bounceSpeed: settings.bounceSpeed * size,
     touchGap: settings.touchGap * size,
     releaseGap: settings.releaseGap * size,
+    slipDepth: settings.slipDepth * size,
     maxTurn: settings.maxTurn,
     iterations: settings.contactIterations,
   });

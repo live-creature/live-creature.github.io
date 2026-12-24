@@ -5,7 +5,7 @@
     {
       "label": "host otwiera pokój Pojedynku: obok kodu i QR stoi pusta kartka z paletą @ desktop",
       "viewport": "desktop",
-      "goto": "./?duel",
+      "goto": "./",
       "eval": "(async () => { forgetTab(); q('.start__mode--duel').click(); await waitUntil(() => state() === 'waiting' && roomCodeOf() && q('.room__qr svg'), 'pokoju hosta', 15000); expect('zdanie', message(), ''); expect('tusz', ink(), 100); expect('podpowiedź', q('.fighter__hint').hidden, false); expect('fokus', document.activeElement, q('.host__title')); return hostLayout(400); })()",
       "checkOverflow": true,
       "separate": [
@@ -60,7 +60,7 @@
     {
       "label": "próba błędu pokoju w trakcie kreski: serwer milczy, a potem zrywa @ phone",
       "viewport": "phone",
-      "goto": "./?duel",
+      "goto": "./",
       "eval": "(async () => { window.WebSocket = function () { window.dropRoom = () => this.onclose?.({ code: 1006 }); this.close = () => {}; this.send = () => {}; }; q('.start__mode--duel').click(); await waitUntil(() => sheetOf() && window.dropRoom, 'kartki hosta i próby rejestracji'); q('.palette__part[data-part=spine]').click(); window.order = []; window.addEventListener('pointerdown', () => order.push('palec'), true); window.addEventListener('pointerup', () => order.push('puszczenie'), true); new MutationObserver(() => order.push('komunikat')).observe(q('.host__panel .notice'), { attributes: true, attributeFilter: ['hidden'] }); setTimeout(() => { order.push('zerwanie'); window.dropRoom(); }, 1000); return 'rejestracja pokoju wisi'; })()"
     },
     {
@@ -102,7 +102,7 @@
         "mobile": false
       },
       "goto": "./",
-      "eval": "(async () => { forgetTab(); addFrame('h1', './?duel', 'left:16px;width:1040px;height:640px'); await waitUntil(() => docOf('h1')?.querySelector('.start__mode--duel'), 'ekranu startowego hosta'); docOf('h1').querySelector('.start__mode--duel').click(); await waitUntil(() => state('h1') === 'waiting' && linkOf('h1') && sheetOf('h1'), 'poczekalni hosta', 15000); window.code = roomCodeOf('h1'); addFrame('g1', linkOf('h1'), 'right:16px;width:360px;height:640px'); await waitUntil(() => sheetOf('g1'), 'kartki gościa'); await connected(); return 'pokój ' + code; })()"
+      "eval": "(async () => { forgetTab(); addFrame('h1', './', 'left:16px;width:1040px;height:640px'); await waitUntil(() => docOf('h1')?.querySelector('.start__mode--duel'), 'ekranu startowego hosta'); docOf('h1').querySelector('.start__mode--duel').click(); await waitUntil(() => state('h1') === 'waiting' && linkOf('h1') && sheetOf('h1'), 'poczekalni hosta', 15000); window.code = roomCodeOf('h1'); addFrame('g1', linkOf('h1'), 'right:16px;width:360px;height:640px'); await waitUntil(() => sheetOf('g1'), 'kartki gościa'); await connected(); return 'pokój ' + code; })()"
     },
     {
       "label": "host rysuje swojego zawodnika — u gościa kartka zostaje pusta",

@@ -4,7 +4,7 @@
 // niezdarność. Gra zamiarami z K-6, jak bot (src/fight/bot.js).
 // Losowość dostaje z zewnątrz, więc to samo ziarno daje tę samą walkę. Plik nie jest testem (nazwa bez `.test`).
 
-import { travelOf } from '../../src/fight/bot.js';
+import { returnRise, travelOf } from '../../src/fight/bot.js';
 import { FIGHT_CONFIG } from '../../src/fight/fight-config.js';
 
 /** Czas między decyzjami i odpowiedź na to, co się stało (s) — szybki człowiek. */
@@ -38,7 +38,7 @@ export function createTactic(world, who, { tactic, random = Math.random, config 
   const { tap, dash } = config.controls;
   const [me, foe] = [world.fighters[who], world.fighters[1 - who]];
   const { size } = me.fighter;
-  const { minX, maxX } = world.arena.platform;
+  const { y: top, minX, maxX } = world.arena.platform;
   const travel = travelOf(me.fighter, config);
   let nextAt = world.time() + RHYTHM_S * random();
   let stunnedAt = Infinity; // od kiedy przeciwnik jest ogłuszony
@@ -73,7 +73,8 @@ export function createTactic(world, who, { tactic, random = Math.random, config 
       if (x() < minX || x() > maxX) {
         const inward = x() > maxX ? -1 : 1;
         world.act(who, { type: 'guard', down: false });
-        if (!push('dash', inward, 1, dash.maxPull)) push('tap', inward, 1, 0.5 * tap.reach, 0);
+        const up = returnRise((me.body.centerY() - top) / size, me.fighter, config);
+        if (!push('dash', inward, up, dash.maxPull)) push('tap', inward, 1, 0.5 * tap.reach, 0);
         nextAt = time + REACTION_S;
         return;
       }

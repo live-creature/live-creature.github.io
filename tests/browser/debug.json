@@ -1,0 +1,205 @@
+{
+  "prelude": "/* Tryb diagnostyczny (E19-01): bez ?debug nie ma ani paska, ani jego modułów, a z nim pasek pokazuje liczby, niczego nie\nzasłania i kopiuje raport. Bez sieci: serwer sygnalizacji jest w tym scenariuszu zablokowany. */\n/* Schowek dla kroków: 'api' — Clipboard API podstawione, więc test nie rusza schowka komputera; 'insecure' — nie ma go, jak\nna stronie http://192.168… (zostaje prawdziwe kopiowanie zaznaczenia); 'blocked' — kopiowanie niemożliwe. */\nwindow.clipboardMode = 'api';\nwindow.copied = null;\nObject.defineProperty(Navigator.prototype, 'clipboard', { configurable: true, get: () => (window.clipboardMode === 'api' ? { writeText: async (text) => { window.copied = text; } } : undefined) });\nconst realExec = document.execCommand.bind(document);\ndocument.execCommand = (command, ...rest) => (window.clipboardMode === 'blocked' && command === 'copy' ? false : realExec(command, ...rest));\ndocument.addEventListener('copy', () => { const field = document.activeElement; window.copied = field.value.slice(field.selectionStart, field.selectionEnd); });\nwindow.q = (selector) => document.querySelector(selector);\nwindow.waitUntil = (check, what, ms = 12000) => new Promise((done, fail) => { const start = Date.now(); const tick = () => { let ok = false; try { ok = check(); } catch {} if (ok) done(Date.now() - start); else if (Date.now() - start > ms) fail(new Error('nie doczekałem się: ' + what)); else setTimeout(tick, 50); }; tick(); });\nwindow.must = (ok, what) => { if (!ok) throw new Error(what); return what; };\nwindow.expect = (name, got, want) => { if (got !== want) throw new Error(name + ': ' + JSON.stringify(got) + ' zamiast ' + JSON.stringify(want)); };\nwindow.panel = async () => { await waitUntil(() => q('.performance-panel'), 'paska odczytu'); return q('.performance-panel'); };\nwindow.reading = () => q('.performance-panel > span').textContent;\nwindow.action = () => q('.performance-panel__action').textContent;\nwindow.fps = () => Number.parseInt(reading(), 10);\nwindow.openBotFight = async () => { await waitUntil(() => q('.start__mode--duel'), 'ekranu startowego'); q('.start__mode--duel').click(); await waitUntil(() => q('.lobby__bot'), 'poczekalni'); [...document.querySelectorAll('.lobby__bot')].find((button) => button.offsetWidth > 0).click(); await waitUntil(() => q('.bot-setup[open]'), 'okna wyboru'); q('.bot-setup .button--primary').click(); await waitUntil(() => q('.fight__scene canvas'), 'areny'); await waitUntil(() => fps() > 0, 'klatek w pasku'); };\n/* Raport ze schowka: poprawny JSON z liczbami walki, bez kodu pokoju i adresu strony. */\nwindow.checkReport = () => { const text = window.copied; must(text, 'nic nie skopiowano'); const report = JSON.parse(text); must(/^[0-9a-f]{8}$/.test(report.version), 'wersja: ' + report.version); must(report.device.agent === navigator.userAgent && report.device.screen.startsWith(innerWidth + 'x' + innerHeight), 'urządzenie: ' + JSON.stringify(report.device)); for (const part of ['recent', 'whole']) must(report[part].frames.count > 0 && report[part].frames.work.max > 0 && report[part].out.messages === 0, part + ': ' + JSON.stringify(report[part])); must(report.recent.seconds <= 10, 'ostatnie sekundy: ' + report.recent.seconds); must(!text.includes(location.host), 'adres strony w raporcie'); return text.length + ' znaków, ' + report.recent.frames.perSecond.toFixed(0) + ' kl./s, kod p95 ' + report.recent.frames.work.p95 + ' ms'; };",
+  "steps": [
+    {
+      "label": "bez ?debug: nie ma paska, jego moduły się nie pobierają, a klatki daje wprost przeglądarka",
+      "viewport": "desktop",
+      "goto": "./",
+      "eval": "(async () => { await waitUntil(() => q('.start__create'), 'ekranu startowego'); await new Promise((done) => setTimeout(done, 500)); must(!q('.performance-panel'), 'pasek bez ?debug'); const extra = performance.getEntriesByType('resource').map((entry) => entry.name).filter((name) => /performance-panel|clipboard/.test(name)); expect('pobrane moduły paska', extra.length, 0); must(/\\[native code\\]/.test(Function.prototype.toString.call(window.requestAnimationFrame)), 'miernik podmienił requestAnimationFrame'); return 'OK'; })()"
+    },
+    {
+      "label": "?debug: ekran startowy @ phone — pasek z kreskami, bo nic się nie rusza",
+      "viewport": "phone",
+      "goto": "./?debug",
+      "eval": "(async () => { await panel(); must(/^(–|\\d+) fps · (–|\\d+\\.\\d) ms · ↑0\\.0 ↓0\\.0 KiB\\/s$/.test(reading()), 'odczyt: ' + reading()); expect('przycisk', action(), 'Copy'); return reading(); })()",
+      "checkOverflow": true,
+      "shot": "debug-start-phone"
+    },
+    {
+      "label": "tryb zostaje w karcie: kartka gościa @ phone, pasek nie zasłania narzędzi",
+      "viewport": "phone",
+      "goto": "./?room=K7QM&mode=play",
+      "eval": "(async () => { await panel(); await waitUntil(() => q('.guest__notice:not([hidden])'), 'komunikatu gościa'); return reading(); })()",
+      "checkOverflow": true,
+      "separate": [
+        ".performance-panel",
+        ".guest__bar",
+        ".guest__notice",
+        ".guest__sheet",
+        ".palette__part",
+        ".guest__tools"
+      ],
+      "shot": "debug-guest-phone"
+    },
+    {
+      "label": "kartka gościa @ phone-landscape",
+      "viewport": "phone-landscape",
+      "goto": "./?room=K7QM&mode=play",
+      "eval": "(async () => { await panel(); await waitUntil(() => q('.guest__notice:not([hidden])'), 'komunikatu gościa'); return reading(); })()",
+      "checkOverflow": true,
+      "separate": [
+        ".performance-panel",
+        ".guest__bar",
+        ".guest__notice",
+        ".guest__sheet",
+        ".palette__part",
+        ".guest__tools"
+      ],
+      "shot": "debug-guest-phone-landscape"
+    },
+    {
+      "label": "kartka zawodnika u gościa @ phone",
+      "viewport": "phone",
+      "goto": "./?room=K7QM&mode=duel",
+      "eval": "(async () => { await panel(); await waitUntil(() => q('.guest__notice:not([hidden])'), 'komunikatu gościa'); return reading(); })()",
+      "checkOverflow": true,
+      "separate": [
+        ".performance-panel",
+        ".guest__bar",
+        ".guest__notice",
+        ".fighter__sheet",
+        ".ink-meter",
+        ".palette__part",
+        ".guest__tools"
+      ],
+      "shot": "debug-duel-guest-phone"
+    },
+    {
+      "label": "kartka zawodnika u gościa @ phone-landscape",
+      "viewport": "phone-landscape",
+      "goto": "./?room=K7QM&mode=duel",
+      "eval": "(async () => { await panel(); await waitUntil(() => q('.guest__notice:not([hidden])'), 'komunikatu gościa'); return reading(); })()",
+      "checkOverflow": true,
+      "separate": [
+        ".performance-panel",
+        ".guest__bar",
+        ".guest__notice",
+        ".fighter__sheet",
+        ".ink-meter",
+        ".palette__part",
+        ".guest__tools"
+      ]
+    },
+    {
+      "label": "pokój hosta @ phone",
+      "viewport": "phone",
+      "goto": "./",
+      "eval": "(async () => { await panel(); q('.start__create').click(); await waitUntil(() => q('.host__actions'), 'widoku hosta'); return reading(); })()",
+      "checkOverflow": true,
+      "separate": [
+        ".performance-panel",
+        ".host__panel",
+        ".host__actions"
+      ]
+    },
+    {
+      "label": "pokój hosta @ phone-landscape",
+      "viewport": "phone-landscape",
+      "goto": "./",
+      "eval": "(async () => { await panel(); q('.start__create').click(); await waitUntil(() => q('.host__actions'), 'widoku hosta'); return reading(); })()",
+      "checkOverflow": true,
+      "separate": [
+        ".performance-panel",
+        ".host__panel",
+        ".host__actions"
+      ],
+      "shot": "debug-host-phone-landscape"
+    },
+    {
+      "label": "poczekalnia Pojedynku @ desktop",
+      "viewport": "desktop",
+      "goto": "./",
+      "eval": "(async () => { await panel(); q('.start__mode--duel').click(); await waitUntil(() => q('.lobby__tools'), 'poczekalni'); return reading(); })()",
+      "checkOverflow": true,
+      "separate": [
+        ".performance-panel",
+        ".host__panel",
+        ".fighter__sheet",
+        ".ink-meter",
+        ".palette__part",
+        ".lobby__tools"
+      ]
+    },
+    {
+      "label": "walka na telefonie: liczby walki, a pasek nie zasłania pada ani górnego pasa",
+      "viewport": "phone-landscape",
+      "goto": "./",
+      "eval": "(async () => { await openBotFight(); must(fps() > 20 && fps() < 400, 'klatki: ' + reading()); return reading(); })()",
+      "checkOverflow": true,
+      "separate": [
+        ".performance-panel",
+        ".fight__exit",
+        ".fight__player",
+        ".score__name",
+        ".score__marks",
+        ".score__clock",
+        ".fight__hud .mute-button",
+        ".fight__message",
+        ".pad__button",
+        ".pad__base"
+      ],
+      "shot": "debug-fight-phone"
+    },
+    {
+      "label": "stuknięcie palcem kopiuje raport, a odczyt dalej chodzi",
+      "pointer": {
+        "type": "touch",
+        "target": ".performance-panel",
+        "path": [
+          [
+            0.5,
+            0.5
+          ]
+        ]
+      },
+      "eval": "(async () => { await waitUntil(() => action() === 'Copied', 'potwierdzenia', 1500); return checkReport(); })()"
+    },
+    {
+      "label": "walka na komputerze: pasek stoi pod przyciskami szarży i obrony",
+      "viewport": "desktop",
+      "goto": "./",
+      "eval": "(async () => { await openBotFight(); q('.fight').focus(); window.clipboardMode = 'insecure'; window.copied = null; return reading(); })()",
+      "checkOverflow": true,
+      "separate": [
+        ".performance-panel",
+        ".fight__exit",
+        ".fight__player",
+        ".score__name",
+        ".score__marks",
+        ".score__clock",
+        ".fight__hud .mute-button",
+        ".fight__message",
+        ".pad__button:not(.pad__button--jump)"
+      ],
+      "shot": "debug-fight-desktop"
+    },
+    {
+      "label": "strona bez Clipboard API (http w sieci domowej): raport idzie przez zaznaczenie, a fokus zostaje w walce",
+      "pointer": {
+        "type": "mouse",
+        "target": ".performance-panel",
+        "path": [
+          [
+            0.5,
+            0.5
+          ]
+        ]
+      },
+      "eval": "(async () => { await waitUntil(() => action() === 'Copied', 'potwierdzenia', 1500); must(document.activeElement === q('.fight'), 'fokus: ' + document.activeElement?.className); must(!q('textarea'), 'zostało pole do kopiowania'); window.clipboardMode = 'blocked'; return checkReport(); })()"
+    },
+    {
+      "label": "kopiowanie niemożliwe: pasek to mówi i po chwili znowu daje kopiować",
+      "pointer": {
+        "type": "mouse",
+        "target": ".performance-panel",
+        "path": [
+          [
+            0.5,
+            0.5
+          ]
+        ]
+      },
+      "eval": "(async () => { await waitUntil(() => action() !== 'Copied', 'wyniku', 1500); expect('przycisk', action(), \"Couldn't copy\"); await waitUntil(() => action() === 'Copy', 'powrotu przycisku', 4000); return 'OK'; })()"
+    }
+  ]
+}

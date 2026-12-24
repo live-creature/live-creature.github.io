@@ -25,6 +25,7 @@ export function measureBody({ size, chains }, body, floor = 0) {
   };
   const [restX, restY] = center(rest);
   const side = () => body.facing?.() ?? 1;
+  let isOver = false; // część ciała wyszła za krawędź platformy i nie wróciło ono jeszcze całe nad jej górę
 
   return {
     /** Środek masy [x, y]. */
@@ -72,18 +73,28 @@ export function measureBody({ size, chains }, body, floor = 0) {
       });
       return (lowest - floor) / size;
     },
-    /** Jak głęboko oś ciała jest w bloku platformy: próbki wzdłuż każdego odcinka każdej części. */
+    /**
+     * Jak głęboko pod górą platformy jest oś ciała: próbki wzdłuż każdego odcinka każdej części. Co wyszło za krawędź, może
+     * zwisać przed platformą (D-42), więc ciało nie liczy się od tej chwili, dopóki nie wróci nad górę całe, z grubością.
+     * Wołane co krok.
+     */
     boneDepth({ y, minX, maxX }) {
       let deepest = 0;
-      for (const { count, positions: p } of body.chains) {
+      let isInside = true;
+      let isUp = true;
+      for (const [c, { count, positions: p }] of body.chains.entries()) {
+        for (let i = 0; i < count; i += 1) if (p[2 * i + 1] + chains[c].radii[i] > y + 0.0025 * size) isUp = false;
         for (let i = 0; i < 2 * count - 2; i += 2) {
           for (let f = 0; f <= 1; f += 0.125) {
             const [px, py] = [p[i] + (p[i + 2] - p[i]) * f, p[i + 1] + (p[i + 3] - p[i + 1]) * f];
-            if (px > minX && px < maxX && py > y) deepest = Math.max(deepest, Math.min(py - y, px - minX, maxX - px));
+            if (px < minX || px > maxX) isInside = false;
+            deepest = Math.max(deepest, py - y);
           }
         }
       }
-      return deepest / size;
+      if (!isInside) isOver = true;
+      else if (isUp) isOver = false;
+      return isOver ? 0 : deepest / size;
     },
     /** Największe względne wydłużenie albo skrócenie odcinka. */
     stretch() {

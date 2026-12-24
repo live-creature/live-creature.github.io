@@ -4,6 +4,8 @@
 // Osobny moduł, wczytywany przez import() po pierwszym „Gotowy”: razem z danymi gotowych zawodników waży tyle, co reszta
 // Pojedynku. Nic nie robi przy imporcie (§4.1).
 
+import { pickArena } from '../fight/arena.js';
+import { FIGHT_CONFIG } from '../fight/fight-config.js';
 import { createFightPoseCapture, packFightEvent } from '../fight/fight-pose.js';
 import { createFightWorld } from '../fight/fight-world.js';
 import { parseFighter } from '../fight/fighter-parser.js';
@@ -28,7 +30,7 @@ const HOST = 0;
 export function openHostMatch(root, { choices, sound, onExit }) {
   const fighters = choices.map(({ name, drawing }) => (name === undefined ? parseFighter(drawing).fighter : rosterFighter(name)));
   if (fighters.includes(null)) throw new Error('Z wyboru nie powstał zawodnik, choć gotowość została przyjęta.');
-  const match = createMatch(createFightWorld(fighters));
+  const match = createMatch(createFightWorld(fighters, FIGHT_CONFIG, pickArena()));
   const capture = createFightPoseCapture(match);
   const delay = createIntentDelay(match);
   let isPaused = false;
@@ -49,6 +51,7 @@ export function openHostMatch(root, { choices, sound, onExit }) {
     onExit,
   });
   return {
+    name: match.arena.name,
     fighters: fighters.map(packFighter),
     state: match.state,
     setReady: match.setReady,

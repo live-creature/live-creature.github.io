@@ -14,7 +14,7 @@ import { packFighter, unpackFighter } from '../../src/fight/fighter-wire.js';
 import { createMatch } from '../../src/fight/match.js';
 import { rosterFighter } from '../../src/fight/roster.js';
 import { createGuestFightSession, createHostFightSession } from '../../src/network/fight-session.js';
-import { barePose, createFakeArena, matchState } from './match-arena.js';
+import { ARENA_NAME, barePose, createFakeArena, matchState } from './match-arena.js';
 import { createFakeNetwork } from './session-network.js';
 
 const { guestSilenceMs, heartbeatIntervalMs, fightPoseIntervalMs, fightPoseMaxLagMs, fightSeenSlackMs, intentBurst } = APP_CONFIG.network;
@@ -108,7 +108,7 @@ test('mecz rusza, gdy gotowi są obaj: gość dostaje stan i obu zawodników, a 
   assert.deepEqual(sent, [
     { type: 'ready', ready: false }, // odpowiedź na gotowość gościa
     { type: 'ready', ready: true },
-    { type: 'fight', active: true, number: 1, state: matchState(), paused: false },
+    { type: 'fight', active: true, number: 1, arena: ARENA_NAME, state: matchState(), paused: false },
     { type: 'fighter', number: 1, index: 0, fighter: { name: 'panda' } },
     { type: 'fighter', number: 1, index: 1, fighter: { name: 'hydra' } },
   ]);
@@ -163,7 +163,7 @@ test('stan i zdarzenia idą od razu, a poza co takt — tylko nowa i tylko, gdy 
   const event = { type: 'ringout', victim: 1, time: 2.5, since: 2.5 };
   arena.emit(event);
   assert.deepEqual(host.sent(), [
-    { type: 'fight', active: true, number: 1, state: matchState({ phase: 'countdown', round: 1, count: 3 }), paused: false },
+    { type: 'fight', active: true, number: 1, arena: ARENA_NAME, state: matchState({ phase: 'countdown', round: 1, count: 3 }), paused: false },
     { type: 'fight-event', number: 1, event },
   ]);
   host.tick();
@@ -356,7 +356,7 @@ test('zerwanie wstrzymuje mecz i puszcza marsz oraz obronę gościa; wznawia go 
   assert.equal(arena.paused, false);
   host.tick();
   assert.deepEqual(host.sent(), [
-    { type: 'fight', active: true, number: 1, state: matchState(), paused: false },
+    { type: 'fight', active: true, number: 1, arena: ARENA_NAME, state: matchState(), paused: false },
     { type: 'fighter', number: 1, index: 0, fighter: { name: 'panda' } },
     { type: 'fighter', number: 1, index: 1, fighter: { name: 'hydra' } },
     { type: 'ready', ready: false },
@@ -542,6 +542,7 @@ test('gość dostaje arenę z obu zawodnikami i stanem, a jego gotowość się z
   pair.start();
   assert.equal(pair.guestArenas.length, 1);
   assert.deepEqual(pair.guestArena.fighters, [{ name: 'panda' }, { name: 'hydra' }]);
+  assert.equal(pair.guestArena.arena, ARENA_NAME, 'gość stawia arenę, którą wybrał host');
   assert.deepEqual(pair.guestArena.states, [[matchState(), false]]);
   assert.deepEqual(pair.shown.at(-1), DRAWING);
   pair.guest.setReady(true);

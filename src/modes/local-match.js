@@ -3,7 +3,9 @@
 // przed każdym krokiem świata, zawsze chce grać jeszcze raz, a gdy gracz nie widzi areny — walka czeka, bo nikomu
 // innemu to nie przeszkadza. Nic nie robi przy imporcie (§4.1).
 
+import { pickArena } from '../fight/arena.js';
 import { createBot } from '../fight/bot.js';
+import { FIGHT_CONFIG } from '../fight/fight-config.js';
 import { createFightWorld } from '../fight/fight-world.js';
 import { createMatch } from '../fight/match.js';
 import { openMatchScreen } from './match-screen.js';
@@ -23,7 +25,7 @@ const [ME, BOT] = [0, 1];
  * @returns {{ destroy: () => void }}
  */
 export function openLocalMatch(root, { fighters, level, sound, onExit }) {
-  const match = createMatch(createFightWorld(fighters));
+  const match = createMatch(createFightWorld(fighters, FIGHT_CONFIG, pickArena()));
   const screen = openMatchScreen(root, {
     match,
     player: ME,

@@ -1,6 +1,7 @@
-// Ekran walki Pojedynku (E16-03): arena na cały ekran, a na niej paski życia i energii, wynik z zegarem, napisy rund,
-// odliczanie i sterowanie — na telefonie pad (D-39), na komputerze dwa przyciski obok myszy. Na telefonie walka wchodzi na
-// pełny ekran z blokadą poziomu, a trzymany pionowo pokazuje zamiast areny prośbę o obrót (D-36).
+// Ekran walki Pojedynku (E16-03): arena na cały ekran, a na niej nakładka z punktami tej areny (score-overlay.js), paski
+// życia i energii, napisy rund, odliczanie i sterowanie — na telefonie pad (D-39), na komputerze dwa przyciski obok
+// myszy. Na telefonie walka wchodzi na pełny ekran z blokadą poziomu, a trzymany pionowo pokazuje zamiast areny prośbę
+// o obrót (D-36).
 // Widok nie zna walki (§3.3): dostaje stan meczu z K-6 jako dane i co klatkę liczby do pasków, a scenę i wejście
 // podpina do jego elementów tryb. Zawodnik numer 0 stoi z lewej, więc jego pasek też; „You” jest przy tym, którym steruje
 // ta strona. Style: styles/arena.css.
@@ -11,6 +12,7 @@ import { createConfirmDialog } from './confirm-dialog.js';
 import { createLandscape } from './landscape.js';
 import { createMuteButton } from './mute-button.js';
 import { createRotatePrompt } from './rotate-prompt.js';
+import { createScoreOverlay } from './score-overlay.js';
 
 // Ile widać napis, który nie czeka na zmianę stanu: „Fight!” i dogrywka.
 const FLASH_MS = 1100;
@@ -41,7 +43,8 @@ const bar = (className, label) =>
  * @param {{
  *   player: 0 | 1,
  *   foe: 'bot' | 'player',
- *   colors: ReadonlyArray<string>,
+ *   arena: import('../../tools/import-arena.mjs').ArenaPicture,
+ *   winsNeeded: number,
  *   chargeS: number,
  *   touch: boolean,
  *   canMute: boolean,
@@ -49,8 +52,9 @@ const bar = (className, label) =>
  *   onAgain: () => void,
  *   onExit: () => void,
  * }} options player — numer zawodnika, którym steruje ta strona; foe — czy przeciwnikiem jest bot, czy drugi gracz;
- *   colors — kolory zawodników, jak na arenie; chargeS — ile trwa pełne ładowanie skoku i szarży; touch — sterowanie padem;
- *   onAgain — „Jeszcze raz” po meczu; onExit — wyjście, w trakcie meczu po potwierdzeniu
+ *   arena — wygląd areny: papier, kadr i nakładka z punktami, a w niej kolory graczy; winsNeeded — ile wygranych rund
+ *   daje mecz; chargeS — ile trwa pełne ładowanie skoku i szarży; touch — sterowanie padem; onAgain — „Jeszcze raz” po
+ *   meczu; onExit — wyjście, w trakcie meczu po potwierdzeniu
  * @returns {{
  *   sceneMount: HTMLElement,
  *   controls: { stick: HTMLElement, base: HTMLElement, jumpButton: HTMLElement, dashButton: HTMLElement, guardButton: HTMLElement },
@@ -67,15 +71,18 @@ const bar = (className, label) =>
  *   wynikiem, i „Jeszcze raz” wtedy nie działa, bo nie miałoby do kogo dojść;
  *   isCovered — areny teraz nie widać (pytanie o wyjście albo telefon w pionie), więc walka z botem może poczekać
  */
-export function createFightView(container, { player, foe, colors, chargeS, touch, canMute, onMute, onAgain, onExit }) {
+export function createFightView(container, { player, foe, arena, winsNeeded, chargeS, touch, canMute, onMute, onAgain, onExit }) {
   const view = document.createElement('section');
   view.className = `fight ${touch ? 'fight--touch' : 'fight--mouse'}`;
   view.setAttribute('aria-label', t('fight.view'));
   view.tabIndex = -1;
+  view.dataset.arena = arena.name; // na której arenie toczy się mecz: losuje ją dopiero otwarcie
+  view.style.setProperty('--paper', arena.paper);
+  view.style.setProperty('--frame-width', arena.width);
+  view.style.setProperty('--frame-height', arena.height);
   const foeName = t(FOES[foe]);
   const playerPanel = (index) => `
       <div class="fight__player ${index === 1 ? 'fight__player--right' : ''}">
-        <span class="fight__name"></span>
         ${bar('fight__bar--life', t(index === player ? 'fight.yourLife' : 'fight.foeLife'))}
         ${index === player ? bar('fight__bar--energy', t('fight.energy')) : ''}
       </div>`;
@@ -95,7 +102,6 @@ export function createFightView(container, { player, foe, colors, chargeS, touch
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
       </button>
       ${playerPanel(0)}
-      <div class="fight__score"><span class="fight__wins">0 : 0</span><span class="fight__clock" aria-hidden="true"></span></div>
       ${playerPanel(1)}
     </div>
     <p class="fight__message" role="status"></p>
@@ -105,16 +111,17 @@ export function createFightView(container, { player, foe, colors, chargeS, touch
     </div>`;
   const find = (selector) => view.querySelector(selector);
   const panels = [...view.querySelectorAll('.fight__player')];
-  panels.forEach((panel, index) => {
-    panel.style.setProperty('--player', colors[index]);
-    panel.querySelector('.fight__name').textContent = index === player ? t('fight.you') : foeName;
-  });
+  const nameOf = (index) => (index === player ? t('fight.you') : foeName);
+  const score = createScoreOverlay(arena, { names: [nameOf(0), nameOf(1)], rounds: winsNeeded });
+  find('.fight__scene').after(score.element);
+  view.style.setProperty('--score-room', score.room);
+  const colors = arena.score.players.map(({ color }) => color);
+  panels.forEach((panel, index) => panel.style.setProperty('--player', colors[index]));
   const showLives = panels.map((panel) => createBar(panel.querySelector('.fight__bar--life')));
   const showEnergy = createBar(find('.fight__bar--energy'));
   const [guardButton, dashButton, jumpButton] = view.querySelectorAll('.pad__button');
   find('.pad').style.setProperty('--charge-s', `${chargeS}s`);
-  const wins = find('.fight__wins');
-  const clock = find('.fight__clock');
+  find('.pad').style.setProperty('--player', colors[player]); // ładowany przycisk wypełnia się kolorem gracza
   const message = find('.fight__message');
   const over = find('.fight__over');
   const again = find('.fight__again');
@@ -183,7 +190,6 @@ export function createFightView(container, { player, foe, colors, chargeS, touch
 
   function announce(state) {
     const { outcome, winner } = state;
-    const nameOf = (index) => (index === player ? t('fight.you') : foeName);
     if (state.phase === 'countdown') say(String(state.count), t('fight.round', { number: state.round }));
     else if (state.count > 0) say(String(state.count), t('fight.resume'));
     else if (state.phase === 'round' && state.overtime) say(t('fight.overtime'), t('fight.overtimeText'), 2 * FLASH_MS);
@@ -211,8 +217,7 @@ export function createFightView(container, { player, foe, colors, chargeS, touch
       phase = state.phase;
       latest = state;
       showNews();
-      wins.textContent = state.wins.join(' : ');
-      clock.classList.toggle('fight__clock--overtime', state.overtime);
+      score.showMatch(state);
       over.hidden = phase !== 'over';
       // Drugie „Jeszcze raz” nic by nie zmieniło; schowany przycisk oddaje fokus sąsiadowi.
       if (state.ready[player] && document.activeElement === again) find('.fight__over .fight__leave').focus();
@@ -231,7 +236,7 @@ export function createFightView(container, { player, foe, colors, chargeS, touch
       const seconds = Math.ceil(timeLeft);
       if (seconds === shownClock) return;
       shownClock = seconds;
-      clock.textContent = String(seconds);
+      score.showClock(seconds);
     },
     setPaused(paused) {
       if (paused === isPaused) return;

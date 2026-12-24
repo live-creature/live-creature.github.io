@@ -84,16 +84,16 @@ const LIMITS = Object.freeze({
   speed: 1.6 * CREATURE_CONFIG.body.maxSpeed,
   // Stuknięcie gracza (E13-01), krótkie i w pełni naładowane: wysokość skoku od dołu i długość susa z boku
   // (wielkości postaci), znos w bok przy skoku z miejsca i czas, po którym zawodnik znów stoi. Widełki: krótkie
-  // stuknięcie to wyraźny ruch, a pełne nie wynosi nad kadr (3,7 wielkości nad platformą) ani za krawędź ze środka
-  // platformy (2 wielkości). Pomiar E13-01 na siedmiu postaciach: skok 25% i 89%, sus 28% i 108–116%, znos do 13%
+  // stuknięcie to wyraźny ruch, a pełne nie wynosi nad kadr (2,6 wielkości nad platformą) ani za krawędź ze środka
+  // platformy (też 2,6). Pomiar E13-01 na siedmiu postaciach: skok 25% i 89%, sus 28% i 108–116%, znos do 13%
   // (panda z nogą wysuniętą do przodu 21%), zawodnik stoi najdalej po 1,9 s.
   tapJump: [[0.15, 0.4], [0.6, 1.2]],
   tapHop: [[0.15, 0.5], [0.8, 1.4]],
   tapDrift: 0.25,
   tapS: 2.5,
   // Energia (E13-02): seria stuknięć od dołu — krótkich w trzech tempach oraz naładowanego z krótkim zaraz po nim —
-  // nie trzyma zawodnika w powietrzu i nie wynosi jego środka masy nad kadr: kadr sięga 3,7 wielkości nad platformę
-  // (D-40), a środek masy stojącego jest na ok. 0,5. Pomiar E18-02 (skoczność podzielona, patrz leapOf): najdłużej 1,82 s
+  // nie trzyma zawodnika w powietrzu i nie wynosi jego środka masy nad kadr: kadr sięga 2,6 wielkości nad platformę
+  // (D-42), a środek masy stojącego jest na ok. 0,5. Pomiar E18-02 (skoczność podzielona, patrz leapOf): najdłużej 1,82 s
   // w powietrzu i najwyżej 1,84 wielkości nad miejscem startu — skoczny odzyskuje energię szybciej, więc naładowane
   // stuknięcie trafia czasem w jego odbicie od platformy; reszta do 1,6. Energia ma przy tym spaść do zera — inaczej
   // seria niczego nie sprawdza.
@@ -101,7 +101,7 @@ const LIMITS = Object.freeze({
   seriesRise: 1.9,
   // Szarża (E13-03) z miejsca startu w stronę środka platformy, przy najkrótszym i pełnym naciągu: zasięg po
   // platformie (wielkości postaci) — pełna sięga dalej niż naładowane stuknięcie o co najmniej dashOverTap i nie
-  // wynosi za drugą krawędź (2,96 od miejsca startu) — oraz wysokość pełnej szarży w górę: w kadrze. Pomiar E13-03
+  // wynosi za drugą krawędź (3,9 od miejsca startu) — oraz wysokość pełnej szarży w górę: w kadrze. Pomiar E13-03
   // na siedmiu postaciach: po platformie 1,13–1,17 i 1,80–1,83 (naładowane stuknięcie 1,12–1,17), w górę 0,89.
   dashNear: [0.9, 1.4],
   dashFar: [1.5, 2.1],
@@ -110,6 +110,10 @@ const LIMITS = Object.freeze({
   // Zderzenia (E14-02): osie części dwóch zawodników nigdy się nie krzyżują, a kształty wchodzą w siebie najwyżej o tyle
   // (wielkości postaci) — przy szarżach, upuszczeniu na przeciwnika i w przepychance. Pomiar E14-02: do 0,5%.
   contactDepth: 0.015,
+  // Gotowi w przepychance: szeroka hydra potrafi zaklinować się z pandą i wtedy kształty wchodzą w siebie głębiej — raz na
+  // 13 prób po 45 s ponad 1,5%, najwyżej 2,0%, czyli dwa piksele telefonu. Pomiar E19-07 na 120 próbach, tak samo przed
+  // zmianą krawędzi i po niej; inne pary (132 próby) wchodzą najwyżej na 0,6%.
+  readyDepth: 0.025,
   // Zderzenie czołowe przy limicie prędkości silnika, trzy razy szybsze od szarży: tu wolno rozepchnąć staw i splątać
   // części, ale najwyżej na tyle sekund — potem ciała mają być rozplątane, całe i bez przybywania energii.
   tangledS: 0.6,
@@ -142,10 +146,10 @@ const LIMITS = Object.freeze({
   levelShare: 0.6,
   matchSideShare: [0.33, 0.67],
   // Balans (E18-02), w udziałach wygranych rund. Typ postaci: 160 rund na liczbę (każdy z każdym, z obu stron areny), jedno
-  // odchylenie to 4 punkty. Pomiar: 33–63%; przed wyważeniem 10–89%. Prosta taktyka: 160 rund; najlepsze — sama szarża
-  // i samo stukanie — biorą ok. połowy rund ze zwykłym botem. Wielkość: ten sam rysunek tak duży jak największy gotowy
-  // zawodnik (hydra) przeciw standardowemu (D-40), 80 rund — te same widełki. Krawędź kończy co piątą rundę zwykłych botów
-  // i co trzecią trudnych: ma się liczyć tak samo jak życie (D-26).
+  // odchylenie to 4 punkty. Pomiar: 33–63%, na arenie z D-42 30–67%; przed wyważeniem 10–89%. Prosta taktyka: 160 rund;
+  // najlepsze — sama szarża i samo stukanie — biorą ok. połowy rund ze zwykłym botem. Wielkość: ten sam rysunek tak duży
+  // jak największy gotowy zawodnik (hydra) przeciw standardowemu (D-40), 80 rund — te same widełki. Krawędź kończy co
+  // piątą rundę zwykłych botów i co trzecią trudnych: ma się liczyć tak samo jak życie (D-26).
   typeShare: [0.25, 0.75],
   tacticShare: 0.65,
   // Taktyka ma przegrywać sama, a nie przez usterkę skryptu, który nią gra. Dlatego w każdej rundzie robi co najmniej tyle
@@ -383,7 +387,11 @@ for (const [name, fighter] of when('cialo', bodies)) {
       world.world.reset();
       body.place(0, -0.5 * body.size);
     }
-    body.place(0, measure.center()[1] < -1 ? -body.size : 0, body.angle());
+    // Tak, jak leżał, ale cały nad platformą: spod jej góry podciągałby się jak ktoś, kto wraca zza krawędzi.
+    const lying = body.angle();
+    const height = measure.center()[1] < -1 ? body.size : 0;
+    body.place(0, -height, lying);
+    body.place(0, -height - Math.max(0, measure.depth()) * body.size, lying);
     run(5);
     before = Math.max(before, measure.fastest());
     if (!world.standing()) notUp += 1;
@@ -486,7 +494,7 @@ for (const [name, fighter] of when('cialo', bodies)) {
     const shoot = (pullX, pullY) => {
       const world = enter(fighter);
       const { body, measure, run } = world;
-      world.world.reset(); // miejsce startu: do środka platformy 0,96 wielkości, do dalszej krawędzi 2,96
+      world.world.reset(); // miejsce startu: do środka platformy 1,3 wielkości, do dalszej krawędzi 3,9
       run(1);
       const [startX, startY] = measure.center();
       if (!world.world.act(0, { type: 'dash', x: (startX + pullX) * body.size, y: (startY + pullY) * body.size })) throw new Error(`${name}: szarża nie wystrzeliła`);
@@ -661,7 +669,8 @@ for (const [name, first, second] of when('starcie', pairs)) {
       if (random() < 0.08) me.stun(0.8);
     }
   });
-  check('przepychanka', name, brawl.clash.crossed === 0 && brawl.clash.deepest < LIMITS.contactDepth && acts > 40, `45 s, działań ${acts}, wypadnięć ${falls}; osie skrzyżowane ${brawl.clash.crossed.toFixed(2)} s, najgłębiej ${percent(brawl.clash.deepest, 2)}`);
+  const room = name.startsWith(READY) ? LIMITS.readyDepth : LIMITS.contactDepth;
+  check('przepychanka', name, brawl.clash.crossed === 0 && brawl.clash.deepest < room && acts > 40, `45 s, działań ${acts}, wypadnięć ${falls}; osie skrzyżowane ${brawl.clash.crossed.toFixed(2)} s, najgłębiej ${percent(brawl.clash.deepest, 2)}`);
   checkSafety('całość w przepychance', name, brawl.worst);
 }
 

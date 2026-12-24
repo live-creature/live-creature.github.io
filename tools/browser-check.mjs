@@ -104,11 +104,10 @@ const OPEN_DUEL = `${WAIT_FOR} (await waitFor('.start__mode--duel')).click(); aw
 // Mecz z botem (E16-07): poczekalnia hosta, okno wyboru, a w nim gotowy zawodnik, bo kartka jest pusta.
 const OPEN_BOT_SETUP = `${OPEN_DUEL} document.querySelector('.lobby__bot').click(); await waitFor('.bot-setup[open]');`;
 const DEFAULT_PAGES = [
-  // Ekran startowy z samym kaflem Zabawy (Pojedynek ukryty do E19-06) i z oboma kaflami (`?duel`, E10-04).
-  { name: 'start', path: './', separate: ['.start__header', '.start__mode', '.start__note', '.start__join'] },
+  // Ekran startowy z kaflami obu trybów (E10-04).
   {
-    name: 'start-duel',
-    path: './?duel',
+    name: 'start',
+    path: './',
     separate: ['.start__header', '.start__mode', '.start__note', '.start__divider', '.start__join'],
   },
   {
@@ -130,7 +129,7 @@ const DEFAULT_PAGES = [
   // czeka na jego widok.
   {
     name: 'duel-host',
-    path: './?duel',
+    path: './',
     action: `(async () => { ${OPEN_DUEL} })()`,
     separate: ['.host__panel', '.fighter__sheet', '.ink-meter', '.palette__part', '.lobby__tools'],
   },
@@ -142,7 +141,7 @@ const DEFAULT_PAGES = [
   },
   {
     name: 'bot-setup',
-    path: './?duel',
+    path: './',
     action: `(async () => { ${OPEN_BOT_SETUP} })()`,
     separate: ['.bot-setup .confirm__title', '.bot-setup .choice-dialog__groups', '.bot-setup .confirm__actions'],
   },
@@ -156,9 +155,9 @@ const DEFAULT_PAGES = [
   // Ekran walki (E16-03) w odliczaniu; na telefonie trzymanym pionowo zasłania go prośba o obrót (D-36).
   {
     name: 'fight',
-    path: './?duel',
+    path: './',
     action: `(async () => { ${OPEN_BOT_SETUP} document.querySelector('.bot-setup .button--primary').click(); await waitFor('.fight__scene canvas'); await new Promise((done) => setTimeout(done, 400)); })()`,
-    separate: ['.fight__exit', '.fight__player', '.fight__score', '.fight__hud .mute-button', '.fight__message', '.pad__button', '.pad__base'],
+    separate: ['.fight__exit', '.fight__player', '.score__name', '.score__marks', '.score__clock', '.fight__hud .mute-button', '.fight__message', '.pad__button', '.pad__base'],
   },
 ];
 // Serwer sygnalizacji, blokowany, gdy scenariusz nie ma "signaling": true — na dwa sposoby, bo blokada

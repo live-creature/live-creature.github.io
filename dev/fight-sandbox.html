@@ -15,7 +15,7 @@
      (R-10) udaje sieć, żeby stroić sterowanie także z opóźnieniem: obraz areny jest o 0,2 s w tyle, a zamiary dochodzą
      po 40–100 ms i trafiają w miejsce, w którym gracz widział zawodnika. To tylko odczucie opóźnienia — prawdziwe
      lustro walki u gościa powstaje w E17-03. Lista „Przeciwnik” (E14-01) stawia na arenie drugiego zawodnika — rysunek
-     testowy albo kopię własnego — w kolorze drugiego gracza; zawodnicy się zderzają, a sterujesz zawsze pierwszym, pomarańczowym. Ciosy (E14-03) zabierają życie z pasków u dołu areny; nokaut albo wypadnięcie
+     testowy albo kopię własnego — w kolorze drugiego gracza; zawodnicy się zderzają, a sterujesz zawsze pierwszym, niebieskim. Ciosy (E14-03) zabierają życie z pasków u dołu areny; nokaut albo wypadnięcie
      kończy rundę, a następna zaczyna się sama. Lista „stoi” obok „Jak gość” ożywia przeciwnika:
      gra nim bot (fight/bot.js, E16-02) na wybranym poziomie, więc da się stoczyć próbną walkę. „Zrzuć” upuszcza z wysokości w losowym obrocie, a „Ogłusz” na chwilę odbiera mu siły (E12-04). Kto wypadnie bez przeciwnika, wraca po „Zrzuć”. Lista „Wczytaj rysunek” ma rysunki testowe
      zawodników (src/fight/fighter-drawings.js) — można je też poprawiać i dorysowywać.
@@ -135,8 +135,8 @@
       </div>
       <p class="round" role="status"></p>
       <div class="lives" hidden>
-        <div class="life" role="meter" aria-label="Życie: pomarańczowy" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><div class="life__fill"></div></div>
         <div class="life" role="meter" aria-label="Życie: niebieski" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><div class="life__fill"></div></div>
+        <div class="life" role="meter" aria-label="Życie: czerwony" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><div class="life__fill"></div></div>
       </div>
     </section>
   </main>
@@ -454,7 +454,7 @@
     // Koniec rundy (D-26): kto pierwszy przegra, ten przegrywa rundę, a przegrani w tej samej chwili remisują. Nowa runda
     // zaczyna się sama. To tylko próba w piaskownicy — mecz do trzech wygranych liczy E16.
     const ROUND_PAUSE_MS = 2000;
-    const PLAYERS = ['pomarańczowy', 'niebieski'];
+    const PLAYERS = ['niebieski', 'czerwony'];
     const roundText = find('.round');
     let ended = null; // pierwsza przegrana w tej rundzie
     let nextRound = 0;

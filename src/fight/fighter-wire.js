@@ -26,7 +26,7 @@ const roundPins = (pins) => pins.map((value, i) => round(value, i % 2 === 0 ? PL
 
 const DRAWN_ROLES = Object.freeze(['spine', 'head', 'arm', 'leg']); // ogon i skrzydła ma tylko gotowy zawodnik
 const MIN_NODES = 3; // jak w K-5
-// Sito na liczby bez sensu: arena ma niecałe dwa tysiące jednostek, a cały zawodnik waży kilkadziesiąt jednostek masy.
+// Sito na liczby bez sensu: arena ma ok. 2,5 tysiąca jednostek, a cały zawodnik waży kilkadziesiąt jednostek masy.
 // Dolna granica to dokładność zapisu: masy bliższe zeru po przeliczeniu na wagę zawodnika (withTraits) dałyby nieskończone.
 const MAX_LENGTH = 1e5;
 const MIN_MASS = 1 / MASS;

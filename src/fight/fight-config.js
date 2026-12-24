@@ -212,11 +212,11 @@ export const FIGHT_CONFIG = Object.freeze({
     strikeShare: 0.5,
     tap: Object.freeze({
       // Stuknięcie działa, gdy palec jest w zawodniku albo najwyżej tyle od jego sylwetki: na telefonie postać ma
-      // ok. 75 pikseli (D-40), a palec zasłania jej połowę — trzeba móc stuknąć obok.
+      // ok. 95 pikseli (D-42), a palec zasłania jej połowę — trzeba móc stuknąć obok.
       reach: 0.5,
       // Siła jako mnożnik zwykłego szturchnięcia (pokeSpeed): krótkie stuknięcie i przytrzymane przez chargeS. Od dołu
-      // to skok na 0,25–0,9 wielkości postaci, a z boku sus na 0,3–1,1 — pełne ładowanie nie przenosi przez całą
-      // platformę (4 wielkości); przy 1,7 sus z boku kończył się za krawędzią.
+      // to skok na 0,25–0,9 wielkości postaci, a z boku sus na 0,3–1,1 — ze środka platformy (2,6 wielkości do krawędzi)
+      // pełne ładowanie nie wynosi za nią nawet najskoczniejszego.
       minStrength: 0.8,
       maxStrength: 1.5,
       chargeS: 0.6,
@@ -238,12 +238,12 @@ export const FIGHT_CONFIG = Object.freeze({
     // dokładnie prędkość wystrzału w przeciwną stronę — nie dodaje się ona do tej, którą miało.
     dash: Object.freeze({
       // Naciąg krótszy niż minPull to rezygnacja (palec puszczony przy zawodniku), a od maxPull siła jest pełna:
-      // na telefonie to przeciągnięcie o ok. 90 pikseli.
+      // na telefonie to przeciągnięcie o ok. 115 pikseli.
       minPull: 0.3,
       maxPull: 1.2,
       // Prędkość wystrzału (wielkości/s) przy najkrótszym i pełnym naciągu. Po platformie to 1,1–1,8 wielkości postaci
-      // — od zasięgu naładowanego stuknięcia prawie do przeciwnika na miejscu startu (1,9) — a w górę najwyżej 0,9,
-      // czyli w kadrze. Przy 3,8 szarża z miejsca startu kończyła się za drugą krawędzią (pomiar E13-03).
+      // — od zasięgu naładowanego stuknięcia prawie do przeciwnika na miejscu startu (między ciałami ok. 1,9) — a w górę
+      // najwyżej 0,9, czyli w kadrze.
       minSpeed: 2.4,
       maxSpeed: 3,
       // Stojący zawodnik nie wbija się w platformę: leci co najmniej takim łukiem (jak przy stuknięciu, pokeLift),
@@ -299,10 +299,11 @@ export const FIGHT_CONFIG = Object.freeze({
     // hydra (330 jednostek) wygrywała 56–60% rund, przy 0,3 — 46–49%, a przy 1 — 23–28% (pomiar E18-02).
     ownSize: 0.3,
     // Odrzut trafionego: dodatkowa prędkość na jednostkę prędkości ciosu i najniższy łuk stojącego (jak w szarży).
-    // Samo zderzenie pełnej szarży przesuwa trafionego o pół wielkości postaci, z odrzutem 0,5 — o całą, ale wtedy
-    // trzy czwarte rund kończyło się wypadnięciem; przy 0,25 — sześć na dziesięć (pomiar E14-03, skrypt pilnujący
-    // krawędzi). Życie i krawędź mają się liczyć obie (D-26).
-    push: Object.freeze({ perSpeed: 0.3, lift: 0.3 }),
+    // Samo zderzenie pełnej szarży przesuwa trafionego o pół wielkości postaci, z odrzutem 0,5 — o całą. Życie i krawędź
+    // mają się liczyć obie (D-26): na szerokiej platformie z D-42 wypadnięciem kończy się 20% rund zwykłych botów i 34%
+    // trudnych, czyli tyle co na dawnej, węższej, z odrzutem 0,3 (22% i 35%); przy 0,5 było to 13% i 27% (pomiar
+    // E19-07, po 1360 rund).
+    push: Object.freeze({ perSpeed: 0.6, lift: 0.3 }),
     // Ogłuszenie: od takich obrażeń (bez bloku) i na tyle sekund na jednostkę obrażeń. Krótkie stuknięcie nie ogłusza,
     // pełne na 0,3 s, szarża na pół. W rundach ze skryptu ogłuszony jest ktoś przez 10–15% czasu, najdłużej 1,7 s.
     stun: Object.freeze({ minDamage: 0.1, perDamage: 2.5, maxS: 0.6 }),
@@ -382,9 +383,7 @@ export const FIGHT_CONFIG = Object.freeze({
     airS: 1,
     // Odstęp kolejnych prób powrotu na platformę.
     rescueS: 0.3,
-    // Ze środkiem ciała niżej niż tyle nad platformą powrót jest stromy, bo z boku jest już jej ściana.
-    rescueDepth: 0.3,
-    // Od takiej prędkości w dół (wielkości/s) bot za krawędzią naprawdę spada, a nie stoi na niej jedną nogą.
+    // Od takiej prędkości w dół (wielkości/s) bot za krawędzią naprawdę spada, a nie leży na przeciwniku.
     fallSpeed: 0.5,
     // Poziomy trudności: thinkS — przerwa między ruchami; reactionS — po jakim czasie odpowiada na cudzy atak
     // i na wypadnięcie za krawędź; guardShare — na jaką część ataków próbuje się obronić; readShare — jak często wstrzymuje
@@ -402,11 +401,11 @@ export const FIGHT_CONFIG = Object.freeze({
   scene: Object.freeze({
     // Atrament postaci, gdy kontener sceny nie ma zmiennej CSS --ink — jak w scenie stworka.
     fallbackInk: '#1b1d22',
-    // Atrament zawodników na arenie (E14-01): kolor gracza, w kolejności miejsc startu; w tym kolorze są też jego
-    // obręcz obrony i linia celowania. Pomarańczowy i niebieski różnią się także przy zaburzeniach widzenia czerwieni
-    // i zieleni, a każdy ma kontrast co najmniej 3:1 zarówno na papierze kartki, jak i na ciemnej scenie aplikacji —
-    // jedna para na oba tła. Podgląd pozy z rysunku zostaje w atramencie sceny.
-    fighterInks: Object.freeze(['#d55e00', '#1f77d0']),
+    // Kolory graczy poza areną (E14-01): okna wyboru zawodnika, w kolejności miejsc startu. Na arenie kolor daje jej
+    // nakładka z punktami (arena-data.js, D-42), a te są jak na pierwszej z listy. Niebieski i czerwony różnią się także
+    // przy zaburzeniach widzenia czerwieni i zieleni, a na papierze areny i kartki mają kontrast co najmniej 4,5:1.
+    // Podgląd pozy z rysunku zostaje w atramencie sceny.
+    fighterInks: Object.freeze(['#1f3fa8', '#c92a2a']),
     // Zawodnik z gotowymi oczami rysuje się na własnej warstwie (fight-scene.js), a na płótno trafia jej wycinek:
     // ramka tuszu powiększona o tyle pikseli płótna — zapas na wygładzone krawędzie kresek.
     layerPadPx: 2,
@@ -418,9 +417,6 @@ export const FIGHT_CONFIG = Object.freeze({
     minLine: 6,
     // Krycie tuszu pod rentgenem: rysunek zostaje widoczny, a szkielet jest na wierzchu.
     inkUnderXray: 0.3,
-    // Platforma w kolorze atramentu: wypełnienie i linia góry (grubość w jednostkach areny).
-    platformAlpha: 0.14,
-    platformLine: 8,
     // Linia celowania szarży (E13-03) w kolorze atramentu, grubości w jednostkach areny: blada gumka procy od
     // zawodnika do palca i strzałka wystrzału. Strzałka pokazuje pierwsze flightS sekundy lotu, więc jej długość
     // rośnie z naciągiem; grot ma head wielkości postaci i ramiona odchylone o headAngle stopni. Strzałka blednie,
@@ -491,21 +487,27 @@ export const FIGHT_CONFIG = Object.freeze({
     boneAlpha: 0.55,
   }),
   arena: Object.freeze({
-    // Wielkość standardowej postaci w jednostkach areny: przekątna ramki całego tuszu. To jedna piąta wysokości kadru,
-    // więc na telefonie w poziomie postać ma ok. 75 pikseli (D-40).
+    // Wielkość standardowej postaci: przekątna ramki całego tuszu, w jednostkach areny. To 26% wysokości kadru, trochę
+    // mniej niż na szkicu użytkownika (28%, D-42), więc na telefonie w poziomie postać ma ok. 95 pikseli.
     fighterSize: 230,
-    // Platforma (E12-02): cztery wielkości postaci. Przy tej szerokości krawędź kończy 20–33% rund botów (pomiar E18-02),
-    // więc życie i krawędź liczą się obie (D-26), a przy dawnej (1200 jednostek) mała postać prawie nie wypadała (E16-08).
-    // Zawodnicy stają po obu stronach środka: 440 jednostek od siebie i 240 od krawędzi.
-    platformHalfWidth: 460,
-    startOffset: 220,
-    // Kadr kamery: dwie wielkości postaci za każdą krawędzią, u góry miejsce na skok największego zawodnika, na dole tyle,
-    // żeby było widać spadanie. Proporcje są bliskie ekranowi w poziomie.
-    viewSide: 1000,
-    viewAbove: 850,
-    viewBelow: 300,
-    // Granica wypadnięcia leży o tyle za kadrem (pół postaci): wypada dopiero ten, kogo nie widać już w kadrze.
-    outMargin: 115,
+    // Granice wypadnięcia za brzegiem rysunku: poza ekranem, żeby wypadał dopiero ten, kogo już nie widać. W bok daleko, bo
+    // telefony i monitory do 2,4 : 1 pokazują obok kadru 16 : 9 jeszcze 280 jednostek, a w dół pół postaci.
+    outSide: 400,
+    outBelow: 116,
+    // Areny do gry (D-42). Nowa arena to plik assets/arenas/<name>.svg, node tools/import-arena.mjs i wpis tutaj — bez zmian
+    // w kodzie. Wymiary są w pikselach pliku, takich samych jak jednostki areny: wielkość rysunku (to też kadr kamery),
+    // platforma, na której się stoi, i środki miejsc startu. Na arenie-1 zawodnicy stają 600 od siebie i 300 od krawędzi.
+    // Siecią idzie sama nazwa, więc arena, która jest już na stronie, z innymi wymiarami dostaje nową: inaczej gość
+    // z niedoświeżoną kartą widziałby zawodników obok platformy.
+    list: Object.freeze([
+      Object.freeze({
+        name: 'arena-1',
+        width: 1600,
+        height: 900,
+        platform: Object.freeze({ left: 200, right: 1400, top: 596 }),
+        starts: Object.freeze([500, 1100]),
+      }),
+    ]),
   }),
   // Lustro walki u gościa (fight-pose-buffer.js): znaczenie pól jak w creature-config.js (grupa mirror). Wartości z pomiaru
   // na udawanej sieci (E17-04; tools/fight-stage-tests.mjs, część siec): obraz jest dwa razy świeższy niż z ustawieniami

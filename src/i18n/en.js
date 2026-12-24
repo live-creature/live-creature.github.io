@@ -278,4 +278,10 @@ export const EN = Object.freeze({
     "This room uses a game mode this app doesn't know. Refresh the page to get the latest version.",
   'notice.mode-load.title': "Couldn't load the game",
   'notice.mode-load.text': 'Check your internet connection and refresh the page.',
+
+  // Pasek z odczytem miernika w trybie `?debug` (performance-panel.js)
+  'debug.reading': '{fps} fps · {work} ms · ↑{out} ↓{in} KiB/s',
+  'debug.copy': 'Copy',
+  'debug.copied': 'Copied',
+  'debug.copyFailed': "Couldn't copy",
 });

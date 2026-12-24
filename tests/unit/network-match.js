@@ -113,6 +113,7 @@ export function createNetworkMatch(fighters, { link, random, claim = (seenAt) =>
   const host = createHostMatchLink({
     number: 1,
     arena: {
+      name: match.arena.name,
       fighters: fighters.map(packFighter),
       state: match.state,
       setReady: match.setReady,

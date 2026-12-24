@@ -249,14 +249,20 @@ export function openGuest(root, { roomCode, storage, sound }) {
   const session = createGuestFightSession({
     show: view.showLobby,
     onRefused: view.showRefused,
-    openArena(fighters, { act, onAgain, onExit }) {
+    openArena(fighters, { arena, act, onAgain, onExit }) {
       if (guestMatch === null) {
         view.showLoadFailed();
         throw new Error('Moduł meczu się nie wczytał.');
       }
-      return openOverLobby(root, view, onExit, (exit) =>
-        guestMatch.openGuestMatch(root, { fighters, sound, act, onAgain, onExit: exit }),
-      );
+      try {
+        return openOverLobby(root, view, onExit, (exit) =>
+          guestMatch.openGuestMatch(root, { fighters, arena, sound, act, onAgain, onExit: exit }),
+        );
+      } catch (error) {
+        // Host ma nowszą grę, z zawodnikiem albo areną, których ta karta nie zna: bez słowa gość widziałby samą kartkę.
+        view.showOtherVersion();
+        throw error;
+      }
     },
   });
   // Od razu, a nie po „Gotowy”: odświeżona strona gościa może wejść w sam środek meczu. Bez modułu gość i tak jest

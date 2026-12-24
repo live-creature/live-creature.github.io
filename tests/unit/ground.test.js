@@ -8,7 +8,7 @@ import { createRigidMotion } from '../../src/creature/physics/rigid-motion.js';
 
 const OPTIONS = Object.freeze({
   gravity: 2000, dt: 0.004, carryWeights: 2, liftRate: 10, friction: 0.8, leaningGrip: 0.1, restitution: 0.2, bounceSpeed: 150,
-  touchGap: 1, releaseGap: 3, maxTurn: 0.1, iterations: 16,
+  touchGap: 1, releaseGap: 3, slipDepth: 10, maxTurn: 0.1, iterations: 16,
 });
 
 /** Ciężki tułów (węzeł 0) nad dwiema lekkimi stopami (węzły 1 i 2) na podłożu y = 0. */
@@ -18,7 +18,7 @@ function stand(options = {}) {
   const motion = createRigidMotion(nodes);
   const goals = Float64Array.from(positions);
   const feet = [1, 2].map((node) => ({ from: node, to: node, along: 0, across: 0, radius: 5 }));
-  const ground = createGround(nodes, motion, goals, { supports: feet, bones: [] }, { ...OPTIONS, ...options });
+  const ground = createGround(nodes, motion, goals, { supports: feet }, { ...OPTIONS, ...options });
   ground.setPlatform({ y: 0 });
   return { ...nodes, motion, goals, ground };
 }
@@ -79,6 +79,32 @@ test('tarcie: powolny ruch w bok staje, a szybki tylko zwalnia', () => {
   assert.ok(fast.velocities[0] > 500 && fast.velocities[0] < 600, `poślizg: ${fast.velocities[0]}`);
 });
 
+test('krawędź (D-42): stopa za nią nie ma oparcia, a ciało, którego środek ją minął, nie ma go wcale', () => {
+  for (const [edges, touching] of [[{ minX: -90, maxX: 90 }, 2], [{ minX: -90, maxX: 20 }, 1], [{ minX: -20, maxX: 90 }, 1], [{ minX: -90, maxX: -1 }, 0], [{ minX: 1, maxX: 90 }, 0]]) {
+    const body = stand();
+    body.ground.setPlatform({ y: 0, ...edges });
+    setAll(body.velocities, 0, 100);
+    body.ground.contact(1);
+    assert.equal(body.ground.touching(), touching, JSON.stringify(edges));
+    assert.equal(body.ground.standing(), touching > 0);
+    if (touching === 0) assert.deepEqual([...body.velocities], [0, 100, 0, 100, 0, 100], 'spada swobodnie');
+    for (const y of [3, 5]) body.positions[y] += 7;
+    assert.equal(body.ground.settle(), touching > 0);
+    assert.deepEqual([...body.positions].filter((_, i) => i % 2 === 0), [0, -40, 40], 'krawędź nie pcha w bok');
+  }
+});
+
+test('kto wraca nad platformę ze stopami pod jej górą, staje na nich tylko z napiętymi mięśniami, a wiotki zwisa (D-42)', () => {
+  for (const tone of [0, 1]) {
+    const body = stand();
+    body.ground.setPlatform({ y: 0, minX: -90, maxX: 90 });
+    for (const y of [3, 5]) body.positions[y] += 20;
+    setAll(body.velocities, 0, 100);
+    body.ground.contact(tone);
+    assert.equal(body.ground.standing(), tone > 0, `napięcie ${tone}`);
+  }
+});
+
 test('stopa w podłożu wychodzi w górę, a pozostałe węzły stoją', () => {
   const body = stand();
   body.positions[3] += 7;
@@ -93,7 +119,7 @@ function standOutline() {
   const nodes = { positions, velocities: new Float64Array(4), masses: Float64Array.of(2, 1), widths: new Float64Array(2).fill(1), previous: Float64Array.from(positions) };
   const motion = createRigidMotion(nodes);
   const legs = [60, -60].map((across) => ({ from: 0, to: 1, along: 1, across, radius: 0 }));
-  const ground = createGround(nodes, motion, Float64Array.from(positions), { supports: legs, bones: [] }, OPTIONS);
+  const ground = createGround(nodes, motion, Float64Array.from(positions), { supports: legs }, OPTIONS);
   ground.setPlatform({ y: 0 });
   return { ...nodes, ground };
 }
@@ -150,7 +176,7 @@ test('grubość ciała rozsuwa podparcia obrysu: napuszony leżący stworek opie
   const widths = Float64Array.of(1, 1);
   const nodes = { positions, velocities: new Float64Array(4), masses: Float64Array.of(1, 1), widths, previous: Float64Array.from(positions) };
   const belly = [{ from: 0, to: 1, along: 0.5, across: 40, radius: 0 }];
-  const ground = createGround(nodes, createRigidMotion(nodes), Float64Array.from(positions), { supports: belly, bones: [] }, OPTIONS);
+  const ground = createGround(nodes, createRigidMotion(nodes), Float64Array.from(positions), { supports: belly }, OPTIONS);
   ground.setPlatform({ y: 0 });
   assert.equal(ground.settle(), false, 'brzuch wisi 10 j. nad podłożem');
   widths.fill(1.5);

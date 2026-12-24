@@ -2,8 +2,7 @@
 // Odwrócenie to lustrzane odbicie ciała (body.turn), a na ekranie krótki obrót (fighter-body.js), więc wystarcza jeden
 // widok postaci. Odwraca się tylko ten, kto stoi: w locie odbicie zmieniłoby stronę, w którą się obraca, a leżący
 // przeskakiwałby z boku na bok. Musi mieć na to miejsce: odbita ręka, która pojawiłaby się w przeciwniku albo po drugiej
-// stronie jego ręki, splatałaby oba ciała (pomiar E16-06: do 2,6% czasu walki), a przy krawędzi mogłaby wejść w platformę,
-// więc zwrot czeka, aż miejsce się zrobi.
+// stronie jego ręki, splatałaby oba ciała (pomiar E16-06: do 2,6% czasu walki), więc zwrot czeka, aż miejsce się zrobi.
 // Przeciwnik musi być wyraźnie po drugiej stronie, a po obrocie jest przerwa: bez tego zawodnicy zaczepieni o siebie
 // w jednym miejscu migotaliby co krok.
 // Liczy się to na krokach świata, więc zwrot nie zależy od liczby klatek. Bez DOM (D-16); parametry w fight-config.js
@@ -60,34 +59,10 @@ export function drawnFacing(chains, size, { turn } = FIGHT_CONFIG) {
 }
 
 /**
- * Czy odbite ciało zostanie nad platformą. Kto stoi przy krawędzi, miewa część ciała obok platformy, poniżej jej góry: po
- * odbiciu weszłaby w środek i platforma wypchnęłaby ją w jednym kroku. W 35 minutach bijatyki smoka z hydrą rozpędzało to
- * zawodnika do 40 wielkości na sekundę, a z tym warunkiem najwyżej do 10 (pomiar E18).
- * @param {{ fighter: { chains: ReadonlyArray<{ radii: ArrayLike<number> }> }, body: { centerX: () => number,
- *   chains: ReadonlyArray<{ positions: ArrayLike<number>, count: number }> } }} entry zawodnik świata
- * @param {{ y: number, minX: number, maxX: number }} platform
- * @param {number} depth tak głęboko stopa stojącego może być w platformie
- */
-export function staysAbove({ fighter, body }, { y, minX, maxX }, depth) {
-  const twice = 2 * body.centerX();
-  for (let c = 0; c < body.chains.length; c += 1) {
-    const { positions, count } = body.chains[c];
-    const { radii } = fighter.chains[c];
-    for (let i = 0; i < count; i += 1) {
-      if (positions[2 * i + 1] + radii[i] <= y + depth) continue;
-      const x = twice - positions[2 * i];
-      if (x + radii[i] > minX && x - radii[i] < maxX) return false;
-    }
-  }
-  return true;
-}
-
-/**
  * @param {ReadonlyArray<{ fighter: import('./fighter-parser.js').Fighter,
  *   body: ReturnType<typeof import('./fighter-body.js').createFighterBody> }>} entries zawodnicy świata; sam na arenie
  *   patrzy tak, jak go narysowano
  * @param {(index: number) => boolean} canTurn czy odbite ciało tego zawodnika zmieści się obok drugiego (contacts.js)
- *   i nad platformą (staysAbove)
  * @param {typeof FIGHT_CONFIG} [config]
  * @returns {{ reset: () => void, step: () => void }} reset — ciała postawiono na nowo: każdy od razu zwraca się do
  *   przeciwnika, bez obrotu na ekranie; step — początek kroku świata, przed krokiem ciał

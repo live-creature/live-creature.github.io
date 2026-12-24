@@ -14,7 +14,7 @@ import { createFighterSkin } from '../../src/fight/fighter-skin.js';
 import { packFighter, unpackFighter } from '../../src/fight/fighter-wire.js';
 import { createMatch } from '../../src/fight/match.js';
 import { rosterFighter } from '../../src/fight/roster.js';
-import { matchState } from './match-arena.js';
+import { matchState, TWO_ARENAS } from './match-arena.js';
 
 const FRAME = 1000 / 60;
 const { delayMs } = FIGHT_CONFIG.mirror;
@@ -66,6 +66,15 @@ function standing(pair, time, part = {}, { round = 1, world = time / 1000 } = {}
   Object.assign(pose.fighters[0], part);
   return pose;
 }
+
+test('gość stawia arenę o nazwie od hosta, a nie pierwszą z listy; nieznanej nie zastępuje inną (D-44)', () => {
+  const pair = [drawn('stickman'), drawn('squat')];
+  const host = createFightWorld(pair, TWO_ARENAS, 'proba');
+  const { match } = mirrorOf(guestOf(pair), { config: TWO_ARENAS, arena: host.arena.name });
+  assert.deepEqual(match.arena, host.arena);
+  match.fighters.forEach(({ body }, i) => assert.ok(Math.abs(body.centerX() - host.arena.starts[i].x) < 1, `zawodnik ${i}`));
+  assert.throws(() => mirrorOf(guestOf(pair), { config: TWO_ARENAS, arena: 'inna' }), /inna/);
+});
 
 test('cały mecz przez sieć z rozrzutem: te same stany i zdarzenia w tej samej kolejności, każde razem ze swoim obrazem', () => {
   const pair = [drawn('stickman'), drawn('squat')];

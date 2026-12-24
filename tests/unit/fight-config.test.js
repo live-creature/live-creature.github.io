@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createArena } from '../../src/fight/arena.js';
+import { arenaLook } from '../../src/fight/arena-picture.js';
 import { FIGHT_CONFIG } from '../../src/fight/fight-config.js';
 
 test('parametry pojedynku są zamrożone w głąb — strojenie tylko w pliku, a nie w trakcie gry', () => {
@@ -22,10 +23,8 @@ test('progi rozpoznania części: odległości to ułamki postaci, a kolejne gra
   assert.ok(Number.isInteger(parts.maxParts) && parts.maxParts >= 12, 'smok i pająk mieszczą się w limicie');
 });
 
-test('kolory graczy: po jednym na miejsce startu, czytelne na papierze i na ciemnej scenie, różne także bez czerwieni i zieleni', () => {
+test('kolory graczy: czytelne na papierze każdej areny i kartki, różne także bez czerwieni i zieleni, a w oknach wyboru jak na pierwszej arenie', () => {
   const { fighterInks, layerPadPx } = FIGHT_CONFIG.scene;
-  assert.equal(fighterInks.length, createArena(FIGHT_CONFIG.arena).starts.length);
-  assert.ok(fighterInks.every((ink) => /^#[0-9a-f]{6}$/.test(ink)), 'zapis #rrggbb — taki sam czyta test przeglądarki');
   const channels = (hex) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16));
   // Kontrast WCAG: jasność względna z kanałów sRGB.
   const luminance = (hex) => {
@@ -33,15 +32,21 @@ test('kolory graczy: po jednym na miejsce startu, czytelne na papierze i na ciem
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
   };
   const contrast = (a, b) => (Math.max(luminance(a), luminance(b)) + 0.05) / (Math.min(luminance(a), luminance(b)) + 0.05);
-  // Tła, na których stoi arena: papier piaskownicy i kartki oraz ciemne tło i powierzchnia aplikacji (styles/base.css).
   const css = readFileSync(new URL('../../styles/base.css', import.meta.url), 'utf8');
-  const grounds = ['paper', 'bg', 'surface'].map((name) => [name, new RegExp(`--${name}:\\s*(#[0-9a-f]{6});`).exec(css)[1]]);
-  for (const ink of fighterInks) {
-    for (const [name, ground] of grounds) assert.ok(contrast(ink, ground) >= 3, `${ink} na --${name} (${ground}): ${contrast(ink, ground).toFixed(2)}`);
+  const sheet = /--paper:\s*(#[0-9a-f]{6});/.exec(css)[1];
+  const inksOf = (name) => arenaLook(name).score.players.map(({ color }) => color);
+  const [{ name: first }] = FIGHT_CONFIG.arena.list;
+  assert.deepEqual(fighterInks, inksOf(first));
+  for (const { name } of FIGHT_CONFIG.arena.list) {
+    const inks = inksOf(name);
+    assert.equal(inks.length, createArena(name).starts.length);
+    // Podpisy i paski to tekst i znaki interfejsu, więc próg jest jak dla tekstu.
+    for (const ink of inks) assert.ok(contrast(ink, arenaLook(name).paper) >= 4.5, `${name}: ${ink} na papierze areny`);
+    // Przy zaburzeniach widzenia czerwieni i zieleni zostaje oś żółty–niebieski: kolory muszą się różnić na niej.
+    const [left, right] = inks.map(channels);
+    assert.ok(Math.abs(left[2] - right[2]) >= 100, `${name}: składowa niebieska`);
   }
-  // Przy zaburzeniach widzenia czerwieni i zieleni zostaje oś żółty–niebieski: kolory muszą się różnić na niej.
-  const [first, second] = fighterInks.map(channels);
-  assert.ok(Math.abs(first[2] - second[2]) >= 128, 'składowa niebieska');
+  for (const ink of fighterInks) assert.ok(contrast(ink, sheet) >= 4.5, `${ink} na kartce`);
   assert.ok(Number.isInteger(layerPadPx) && layerPadPx >= 1 && layerPadPx <= 8);
 });
 

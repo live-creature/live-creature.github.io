@@ -13,18 +13,19 @@ const GUEST = 1;
  * @param {HTMLElement} root
  * @param {{
  *   fighters: readonly [object, object],
+ *   arena: string | undefined,
  *   sound: Parameters<typeof openMatchScreen>[1]['sound'],
  *   act: (intent: import('../fight/controls.js').Intent, seenAt: number) => boolean,
  *   onAgain: () => void,
  *   onExit: () => void,
- * }} options fighters — zapisy K-5 z sieci; sound — dźwięk ekranu z app.js; act — wysyła zamiar gościa z chwilą obrazu, na
- *   który patrzył; onAgain, onExit — wybory gracza
- * @returns {import('../network/match-link.js').GuestArena} rzuca, gdy któregoś zawodnika nie da się pokazać
+ * }} options fighters — zapisy K-5 z sieci; arena — nazwa areny od hosta; sound — dźwięk ekranu z app.js; act — wysyła
+ *   zamiar gościa z chwilą obrazu, na który patrzył; onAgain, onExit — wybory gracza
+ * @returns {import('../network/match-link.js').GuestArena} rzuca, gdy zawodnika albo areny nie da się pokazać
  */
-export function openGuestMatch(root, { fighters, sound, act, onAgain, onExit }) {
+export function openGuestMatch(root, { fighters, arena, sound, act, onAgain, onExit }) {
   const known = fighters.map((fighter) => unpackFighter(fighter));
   if (known.includes(null)) throw new Error('Host przysłał zawodnika, którego ta wersja aplikacji nie pokaże.');
-  const mirror = createFightMirror(known, { send: act, onPaused: (paused) => screen.setPaused(paused) });
+  const mirror = createFightMirror(known, { arena, send: act, onPaused: (paused) => screen.setPaused(paused) });
   const screen = openMatchScreen(root, { match: mirror.match, player: GUEST, foe: 'player', sound, onAgain, onExit });
   return { show: mirror.state, pose: mirror.pose, event: mirror.event, destroy: screen.destroy };
 }

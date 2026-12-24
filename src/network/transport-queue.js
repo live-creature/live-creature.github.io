@@ -3,12 +3,16 @@
 //
 // - Pierwsza zmiana po przerwie wychodzi od razu, potem najwyżej jedna wysyłka na `pointBatchMs`:
 //   kolejne punkty kreski łączą się w jedną wiadomość. Koniec kreski wysyła resztę od razu.
+// - Gumka przy każdym ruchu zamienia dotkniętą kreskę na nowe kawałki (K-1), ze wszystkimi ich punktami. Kawałki
+//   czekają więc na swoją paczkę — pocięty dalej, zanim wyszedł, nie wychodzi wcale — a usunięcie kreski czeka razem
+//   z nimi: wysłane wcześniej zostawiłoby hosta na chwilę bez całej kreski.
 // - Kolejka trzyma tylko numery punktów — same punkty czyta z modelu w chwili wysyłki.
 // - Cofnięcie kreski, której host jeszcze nie zna, nie wysyła niczego; znanej — usuwa jej zaległe punkty.
 // - Czyszczenie, nowa kartka i wczytanie wysyłają migawkę zamiast zmian (K-2). Migawka powstaje w chwili
 //   wysyłki, więc zawiera wszystko, co zdarzyło się do tej pory — zmiany w oczekiwaniu na nią są pomijane.
 // - Kontrola przepływu: gdy w kanale czeka ponad `sendHighWaterBytes`, wysyłka czeka, a zmiany łączą się
-//   w kolejce. Przepełnienie (ponad `maxPendingChanges` zaległych zmian) zamienia kolejkę w jedną migawkę.
+//   w kolejce. Przepełnienie (ponad `maxPendingChanges` zaległych zmian) zamienia kolejkę w jedną migawkę, a na wolnym
+//   łączu — gdy gumka tnie gęsty rysunek — kończy paczkę przed czasem.
 // - Na życzenie (sendPending) zaległe zmiany idą od razu, także na zatkane łącze: wiadomość, która mówi coś
 //   o rysunku („Gotowy” w Pojedynku), nie może wyprzedzić jego ostatniej kreski.
 
@@ -48,10 +52,13 @@ export function createTransportQueue(drawing, { send, bufferedAmount }, options 
   // Zmiana tylko dla kreski, którą host zna albo pozna z zaległego początku.
   function queue(change) {
     pending.push(change);
-    if (pending.length > maxPending) {
-      logger.info('transport', `Ponad ${maxPending} zaległych zmian — zamiast nich pójdzie migawka.`);
-      requestSnapshot();
+    if (pending.length <= maxPending) return;
+    if (bufferedAmount() <= highWaterBytes) {
+      sendPending();
+      return;
     }
+    logger.info('transport', `Ponad ${maxPending} zaległych zmian — zamiast nich pójdzie migawka.`);
+    requestSnapshot();
   }
 
   function addPoint(id, from) {
@@ -82,10 +89,14 @@ export function createTransportQueue(drawing, { send, bufferedAmount }, options 
       addPoint(change.id, change.from);
     } else if (change.type === 'stroke-end') {
       queue({ kind: 'end', id: change.id });
-      schedule({ urgent: true });
+      // Kreskę spod palca host zna od jej początku. Nieznana to kawałek po gumce, którego koniec jest w tej samej chwili co
+      // początek, więc nie ma się z czym spieszyć.
+      schedule({ urgent: knownToHost.has(change.id) });
       return;
     } else if (change.type === 'stroke-remove') {
       removeStroke(change.id);
+      schedule({ withFollowing: true });
+      return;
     }
     schedule();
   }
@@ -93,14 +104,17 @@ export function createTransportQueue(drawing, { send, bufferedAmount }, options 
   // Wysyłka od razu, jeśli od poprzedniej minęło `batchMs` (albo zmiana jest pilna), inaczej po tym czasie.
   // Czekanie nie przekracza `batchMs`: zegar systemowy cofnięty przez synchronizację czasu w telefonie
   // wstrzymałby inaczej punkty kreski aż do podniesienia palca.
-  function schedule({ urgent = false } = {}) {
+  // `withFollowing` — zmiana wychodzi razem z tymi, które model ogłosi zaraz po niej, w tym samym zdarzeniu.
+  function schedule({ urgent = false, withFollowing = false } = {}) {
     if (stopped) return;
-    const wait = urgent ? 0 : Math.min(batchMs, Math.max(0, lastSendAt + batchMs - Date.now()));
-    if (wait === 0) {
+    if (urgent) {
       flush();
-    } else if (timer === null) {
-      timer = setTimeout(flush, wait);
+      return;
     }
+    if (timer !== null) return; // wyjdzie z tym, co już czeka
+    const wait = Math.min(batchMs, Math.max(0, lastSendAt + batchMs - Date.now()));
+    if (wait > 0 || withFollowing) timer = setTimeout(flush, wait);
+    else flush();
   }
 
   function messageFor(change) {

@@ -6,6 +6,7 @@ import { createDrawing, sheetFrame } from '../../src/drawing/strokes.js';
 import { createGuestConnection, createGuestSession, createHostSession } from '../../src/network/network.js';
 import { PROTOCOL_VERSION, createMessageDecoder, encodeMessage } from '../../src/network/protocol.js';
 import { isValidRoomCode } from '../../src/network/room-code.js';
+import { performanceMeter } from '../../src/utils/performance.js';
 
 const {
   maxRoomCodeAttempts,
@@ -1552,4 +1553,39 @@ test('zamknięcie pokoju bez serwera odwołuje ponowną rejestrację', async (t)
   await passGradually(t, 20_000);
   assert.equal(handle.reconnects, 0);
   assert.ok(handle.destroyed);
+});
+
+test('miernik z trybu diagnostycznego (E19-01): zna typ i bajty każdej wiadomości w obie strony, także migawki w częściach', async (t) => {
+  const { hostDrawing, guestDrawing } = drawingPair();
+  const long = guestDrawing.beginStroke(10, 10);
+  for (let i = 1; i < 3000; i += 1) guestDrawing.addPoint(long, (i * 7) % 900, (i * 13) % 1400);
+  guestDrawing.endStroke(long);
+  performanceMeter.start({ requestAnimationFrame() {}, document: { addEventListener() {} } });
+  const { net, host } = await connectedPair(t, { hostDrawing, guestDrawing });
+  drawStroke(guestDrawing, 200, 300);
+  await pass(t, heartbeatIntervalMs);
+  host.send({ type: 'creature', alive: false });
+  await settle();
+
+  const { guestSide, hostSide } = net.pairs[0];
+  const frames = [...guestSide.sent, ...hostSide.sent];
+  assert.ok(sentOfType(guestSide, 'part') > 1, 'migawka nie zmieściła się w jednej ramce');
+  const { out, in: received } = performanceMeter.report();
+  assert.equal(out.bytes, frames.reduce((sum, frame) => sum + frame.length, 0));
+  // Test ma obie strony w jednym mierniku, a po drodze nic nie ginie: przychodzi dokładnie to, co wyszło.
+  const byType = ({ types }) => types.toSorted((a, b) => a.type.localeCompare(b.type));
+  assert.deepEqual(byType(received), byType(out));
+  const counts = Object.fromEntries(out.types.map(({ type, messages }) => [type, messages]));
+  assert.equal(counts.snapshot, 1);
+  assert.equal(counts.part, undefined, 'część to ramka, a nie wiadomość');
+  assert.equal(counts.creature, 1);
+  assert.deepEqual([counts.ping, counts.pong], [2, 2]);
+  const parts = guestSide.sent.filter((frame) => frame.includes('"type":"part"'));
+  assert.equal(out.types.find(({ type }) => type === 'snapshot').bytes, parts.reduce((sum, frame) => sum + frame.length, 0));
+
+  // Wiadomość do zamkniętego połączenia nie wyszła, więc się nie liczy.
+  const before = performanceMeter.report().out.messages;
+  net.cutAll();
+  assert.equal(host.send({ type: 'creature', alive: false }), false);
+  assert.equal(performanceMeter.report().out.messages, before);
 });

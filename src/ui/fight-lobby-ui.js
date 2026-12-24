@@ -167,8 +167,10 @@ export function createLobbyHostView(container, { onFightBot, ...options }) {
  *   showLeft: () => void,
  *   setCovered: (covered: boolean) => void,
  *   showLoadFailed: () => void,
+ *   showOtherVersion: () => void,
  *   destroy: () => void,
- * }} showRefused — host odrzucił zawodnika, więc kartka mówi dlaczego; reszta jak u hosta
+ * }} showRefused — host odrzucił zawodnika, więc kartka mówi dlaczego; showOtherVersion — host ma inną wersję gry, więc
+ *   meczu nie da się tu pokazać; reszta jak u hosta
  */
 export function createLobbyGuestView(container, { roomCode, ...options }) {
   const view = document.createElement('section');
@@ -212,6 +214,8 @@ export function createLobbyGuestView(container, { roomCode, ...options }) {
     },
     showLoadFailed: () =>
       fighter.whenFree('notice', () => notice.show({ title: t('notice.mode-load.title'), text: t('notice.mode-load.text') })),
+    showOtherVersion: () =>
+      fighter.whenFree('notice', () => notice.show({ title: t('notice.protocol.title'), text: t('notice.protocol.text') })),
     destroy() {
       fighter.destroy();
       view.remove();

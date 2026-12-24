@@ -1,6 +1,20 @@
 // Atrapy areny dla testów meczu host–gość (match-link.test.js): stan meczu i poza w zapisie K-2 oraz arena hosta, która
 // robi tylko to, co każe test. Plik nie jest testem (nazwa bez `.test`).
 
+import { FIGHT_CONFIG } from '../../src/fight/fight-config.js';
+
+/** Nazwa areny, którą atrapa hosta podaje gościowi. */
+export const ARENA_NAME = 'arena-1';
+
+/** Ustawienia z drugą, inaczej ustawioną areną „proba”: na jednej arenie nie widać, czy nazwa doszła na miejsce (D-44). */
+export const TWO_ARENAS = {
+  ...FIGHT_CONFIG,
+  arena: {
+    ...FIGHT_CONFIG.arena,
+    list: [...FIGHT_CONFIG.arena.list, { name: 'proba', width: 2000, height: 1000, platform: { left: 700, right: 1500, top: 500 }, starts: [900, 1300] }],
+  },
+};
+
 export const matchState = (part = {}) => ({ phase: 'ready', ready: [false, false], round: 0, count: 0, overtime: false, wins: [0, 0], outcome: null, winner: null, ...part });
 
 /** Poza o podanym czasie klatki hosta (ms): obaj zawodnicy z dwoma węzłami. */
@@ -21,6 +35,7 @@ export function createFakeArena(choice, onExit) {
   };
   let state = matchState();
   const arena = {
+    name: ARENA_NAME,
     choice,
     onExit,
     acts: [],

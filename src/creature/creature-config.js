@@ -76,6 +76,9 @@ export const CREATURE_CONFIG = Object.freeze({
     // Odległość od podłoża, przy której stopa staje, i większa, przy której się odrywa — bez migotania styku.
     touchGap: 0.0025,
     releaseGap: 0.0075,
+    // Ciało przewieszone przez krawędź platformy zsuwa się z niej, gdy jego środek masy zejdzie o tyle poniżej jej góry
+    // (wielkości). Przygniecione ciało leżące na środku platformy ma go zawsze nad nią (pomiar E19-07), więc nie wpadnie.
+    slipDepth: 0.05,
     // Największy obrót ciała (radiany) w jednej poprawce, która wyprowadza z podłoża punkt obrysu.
     maxTurn: 0.1,
     // Przebiegi niesienia po punktach styku, w których nogi dzielą się ciężarem. Przy 6 ciało stało lekko ugięte

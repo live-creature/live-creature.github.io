@@ -569,6 +569,8 @@ test('szarża i stuknięcie w przeciwnika zabierają mu życie — tym więcej, 
     const damage = [(one) => one.tap(0), (one) => one.tap(1), (one) => one.dash(1.01 * minPull), (one) => one.dash(maxPull)].map((act) => {
       const one = duel(first, second, 0.1);
       assert.equal(one.events.length, 0, 'samo stanie obok nie rani');
+      let [left, right] = [0, 0]; // gdzie obaj byli w chwili ciosu — zaraz potem odrzut ich roznosi
+      one.world.subscribe(() => ([left, right] = [one.a.body.centerX(), one.b.body.centerX()]));
       assert.equal(act(one), true);
       one.run(1.2);
       assert.equal(one.events.length, 1, 'jeden cios na działanie');
@@ -579,7 +581,7 @@ test('szarża i stuknięcie w przeciwnika zabierają mu życie — tym więcej, 
       near(one.b.life(), 1 - event.damage, 'życie trafionego');
       assert.equal(one.a.life(), 1);
       // Miejsce ciosu jest na styku ciał, a nie gdzieś na arenie.
-      assert.ok(event.x > one.a.body.centerX() - SIZE && event.x < one.b.body.centerX() + SIZE && event.y < 5);
+      assert.ok(event.x > left - 0.1 * SIZE && event.x < right + 0.1 * SIZE && event.y < 5, `cios w ${event.x} między ${left} a ${right}`);
       const { role, strikes } = second.chains[event.part];
       return event.damage / (role !== 'head' ? 1 : strikes ? HITS.strikingHeadFactor : HITS.headFactor);
     });

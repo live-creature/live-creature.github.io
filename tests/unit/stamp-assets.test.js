@@ -1,16 +1,25 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { assetVersion, assetVersions, releaseVersion, staleAssets, stampIndexHtml } from '../../tools/stamp-assets.mjs';
+import {
+  assetVersion,
+  assetVersions,
+  releaseVersion,
+  staleAssets,
+  stampIndexHtml,
+  startModules,
+} from '../../tools/stamp-assets.mjs';
 
 const INDEX_HTML = new URL('../../index.html', import.meta.url);
 const MAP_TAG = '<script type="importmap">';
+const PRELOAD_TAG = '<link rel="modulepreload"';
 
 const PAGE = [
   '<head>',
   `  ${MAP_TAG}`,
   '  </script>',
   '  <link rel="stylesheet" href="styles/base.css">',
+  '  <link rel="modulepreload" href="src/app.js">',
   '</head>',
   "<script type=\"module\">import('./src/app.js');</script>",
   '',
@@ -21,16 +30,19 @@ const VERSIONS = new Map([
   ['styles/base.css', '22222222'],
   ['vendor/lib/lib.mjs', '33333333'],
 ]);
+const START = ['src/app.js'];
 
-test('index.html ma aktualne wersje plików (po zmianie modułu lub stylu: node tools/stamp-assets.mjs)', () => {
-  const problems = staleAssets(readFileSync(INDEX_HTML, 'utf8'), assetVersions());
+test('index.html ma aktualne wersje i listę startową (po zmianie modułu lub stylu: node tools/stamp-assets.mjs)', () => {
+  const problems = staleAssets(readFileSync(INDEX_HTML, 'utf8'), assetVersions(), startModules());
   assert.equal(problems.length, 0, `${problems.length} rozbieżności, np.: ${problems.slice(0, 3).join('; ')}`);
 });
 
-test('mapa importów w index.html stoi przed skryptem modułu i prowadzi aplikację oraz biblioteki', () => {
+test('mapa importów w index.html stoi przed każdym modułem i prowadzi aplikację oraz biblioteki', () => {
   const html = readFileSync(INDEX_HTML, 'utf8');
   const start = html.indexOf(MAP_TAG);
   assert.ok(start !== -1 && start < html.indexOf('<script type="module">'));
+  // Moduł wczytany przed mapą wyłącza ją w starszych przeglądarkach — także ten z listy startowej.
+  assert.ok(start < html.indexOf(PRELOAD_TAG));
   const { imports } = JSON.parse(html.slice(start + MAP_TAG.length, html.indexOf('</script>', start)));
   for (const path of ['src/app.js', 'vendor/peerjs/peerjs.min.js', 'vendor/qrcode-generator/qrcode.mjs']) {
     assert.ok(imports[`./${path}`].startsWith(`./${path}?v=`), path);
@@ -72,8 +84,38 @@ test('wersje obejmują moduły, biblioteki i style — bez licencji, w stałej k
   for (const path of paths) assert.match(path, /^(src\/.+\.js|vendor\/.+\.m?js|styles\/.+\.css)$/);
 });
 
-test('stampIndexHtml wpisuje mapę importów i wersje stylów, resztę strony zostawia', () => {
-  const stamped = stampIndexHtml(PAGE, VERSIONS);
+test('moduły startowe: importy statyczne od src/app.js, także pośrednie — bez import() i przykładów z komentarzy', () => {
+  const files = {
+    'src/app.js': [
+      "// import { a } from './comment.js';",
+      "import { b } from './b.js';",
+      'import {',
+      '  c,',
+      '  d,',
+      "} from './deep/c.js';",
+      "const lazy = () => import('./lazy.js');",
+      "import('./now.js');",
+    ],
+    'src/b.js': ["import './side.js';", "export { e } from './deep/e.js';"],
+    'src/deep/c.js': ["import * as b from '../b.js';", '/**', " * import { f } from './jsdoc.js'", ' */'],
+    'src/deep/e.js': ["export * from './c.js';"],
+    'src/side.js': [],
+  };
+  const read = (path) => files[path].join('\r\n');
+  assert.deepEqual(startModules(read), ['src/app.js', 'src/b.js', 'src/deep/c.js', 'src/deep/e.js', 'src/side.js']);
+});
+
+test('start prawdziwej strony: ma Zabawę, a Pojedynek, pasek miernika i biblioteki czekają na swoją chwilę', () => {
+  const start = startModules();
+  const versions = assetVersions();
+  for (const path of start) assert.ok(versions.has(path), path);
+  for (const path of ['src/app.js', 'src/modes/play-mode.js']) assert.ok(start.includes(path), path);
+  for (const path of ['src/modes/fight-mode.js', 'src/ui/performance-panel.js']) assert.ok(!start.includes(path), path);
+  assert.ok(start.every((path) => path.startsWith('src/')));
+});
+
+test('stampIndexHtml wpisuje mapę importów, wersje stylów i listę startową, resztę strony zostawia', () => {
+  const stamped = stampIndexHtml(PAGE, VERSIONS, START);
   assert.equal(
     stamped,
     [
@@ -87,50 +129,82 @@ test('stampIndexHtml wpisuje mapę importów i wersje stylów, resztę strony zo
       '    }',
       '  </script>',
       '  <link rel="stylesheet" href="styles/base.css?v=22222222">',
+      '  <link rel="modulepreload" href="src/app.js?v=11111111">',
       '</head>',
       "<script type=\"module\">import('./src/app.js');</script>",
       '',
     ].join('\n'),
   );
-  assert.equal(stampIndexHtml(stamped, VERSIONS), stamped);
-  assert.deepEqual(staleAssets(stamped, VERSIONS), []);
+  assert.equal(stampIndexHtml(stamped, VERSIONS, START), stamped);
+  assert.deepEqual(staleAssets(stamped, VERSIONS, START), []);
+});
+
+test('lista startowa: cała w miejscu pierwszego odnośnika, a rozrzucone stare wpisy znikają', () => {
+  const versions = new Map(VERSIONS).set('src/b.js', '44444444');
+  const old = '  <meta name="x">\n  <link rel="modulepreload" href="src/old.js?v=00000000">\n</head>';
+  const scattered = PAGE.replace('</head>', old);
+  const stamped = stampIndexHtml(scattered, versions, ['src/app.js', 'src/b.js']);
+  assert.ok(
+    stamped.includes(
+      [
+        '  <link rel="stylesheet" href="styles/base.css?v=22222222">',
+        '  <link rel="modulepreload" href="src/app.js?v=11111111">',
+        '  <link rel="modulepreload" href="src/b.js?v=44444444">',
+        '  <meta name="x">',
+        '</head>',
+      ].join('\n'),
+    ),
+    stamped,
+  );
 });
 
 test('stampIndexHtml zastępuje stare wersje i zachowuje końce wierszy CRLF', () => {
-  const old = stampIndexHtml(PAGE, VERSIONS).replaceAll('\n', '\r\n');
+  const old = stampIndexHtml(PAGE, VERSIONS, START).replaceAll('\n', '\r\n');
   const next = new Map(VERSIONS).set('src/app.js', 'aaaaaaaa').set('styles/base.css', 'bbbbbbbb');
-  const stamped = stampIndexHtml(old, next);
+  const stamped = stampIndexHtml(old, next, START);
   assert.ok(stamped.includes('"./src/app.js": "./src/app.js?v=aaaaaaaa"'));
   assert.ok(stamped.includes('href="styles/base.css?v=bbbbbbbb"'));
+  assert.ok(stamped.includes('href="src/app.js?v=aaaaaaaa"'));
   assert.ok(!stamped.includes('11111111') && !stamped.includes('22222222'));
   assert.equal(stamped.split('\r\n').length, old.split('\r\n').length);
   assert.ok(!/[^\r]\n/.test(stamped));
 });
 
 test('staleAssets nazywa nieaktualne, brakujące i zbędne pliki', () => {
-  const stamped = stampIndexHtml(PAGE, VERSIONS);
+  const stamped = stampIndexHtml(PAGE, VERSIONS, START);
   const changed = new Map(VERSIONS).set('src/app.js', 'aaaaaaaa').set('src/new.js', 'cccccccc');
   changed.delete('vendor/lib/lib.mjs');
-  assert.deepEqual(staleAssets(stamped, changed), [
+  assert.deepEqual(staleAssets(stamped, changed, START), [
     'src/app.js: brak aktualnej wersji aaaaaaaa',
     'src/new.js: brak aktualnej wersji cccccccc',
     'vendor/lib/lib.mjs: jest w mapie importów, a takiego pliku nie ma',
   ]);
 });
 
+test('staleAssets nazywa moduł, którego brakuje na liście startowej, i ten, na który start już nie czeka', () => {
+  const versions = new Map(VERSIONS).set('src/a.js', '44444444').set('src/b.js', '55555555');
+  const stamped = stampIndexHtml(PAGE, versions, ['src/a.js', 'src/app.js']);
+  assert.deepEqual(staleAssets(stamped, versions, ['src/app.js', 'src/b.js']), [
+    'src/b.js: start strony go potrzebuje, a nie ma go na liście modulepreload',
+    'src/a.js: jest na liście modulepreload, a start strony go nie potrzebuje',
+  ]);
+});
+
 test('staleAssets zgłasza styl i skrypt, którym narzędzie nie wpisze wersji', () => {
-  const stamped = stampIndexHtml(PAGE, VERSIONS);
+  const stamped = stampIndexHtml(PAGE, VERSIONS, START);
   const page = stamped.replace(
     '</head>',
     '  <link href="styles/base.css" rel="stylesheet">\n  <script type="module" src="./src/app.js"></script>\n</head>',
   );
   assert.deepEqual(
-    staleAssets(page, VERSIONS).map((problem) => problem.split(':')[0]),
+    staleAssets(page, VERSIONS, START).map((problem) => problem.split(':')[0]),
     ['styles/base.css', './src/app.js'],
   );
 });
 
-test('stampIndexHtml odrzuca stronę bez mapy importów i styl spoza plików strony', () => {
-  assert.throws(() => stampIndexHtml('<head></head>', VERSIONS), /importmap/);
-  assert.throws(() => stampIndexHtml(PAGE.replace('styles/base.css', 'styles/brak.css'), VERSIONS), /styles\/brak\.css/);
+test('stampIndexHtml odrzuca stronę bez mapy importów albo listy startowej i styl spoza plików strony', () => {
+  assert.throws(() => stampIndexHtml('<head></head>', VERSIONS, START), /importmap/);
+  assert.throws(() => stampIndexHtml(PAGE.replace(/.*modulepreload.*\n/, ''), VERSIONS, START), /modulepreload/);
+  const page = PAGE.replace('styles/base.css', 'styles/brak.css');
+  assert.throws(() => stampIndexHtml(page, VERSIONS, START), /styles\/brak\.css/);
 });

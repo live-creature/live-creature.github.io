@@ -4,9 +4,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CREATURE_CONFIG } from '../../src/creature/creature-config.js';
-import { createBot } from '../../src/fight/bot.js';
+import { createBot, returnRise } from '../../src/fight/bot.js';
 import { FIGHT_CONFIG } from '../../src/fight/fight-config.js';
 import { createFightWorld } from '../../src/fight/fight-world.js';
+import { gravityOf } from '../../src/fight/fighter-body.js';
 import { parseFighter } from '../../src/fight/fighter-parser.js';
 import { createMatch } from '../../src/fight/match.js';
 import { rosterFighter } from '../../src/fight/roster.js';
@@ -179,8 +180,8 @@ test('krawędź: nie skacze za przeciwnikiem, który spadł, ani w pustkę przy 
   }
 });
 
-test('oparty o krawędź zbiera energię na jeden mocny powrót, zamiast tracić ją na próby (E16-08)', () => {
-  // Świat, w którym bot wisi: środek ciała za krawędzią, a ciało nie spada. Tylko zapisuje zamiary.
+test('leżący na przeciwniku za krawędzią zbiera energię na jeden mocny powrót, zamiast tracić ją na próby (E16-08)', () => {
+  // Świat, w którym bot nie spada, choć środek ciała ma za krawędzią. Tylko zapisuje zamiary.
   const { world, me } = setup();
   const acts = [];
   let energy = 0.1;
@@ -199,24 +200,52 @@ test('oparty o krawędź zbiera energię na jeden mocny powrót, zamiast tracić
   energy = 1;
   for (; time < 3.5; time += 0.05) bot.step();
   assert.equal(acts[0].type, 'dash');
-  assert.ok(acts[0].x > still.centerX() && acts[0].y > still.centerY(), 'naciąg na zewnątrz i w dół, czyli lot do środka i w górę');
+  const [outward, down] = [acts[0].x - still.centerX(), acts[0].y - still.centerY()];
+  assert.ok(outward > 0 && down > 0, 'naciąg na zewnątrz i w dół, czyli lot do środka i w górę');
+  const [rise, wanted] = [down / outward, returnRise(-0.1, me.fighter)];
+  assert.ok(Math.abs(rise - wanted) < 1e-9, `kierunek z wysokości, na której jest: ${rise}, oczekiwany ${wanted}`);
 });
 
-test('zepchnięty za krawędź wraca: po czasie reakcji szarżuje do góry i do środka', () => {
-  let back = 0;
-  for (let seed = 1; seed <= 6; seed += 1) {
-    const { world, me, other, acts, run } = setup({ level: 'hard', seed });
-    other.body.place(world.arena.platform.minX + 0.4 * SIZE, 0);
-    me.body.place(world.arena.platform.maxX + 0.35 * SIZE, -0.5 * SIZE);
-    run(0.9 * BOT.levels.hard.reactionS);
-    assert.equal(acts.length, 0, 'najpierw musi to zauważyć');
-    run(0.2);
-    assert.deepEqual([acts[0].intent.type, acts[0].done], ['dash', true]);
-    assert.ok(acts[0].intent.x > me.body.centerX() && acts[0].intent.y > me.body.centerY() - SIZE);
-    run(2);
-    if (!me.isOut()) back += 1;
+test('zepchnięty za krawędź wraca: po czasie reakcji szarżuje do góry i do środka, także spod góry platformy (D-42)', () => {
+  // Wysokość postawienia: jak stojący i już o pół postaci niżej — dawniej lot z takiej głębi zatrzymywał się na ścianie.
+  for (const y of [0, 0.5 * SIZE]) {
+    for (let seed = 1; seed <= 4; seed += 1) {
+      const { world, me, other, acts, run } = setup({ level: 'hard', seed });
+      other.body.place(world.arena.platform.minX + 0.4 * SIZE, 0);
+      me.body.place(world.arena.platform.maxX + 0.35 * SIZE, y);
+      run(0.9 * BOT.levels.hard.reactionS);
+      assert.equal(acts.length, 0, 'najpierw musi to zauważyć');
+      run(0.2);
+      assert.deepEqual([acts[0].intent.type, acts[0].done], ['dash', true]);
+      assert.ok(acts[0].intent.x > me.body.centerX() && acts[0].intent.y > me.body.centerY() - SIZE);
+      run(2);
+      assert.equal(me.isOut(), false, `postawiony na ${y}, ziarno ${seed}`);
+    }
   }
-  assert.ok(back >= 4, `wrócił ${back} razy na 6`);
+});
+
+test('kierunek powrotu: z każdej głębokości, z której szarża doniesie, leci się nim najdalej w bok (E19-07)', () => {
+  const { me } = setup();
+  const { maxSpeed } = FIGHT_CONFIG.controls.dash;
+  const gravity = gravityOf(me.fighter);
+  /** Jak daleko w bok jest lecący, gdy ostatni raz mija górę platformy; −1 — nie sięga jej. */
+  const reachOf = (rise, depth) => {
+    const [side, up] = [maxSpeed / Math.hypot(1, rise), (maxSpeed * rise) / Math.hypot(1, rise)];
+    const left = up ** 2 - 2 * gravity * depth;
+    return left < 0 ? -1 : (side * (up + Math.sqrt(left))) / gravity;
+  };
+  const deepest = maxSpeed ** 2 / (2 * gravity);
+  let last = 0;
+  for (const depth of [-0.6, -0.2, 0, 0.3, 0.6, 0.95 * deepest]) {
+    const rise = returnRise(depth, me.fighter);
+    assert.ok(rise > last, `im niżej, tym stromiej: ${rise} po ${last}`);
+    last = rise;
+    for (let other = 0.1; other < 20; other *= 1.1) {
+      assert.ok(reachOf(rise, depth) >= reachOf(other, depth) - 1e-9, `głębokość ${depth}: ${rise} gorsze od ${other}`);
+    }
+  }
+  const lost = returnRise(2 * deepest, me.fighter);
+  assert.ok(Number.isFinite(lost) && lost > last, 'spoza zasięgu prawie pionowo');
 });
 
 test('kto leży na przeciwniku, sam z niego schodzi', () => {

@@ -41,6 +41,20 @@ export function travelOf(fighter, config = FIGHT_CONFIG) {
   return { tap: config.bot.tapTravel.map((value) => value * glide * spring), dash: config.bot.dashTravel.map((value) => value * glide) };
 }
 
+/**
+ * Kierunek szarży, która wraca nad platformę z najdalszego miejsca za krawędzią: ile w górę na jednostkę w bok. To rzut
+ * ukośny do celu na innej wysokości, więc im niżej jest zawodnik, tym stromiej leci, a z głębi, z której szarża już nie
+ * doniesie — prawie pionowo.
+ * @param {number} depth o ile niżej niż góra platformy jest środek jego ciała, w jego wielkościach (ujemne — jest wyżej)
+ * @param {import('./fighter-parser.js').Fighter} fighter
+ * @param {typeof FIGHT_CONFIG} [config]
+ */
+export function returnRise(depth, fighter, config = FIGHT_CONFIG) {
+  const { maxSpeed } = config.controls.dash;
+  const left = maxSpeed ** 2 - 2 * gravityOf(fighter, config) * depth; // kwadrat prędkości na wysokości platformy
+  return maxSpeed / Math.sqrt(Math.max(left, 0.01));
+}
+
 /** Prędkość całego ciała wzdłuż osi (0 — poziomo, 1 — pionowo, w dół dodatnia), w jednostkach areny na sekundę. */
 function speedOf({ masses, velocities }, axis) {
   let [mass, sum] = [0, 0];
@@ -65,12 +79,12 @@ export function createBot(world, who, { level = 'normal', random = Math.random, 
   const { fighter } = world.fighters[who];
   const { tap: tapTravel, dash: dashTravel } = travelOf(fighter, config);
   const parryS = config.controls.guard.parryS * factorOf(fighter.traits, 'parry', config);
-  const { hitDepth, patience, edge, dashAimS, guardHoldS, airS, rescueS, rescueDepth, fallSpeed, lift, runUp } = config.bot;
+  const { hitDepth, patience, edge, dashAimS, guardHoldS, airS, rescueS, fallSpeed, lift, runUp } = config.bot;
   const { tap, dash } = config.controls;
   const me = world.fighters[who];
   const foe = world.fighters[1 - who];
   const { size } = me.fighter;
-  const { minX, maxX } = world.arena.platform;
+  const { y: top, minX, maxX } = world.arena.platform;
   const widths = halfWidth(me.fighter) + halfWidth(foe.fighter);
   const between = ([from, to], share = random()) => from + (to - from) * share;
   /** Ocena gracza: prawdziwa wartość z błędem zależnym od poziomu. */
@@ -123,7 +137,7 @@ export function createBot(world, who, { level = 'normal', random = Math.random, 
     const type = canDash && random() < dashShare ? 'dash' : 'tap';
     const [shortest, longest] = type === 'dash' ? dashTravel : tapTravel;
     // Przeciwnik jest od strony krawędzi: krok dalej to upadek — chyba że już o niego się opiera, bo wtedy jego ciało
-    // zatrzyma ruch. Bez tego wyjątku bot stał bez końca nad kimś, kto trzyma się krawędzi (pomiar E16-08).
+    // zatrzyma ruch. Bez tego wyjątku bot stałby bez końca przy kimś, kto stoi na samej krawędzi (pomiar E16-08).
     if (space < Math.min(shortest, gap() + hitDepth)) return foe.body.grounded() ? retreat() : null;
     const share = Math.max(0, (Math.min(need, space, longest) - shortest) / (longest - shortest));
     const cost = type === 'dash' ? between([dash.minCost, dash.maxCost], share) : between([tap.minCost, tap.maxCost], share);
@@ -147,14 +161,13 @@ export function createBot(world, who, { level = 'normal', random = Math.random, 
     plan = null;
     if (lostAt === Infinity) lostAt = time;
     if (time < lostAt + reactionS || time < rescueAt) return;
-    // Kto stoi jeszcze stopą na krawędzi albo leży na przeciwniku, nie spada i ma czas zebrać siły: kolejne próby bez
-    // energii zjadałyby ją na bieżąco i bot wisiałby tak do końca rundy (pomiar E16-08).
+    // Kto leży na przeciwniku, nie spada i ma czas zebrać siły: kolejne próby bez energii zjadałyby ją na bieżąco i bot
+    // wisiałby tak do końca rundy (pomiar E16-08).
     const isFalling = speedOf(me.body, 1) > fallSpeed * size;
     if (!isFalling && me.controls.energy() < patience * dash.minCost) return;
     rescueAt = time + rescueS;
     const inward = x() > maxX ? -1 : 1;
-    // Ze środkiem ciała przy górze platformy leci stromo: płaski lot zatrzymuje jej ściana.
-    const rise = me.body.centerY() > world.arena.platform.y - rescueDepth * size ? 2 : 0.5;
+    const rise = returnRise((me.body.centerY() - top) / size, me.fighter, config);
     if (!push('dash', inward, rise, dash.maxPull)) push('tap', inward, 1, 0.5 * tap.reach, 0);
   }
 

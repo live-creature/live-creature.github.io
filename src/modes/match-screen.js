@@ -4,6 +4,7 @@
 // Nic nie robi przy imporcie (§4.1).
 
 import { playFight } from '../audio/sounds.js';
+import { arenaLook } from '../fight/arena-picture.js';
 import { tapPower } from '../fight/controls.js';
 import { FIGHT_CONFIG } from '../fight/fight-config.js';
 import { createFightScene } from '../fight/fight-scene.js';
@@ -27,7 +28,8 @@ function buildScreen(root, { match, player, foe, sound, update = match.update, o
   const view = createFightView(root, {
     player,
     foe,
-    colors: FIGHT_CONFIG.scene.fighterInks,
+    arena: arenaLook(match.arena.name),
+    winsNeeded: FIGHT_CONFIG.match.winsNeeded,
     chargeS: FIGHT_CONFIG.controls.tap.chargeS,
     touch,
     canMute: sound.canMute,

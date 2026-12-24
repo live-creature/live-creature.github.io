@@ -103,10 +103,11 @@ function createActor(fighter, start, look, turnS) {
  * @param {{
  *   send: (intent: import('./controls.js').Intent, seenAt: number) => boolean,
  *   onPaused?: (paused: boolean) => void,
+ *   arena?: string,
  *   config?: typeof FIGHT_CONFIG,
  *   clock?: () => number,
- * }} options send — zamiar gościa i czas świata obrazu, na który patrzył; onPaused — mecz stanął albo ruszył, w chwili,
- *   w której widać to na obrazie; clock — zegar strony w ms, ten sam co klatek ekranu
+ * }} options arena — nazwa areny od hosta; send — zamiar gościa i czas świata obrazu, na który patrzył; onPaused —
+ *   mecz stanął albo ruszył, w chwili, w której widać to na obrazie; clock — zegar strony w ms, ten sam co klatek ekranu
  * @returns {{
  *   match: Pick<ReturnType<typeof import('./match.js').createMatch>,
  *     'arena' | 'fighters' | 'show' | 'time' | 'shownTime' | 'subscribe' | 'act' | 'update' | 'state' | 'timeLeft' | 'onChange' | 'onMove'>,
@@ -117,8 +118,11 @@ function createActor(fighter, start, look, turnS) {
  *   odczyty, których używa ekran; act — wysyła zamiar gościa i zawsze oddaje false, bo skutek zna dopiero host; update —
  *   następna klatka: 1, gdy obraz się zmienił, 0 — gdy stoi; state, pose, event — wiadomości hosta w kolejności przyjścia
  */
-export function createFightMirror(fighters, { send, onPaused = () => {}, config = FIGHT_CONFIG, clock = () => performance.now() }) {
-  const arena = createArena(config.arena);
+export function createFightMirror(
+  fighters,
+  { send, onPaused = () => {}, arena: arenaName, config = FIGHT_CONFIG, clock = () => performance.now() },
+) {
+  const arena = createArena(arenaName, config.arena);
   const counts = fighters.map(({ chains }) => chains.reduce((sum, { nodes }) => sum + nodes.length / 2, 0));
   const buffer = createFightPoseBuffer(counts, config);
   const actors = fighters.map((fighter, index) => createActor(fighter, arena.starts[index], index === 0 ? 1 : -1, config.turn.showS));

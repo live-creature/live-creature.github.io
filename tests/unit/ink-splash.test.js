@@ -9,7 +9,7 @@ import { createInkSplash } from '../../src/fight/ink-splash.js';
 import { seeded } from './body-measure.js';
 
 const { capacity, stainS, radius } = FIGHT_CONFIG.scene.splash;
-const ARENA = createArena(FIGHT_CONFIG.arena);
+const ARENA = createArena();
 const COLORS = ['#111111', '#222222'];
 const blow = (changes) => ({ x: 0, y: -100, victim: 1, damage: 0.12, life: 0.5, ...changes });
 

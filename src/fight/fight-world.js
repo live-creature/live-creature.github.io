@@ -10,7 +10,7 @@ import { logger } from '../utils/logger.js';
 import { createArena, isOut } from './arena.js';
 import { createContacts } from './contacts.js';
 import { createControls } from './controls.js';
-import { createFacing, staysAbove } from './facing.js';
+import { createFacing } from './facing.js';
 import { FIGHT_CONFIG } from './fight-config.js';
 import { createFighterBody } from './fighter-body.js';
 import { createHits } from './hits.js';
@@ -21,6 +21,7 @@ import { createVictoryDance } from './victory-dance.js';
 /**
  * @param {ReadonlyArray<import('./fighter-parser.js').Fighter>} fighters zawodnicy (K-5) w kolejności miejsc startu
  * @param {typeof FIGHT_CONFIG} [config]
+ * @param {string} [arenaName] arena z listy (arena.js); bez nazwy pierwsza
  * @returns {{
  *   arena: import('./arena.js').Arena,
  *   fighters: ReadonlyArray<{ fighter: import('./fighter-parser.js').Fighter,
@@ -49,8 +50,8 @@ import { createVictoryDance } from './victory-dance.js';
  *   — zdarzenia walki (zamrożone), zwraca wypisanie się. Słuchacze dostają je w kolejności, na końcu update, a nie w
  *   środku kroku: wolno im wtedy wołać act i reset (reset kasuje zdarzenia, które jeszcze czekają)
  */
-export function createFightWorld(fighters, config = FIGHT_CONFIG) {
-  const arena = createArena(config.arena);
+export function createFightWorld(fighters, config = FIGHT_CONFIG, arenaName = undefined) {
+  const arena = createArena(arenaName, config.arena);
   if (fighters.length === 0 || fighters.length > arena.starts.length) {
     throw new TypeError(`Świat walki ma od 1 do ${arena.starts.length} zawodników, a nie ${fighters.length}.`);
   }
@@ -88,10 +89,7 @@ export function createFightWorld(fighters, config = FIGHT_CONFIG) {
     count === 2
       ? createContacts(entries[0], entries[1], { ...config.contacts, size: config.arena.fighterSize, dt: stepMs / 1000 / substeps })
       : null; // sam na arenie nie ma z kim się zderzyć
-  // Odbite ciało musi się zmieścić obok przeciwnika i nad platformą.
-  const turnDepth = config.contacts.turnDepth * config.arena.fighterSize;
-  const canTurn = (index) => staysAbove(entries[index], arena.platform, turnDepth) && contacts.canTurn(index);
-  const facing = createFacing(entries, canTurn, config);
+  const facing = createFacing(entries, (index) => contacts.canTurn(index), config);
   let accumulator = 0;
   let time = 0;
   let frozen = 0; // ile kroków walka jeszcze stoi po ciosie

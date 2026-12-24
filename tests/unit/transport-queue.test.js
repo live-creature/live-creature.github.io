@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { APP_CONFIG } from '../../src/config/app-config.js';
+import { eraseAlong } from '../../src/drawing/eraser.js';
+import { createHistory } from '../../src/drawing/history.js';
 import { createDrawing, sheetFrame } from '../../src/drawing/strokes.js';
 import { createDrawingReceiver } from '../../src/network/drawing-receiver.js';
 import { createMessageDecoder, encodeMessage } from '../../src/network/protocol.js';
@@ -31,6 +33,13 @@ function setup(t, { send, ...options } = {}) {
 
 const types = (messages) => messages.map((message) => message.type);
 
+/** Pozioma kreska przez kartkę, z punktem co 5 jednostek. */
+function drawLine(drawing, y) {
+  const id = drawing.beginStroke(0, y);
+  for (let x = 5; x <= 1000; x += 5) drawing.addPoint(id, x, y);
+  drawing.endStroke(id);
+}
+
 test('pierwsza zmiana po przerwie wychodzi od razu, kolejne punkty — jedną paczką po czasie paczki', (t) => {
   const { drawing, sent, tick } = setup(t);
   tick(1000);
@@ -52,6 +61,7 @@ test('początek kreski niesie jej rolę (E11-01), a kreska bez roli nie ma tego 
   drawing.endStroke(arm);
   const plain = drawing.beginStroke(20, 20, { lineWidth: 5 });
   drawing.endStroke(plain);
+  tick(BATCH); // druga kreska zaczęła się tuż po wysyłce, więc czeka na swoją paczkę
   assert.deepEqual(sent.filter((message) => message.type === 'stroke-start'), [
     { type: 'stroke-start', strokeId: arm, x: 10, y: 10, lineWidth: 5, role: 'arm' },
     { type: 'stroke-start', strokeId: plain, x: 20, y: 20, lineWidth: 5 },
@@ -119,6 +129,61 @@ test('cofnięcie znanej kreski: jej zaległe punkty przepadają, a host dostaje 
     { type: 'stroke-start', strokeId: id, x: 10, y: 10, lineWidth: APP_CONFIG.drawing.defaultLineWidth },
     { type: 'stroke-remove', strokeId: id },
   ]);
+});
+
+test('gumka: kawałki idą paczkami razem z usunięciem kreski, a pocięte przed wysyłką — wcale (E19-01)', (t) => {
+  const batches = new Map(); // chwila wysyłki → jej wiadomości
+  const send = (message) => {
+    batches.set(Date.now(), [...(batches.get(Date.now()) ?? []), message]);
+    return true;
+  };
+  const { drawing, tick } = setup(t, { send });
+  drawLine(drawing, 100);
+  tick(1000);
+  batches.clear();
+  // Gumka jedzie wzdłuż kreski, więc każdy ruch zamienia jej resztę na nowy kawałek; ruch co 8 ms, jak szybki palec.
+  const [moves, everyMs] = [100, 8];
+  for (let i = 0; i < moves; i += 1) {
+    eraseAlong(drawing, [i * 5, 100, i * 5 + 5, 100], 20);
+    tick(everyMs);
+  }
+  tick(BATCH);
+  assert.ok(batches.size <= Math.ceil((moves * everyMs) / BATCH) + 1, `${batches.size} wysyłek na ${moves} ruchów`);
+  for (const messages of batches.values()) {
+    assert.deepEqual(types(messages), ['stroke-remove', 'stroke-start', 'stroke-points', 'stroke-end']);
+  }
+});
+
+test('gumka: host widzi tylko takie rysunki, jakie miał gość — kreska nie mruga, także przy powolnym ruchu', (t) => {
+  const host = createDrawing();
+  const receiver = createDrawingReceiver(host, { requestSnapshot: () => assert.fail('rysunki się rozjechały') });
+  const { drawing: guest, queue, tick } = setup(t, { send: (message) => receiver.apply(message) });
+  const look = (drawing) => JSON.stringify(drawing.strokes.map((stroke) => stroke.points));
+  queue.sendSnapshot();
+  const history = createHistory(guest);
+  for (const y of [100, 130, 160]) drawLine(guest, y);
+  tick(1000);
+  const seen = new Set([look(guest)]);
+  const watch = (ms, when) => {
+    seen.add(look(guest));
+    for (let i = 0; i < ms; i += 1) {
+      tick(1);
+      assert.ok(seen.has(look(host)), `${when}: host ma rysunek, którego gość nigdy nie miał`);
+    }
+  };
+  // Od ruchów gęstszych niż paczka do rzadszych: wtedy każdy trafia na wolny moment i mógłby wyjść w dwóch częściach.
+  for (const everyMs of [5, 16, BATCH + 10]) {
+    for (let x = 100; x < 400; x += 30) {
+      history.eraseAlong([x, 130, x + 30, 130], 45); // szeroka gumka tnie wszystkie trzy kreski
+      watch(everyMs, `ruch co ${everyMs} ms`);
+    }
+    history.endErase();
+    watch(BATCH, 'po starciu');
+    assert.equal(look(host), look(guest));
+    history.undo();
+    watch(BATCH, 'po cofnięciu starcia');
+    assert.equal(look(host), look(guest));
+  }
 });
 
 test('czyszczenie i nowa kartka: migawka zamiast zmian — zrobiona przy wysyłce, więc z późniejszymi kreskami', (t) => {
@@ -211,6 +276,17 @@ test('przepełnienie: zamiast setek zaległych zmian — jedna migawka', (t) => 
   tick(BATCH);
   assert.deepEqual(types(sent), ['snapshot']);
   assert.equal(sent[0].drawing.strokes.length, 5);
+});
+
+test('przepełnienie na wolnym łączu: gumka na gęstym rysunku kończy paczkę przed czasem, bez migawki całości', (t) => {
+  const { drawing, sent, tick } = setup(t, { maxPending: 10 });
+  for (let y = 100; y < 500; y += 20) drawLine(drawing, y);
+  tick(1000);
+  sent.length = 0;
+  eraseAlong(drawing, [500, 0, 500, 600], 20); // w poprzek 20 kresek: każda znika i zostawia dwa kawałki
+  tick(BATCH);
+  const count = (type) => sent.filter((message) => message.type === type).length;
+  assert.deepEqual(['snapshot', 'stroke-remove', 'stroke-start', 'stroke-end'].map(count), [0, 20, 40, 40]);
 });
 
 test('zamknięte połączenie zatrzymuje wysyłkę — nowe połączenie zacznie od migawki', (t) => {

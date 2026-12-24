@@ -485,6 +485,9 @@ test('walka z sieci (E17-01): zagnieżdżone pola sprawdzone co do wartości, be
   const intent = (value, rest = {}) => ({ type: 'intent', number: 2, seenAt: 1, intent: value, ...rest });
   const fromHost = {
     'mecz bez stanu': { type: 'fight', active: true, number: 2, paused: false },
+    'arena z sieci': { ...state({}), arena: '<img src=x>' },
+    'arena bez nazwy': { ...state({}), arena: '' },
+    'arena null': { ...state({}), arena: null },
     'stan bez meczu': { type: 'fight', active: false, number: 2 },
     'mecz zerowy': { ...state({}), number: 0 },
     'nieznana faza': state({ phase: 'pause' }),

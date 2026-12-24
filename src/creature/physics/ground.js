@@ -1,7 +1,7 @@
 // Podłoże (E12-01, E12-02, E12-05): kontakt ciała z platformą albo z wnętrzem pokoju — ciężar, odbicie, tarcie i brak
-// przenikania. Gdzie i w którą stronę otoczenie wypycha ciało, mówi platform.js; tutaj styk zamienia się w ruch. Ciało dotyka platformy punktami
-// podparcia — kołem węzła (zawodnik) albo punktem obrysu tuszu z dala od osi (nogi stworka Zabawy, który ma tylko
-// kręgosłup) — a przy krawędzi także środkiem odcinka opartym o narożnik. Uderzenie rozkłada się na dwie części:
+// przenikania. Gdzie leży podłoga i w którą stronę otoczenie wypycha ciało, mówi platform.js; tutaj styk zamienia się
+// w ruch. Ciało dotyka podłoża punktami podparcia: kołem węzła (zawodnik) albo punktem obrysu tuszu z dala od osi (nogi
+// stworka Zabawy, który ma tylko kręgosłup). Uderzenie rozkłada się na dwie części:
 //   1. nogi niosą ciało: reakcja podłoża do kilku ciężarów działa na całe ciało jak na bryłę. Gdyby działała tylko na
 //      lekką stopę, reszta postaci wisiałaby na sprężystości nóg i zapadała się (pomiar E12-01: ugięcie w staniu do
 //      24% wielkości postaci, z niesieniem do 1% przez chwilę i poniżej 0,5% potem). Niesienie znosi grawitację
@@ -16,14 +16,12 @@
 // długie ramię i zamieniałby małą poprawkę w wystrzał (pomiar: 12 000 j./s przy limicie 4000).
 // Czysta logika bez alokacji w kroku (§4.4) i bez DOM (D-16); wszystkie długości w jednostkach ciała.
 
-import { touchCeiling, touchCorner, touchPlatform, touchRoom } from './platform.js';
+import { createPlatform, touchCeiling, touchFloor, touchRoom } from './platform.js';
 
 /**
  * @typedef {{ from: number, to: number, along: number, across: number, radius: number }} Support
  *   punkt podparcia na odcinku from–to: along — miejsce na odcinku 0…1, across — odsunięcie w poprzek, radius —
  *   promień; from równe to znaczy środek węzła
- * @typedef {{ from: number, to: number, radiusFrom: number, radiusTo: number }} Bone
- *   odcinek ciała, który może oprzeć się środkiem o narożnik platformy, z promieniami na końcach
  */
 
 /**
@@ -34,10 +32,11 @@ import { touchCeiling, touchCorner, touchPlatform, touchRoom } from './platform.
  *   nadać prędkości, zmienia obie tablice
  * @param {ReturnType<typeof import('./rigid-motion.js').createRigidMotion>} motion ruch całego ciała
  * @param {Float64Array} goals miejsca węzłów w pozie z rysunku (pose-match.js)
- * @param {{ supports: ReadonlyArray<Support>, bones: ReadonlyArray<Bone>, guards?: ReadonlyArray<Support> }} shape czym
- *   ciało dotyka platformy; guards — punkty, które w pokoju zatrzymują ściany i sufit, ale nie podłoga
+ * @param {{ supports: ReadonlyArray<Support>, guards?: ReadonlyArray<Support> }} shape czym ciało dotyka podłoża;
+ *   guards — punkty, które w pokoju zatrzymują ściany i sufit, ale nie podłoga
  * @param {{ gravity: number, dt: number, carryWeights: number, liftRate: number, friction: number, leaningGrip: number,
- *   restitution: number, bounceSpeed: number, touchGap: number, releaseGap: number, maxTurn: number, iterations: number }} options
+ *   restitution: number, bounceSpeed: number, touchGap: number, releaseGap: number, slipDepth: number, maxTurn: number,
+ *   iterations: number }} options
  *   opis parametrów: grupa body w creature-config.js; tutaj prędkości i długości są już w jednostkach ciała
  * @returns {{
  *   setPlatform: (platform: { y: number, minX?: number, maxX?: number } | null) => void,
@@ -51,7 +50,8 @@ import { touchCeiling, touchCorner, touchPlatform, touchRoom } from './platform.
  *   footX: () => number,
  *   footY: () => number,
  *   footReach: () => number,
- * }} setPlatform — góra platformy (oś y w dół) i jej ściany, bez ścian — podłoga bez końca, null — bez podłoża;
+ * }} setPlatform — góra platformy (oś y w dół) od krawędzi do krawędzi, bez krawędzi — podłoga bez końca, null — bez
+ *   podłoża; kogo trzyma: platform.js;
  *   setRoom — pokój zamiast platformy: podłoga na maxY, sufit i ściany; zmiana wymiarów w trakcie nie odrywa stojącego
  *   ciała, więc wolno ją wołać w każdej klatce; walk — prędkość marszu w prawo po podłodze (ujemna — w lewo), zostaje do zmiany;
  *   release — zapomina styki po przestawieniu ciała; contact — poprawia prędkości przed ruchem, tone — napięcie mięśni 0…1: wiotkie nogi nie niosą
@@ -60,32 +60,33 @@ import { touchCeiling, touchCorner, touchPlatform, touchRoom } from './platform.
  *   footX, footY — środek tych, które stoją (ma sens tylko, gdy standing), footReach — odległość najdalszego z nich
  *   od środka masy
  */
-export function createGround({ positions, velocities, masses, previous, widths }, motion, goals, { supports, bones, guards = [] }, options) {
+export function createGround(nodes, motion, goals, { supports, guards = [] }, options) {
+  const { positions, velocities, masses, previous, widths } = nodes;
   const nodeCount = masses.length;
   const supportCount = supports.length;
-  // Styki o stałych numerach — dzięki temu styk pamięta z kroku na krok, czy trzymał. Najpierw podparcia, a za nimi
-  // zależnie od otoczenia: na platformie każdy odcinek wobec lewego i prawego narożnika, w pokoju te same podparcia
-  // drugi raz, wobec ścian, i za nimi punkty bez podłogi (guards): raz wobec ścian i raz wobec sufitu.
-  const roomed = [...supports, ...guards, ...guards];
+  // Styki o stałych numerach — dzięki temu styk pamięta z kroku na krok, czy trzymał. Najpierw podparcia wobec podłogi,
+  // a za nimi, tylko w pokoju, te same podparcia drugi raz, wobec ścian, i punkty bez podłogi (guards): raz wobec ścian
+  // i raz wobec sufitu.
+  const slots = [...supports, ...supports, ...guards, ...guards];
   const ceilingFrom = 2 * supportCount + guards.length;
-  const count = supportCount + Math.max(2 * bones.length, roomed.length);
+  const count = slots.length;
   const from = new Int32Array(count);
   const to = new Int32Array(count);
   const along = new Float64Array(count);
   const across = new Float64Array(count);
   const radius = new Float64Array(count);
-  const describe = (i, support) => {
+  slots.forEach((support, i) => {
     from[i] = support.from;
     to[i] = support.to;
-    along[i] = support.along ?? 0;
-    across[i] = support.across ?? 0;
-    radius[i] = support.radius ?? 0;
-  };
-  supports.forEach((support, i) => describe(i, support));
+    along[i] = support.along;
+    across[i] = support.across;
+    radius[i] = support.radius;
+  });
   const { gravity, dt, friction } = options;
   const carryLimit = options.carryWeights * motion.mass * gravity * dt; // największy impuls niesienia w kroku
 
-  let platform = null;
+  const platform = createPlatform(supportCount, options);
+  const { floors } = platform;
   let room = null;
   let total = 0; // ile styków ma bieżące otoczenie; zero — nie ma żadnego
   const touching = new Uint8Array(count);
@@ -105,7 +106,7 @@ export function createGround({ positions, velocities, masses, previous, widths }
   const sunk = new Float64Array(count); // jak głęboko w platformie leży miejsce punktu w pozie z rysunku
   const pressed = new Float64Array(count); // impuls docisku i tarcia niesienia w tym kroku
   const rubbed = new Float64Array(count);
-  const touch = { gap: Infinity, normalX: 0, normalY: -1, along: 0 };
+  const touch = { gap: Infinity, normalX: 0, normalY: -1 };
   let placedX = 0;
   let placedY = 0;
 
@@ -142,40 +143,24 @@ export function createGround({ positions, velocities, masses, previous, widths }
       else touchRoom(room, i < supportCount, placedX, placedY, radius[i], touch);
       return true;
     }
-    if (i < supportCount) {
-      // Punkt wysoko nad platformą — a w skoku takie są wszystkie — odpada bez liczenia drogi.
-      place(i, positions);
-      if (placedY + radius[i] + options.releaseGap < platform.y) return false;
-      place(i, previous);
-      const earlierX = placedX;
-      const earlierY = placedY;
-      place(i, positions);
-      touchPlatform(platform, placedX, placedY, radius[i], earlierX, earlierY, touch);
-      return true;
-    }
-    const { radiusFrom, radiusTo } = bones[(i - supportCount) >> 1];
-    const a = 2 * from[i];
-    const b = 2 * to[i];
-    // Odcinek cały nad platformą albo cały z dala od narożnika — prawie zawsze, więc odpada bez liczenia.
-    const reach = Math.max(radiusFrom, radiusTo) + options.releaseGap;
-    const side = (i - supportCount) % 2 === 0 ? -1 : 1;
-    const cornerX = side < 0 ? platform.minX : platform.maxX;
-    if (Math.max(positions[a + 1], positions[b + 1]) < platform.y - reach) return false;
-    if (Math.max(positions[a], positions[b]) < cornerX - reach || Math.min(positions[a], positions[b]) > cornerX + reach) return false;
-    if (
-      !touchCorner(
-        platform, side,
-        positions[a], positions[a + 1], positions[b], positions[b + 1],
-        radiusFrom, radiusTo, touch,
-      )
-    ) return false;
-    along[i] = touch.along;
-    radius[i] = radiusFrom + (radiusTo - radiusFrom) * touch.along;
+    if (floors[i] === Infinity) return false;
     place(i, positions);
+    touchFloor(floors[i], placedY, radius[i], touch);
     return true;
   }
 
+  /** Raz na podkrok: czy platforma z krawędziami trzyma ciało i gdzie jest podłoga każdego punktu. */
+  function rest(tone) {
+    motion.locate();
+    if (!platform.holds(motion.x, motion.y)) return;
+    for (let i = 0; i < supportCount; i += 1) {
+      place(i, positions);
+      platform.rest(i, placedX, placedY + radius[i], tone);
+    }
+  }
+
   function contact(tone) {
+    if (room === null && platform.hasEdges()) rest(tone);
     activeCount = 0;
     isStanding = false;
     grip = friction;
@@ -367,17 +352,6 @@ export function createGround({ positions, velocities, masses, previous, widths }
       if (from[i] === to[i]) {
         positions[2 * from[i]] += depth * nx;
         positions[2 * from[i] + 1] += depth * ny;
-      } else if (room === null && i >= supportCount) {
-        // Narożnik pod środkiem odcinka: oba końce według odległości od styku i mas.
-        const end = along[i];
-        const start = 1 - end;
-        const share = depth / ((start * start) / masses[from[i]] + (end * end) / masses[to[i]]);
-        const moveFrom = (share * start) / masses[from[i]];
-        const moveTo = (share * end) / masses[to[i]];
-        positions[2 * from[i]] += moveFrom * nx;
-        positions[2 * from[i] + 1] += moveFrom * ny;
-        positions[2 * to[i]] += moveTo * nx;
-        positions[2 * to[i] + 1] += moveTo * ny;
       } else {
         motion.locate();
         const arm = (placedX - motion.x) * ny - (placedY - motion.y) * nx;
@@ -405,8 +379,9 @@ export function createGround({ positions, velocities, masses, previous, widths }
     }
   }
 
-  /** Ciało przestawione albo platforma zmieniona: styki z poprzedniego kroku już nic nie znaczą. */
+  /** Ciało przestawione albo podłoże zmienione: styki z poprzedniego kroku już nic nie znaczą. */
   function release() {
+    platform.release();
     touching.fill(0);
     activeCount = 0;
     isStanding = false;
@@ -419,18 +394,14 @@ export function createGround({ positions, velocities, masses, previous, widths }
     release,
     setPlatform(next) {
       room = null;
-      platform = next === null ? null : { y: next.y, minX: next.minX ?? -Infinity, maxX: next.maxX ?? Infinity };
-      const hasCorners = platform !== null && (Number.isFinite(platform.minX) || Number.isFinite(platform.maxX));
-      if (hasCorners) for (let i = 0; i < 2 * bones.length; i += 1) describe(supportCount + i, bones[i >> 1]);
-      total = platform === null ? 0 : supportCount + (hasCorners ? 2 * bones.length : 0);
+      platform.set(next);
+      total = next === null ? 0 : supportCount;
       release();
     },
     setRoom(minX, minY, maxX, maxY) {
       if (room === null) {
-        platform = null;
         room = { minX, minY, maxX, maxY };
-        roomed.forEach((support, i) => describe(supportCount + i, support));
-        total = supportCount + roomed.length;
+        total = count;
         release();
         return;
       }

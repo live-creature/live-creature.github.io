@@ -16,6 +16,7 @@
 
 import { APP_CONFIG } from '../config/app-config.js';
 import { logger } from '../utils/logger.js';
+import { performanceMeter } from '../utils/performance.js';
 import { createDrawingReceiver } from './drawing-receiver.js';
 import { createLagMeter } from './lag-meter.js';
 import { openPeer as openPeerWithPeerJs } from './peer-manager.js';
@@ -127,9 +128,27 @@ function createSubscribers() {
   };
 }
 
-// Wysyła wiadomość ramka po ramce; false, gdy połączenie jest już zamknięte.
+// Wysyła wiadomość ramka po ramce; false, gdy połączenie jest już zamknięte. Tędy wychodzi wszystko, więc tu liczy to
+// miernik z trybu diagnostycznego (ramka to ASCII: znak = bajt).
 function sendOver(link, message) {
-  return encodeMessage(message).every((frame) => link.send(frame));
+  const frames = encodeMessage(message);
+  const isSent = frames.every((frame) => link.send(frame));
+  if (isSent) performanceMeter.sent(message.type, frames.reduce((sum, frame) => sum + frame.length, 0));
+  return isSent;
+}
+
+// Czytnik ramek jednego połączenia, który zgłasza miernikowi odebrane wiadomości: długa — z częściami, na które się podzieliła.
+function createMeasuredDecoder(sender) {
+  const decoder = createMessageDecoder({ sender });
+  let partBytes = 0;
+  return {
+    decode(frame) {
+      const result = decoder.decode(frame);
+      if (result.status === 'message') performanceMeter.received(result.message.type, partBytes + frame.length);
+      partBytes = result.status === 'pending' ? partBytes + frame.length : 0;
+      return result;
+    },
+  };
 }
 
 // Pożegnanie lub odmowa, a połączenie zamyka się chwilę później — inaczej wiadomość mogłaby nie dojść.
@@ -342,7 +361,7 @@ export function createHostSession({ drawing, roomCode: previousCode = null, mode
       link.close();
       return;
     }
-    const decoder = createMessageDecoder({ sender: 'guest' });
+    const decoder = createMeasuredDecoder('guest');
     let acceptedId = null;
     // Po odmowie lub zerwaniu powitania dalsze ramki tego połączenia nic już nie znaczą — także ponowne
     // `hello` w chwili, zanim połączenie faktycznie się zamknie.
@@ -763,7 +782,7 @@ export function createGuestSession({ guestId = createGuestId(), drawing: initial
         finish('error', joinError?.code ?? 'internal');
         return false;
       }
-      const decoder = createMessageDecoder({ sender: 'host' });
+      const decoder = createMeasuredDecoder('host');
       link.listen((event) => handleLinkEvent(decoder, event));
       timer = setTimeout(() => finish('error', 'handshake'), handshakeTimeoutMs);
       step('greeting');

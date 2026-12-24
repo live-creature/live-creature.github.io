@@ -110,11 +110,6 @@ export const APP_CONFIG = Object.freeze({
     // zlewa się z kodem i aparaty go nie znajdują.
     qrQuietZone: 4,
   }),
-  modes: Object.freeze({
-    // Kafel Pojedynku na ekranie startowym (E10-04). Tryb w budowie jest ukryty na publicznej stronie do E19-06
-    // (D-22); `duel` w adresie (np. `/?duel`) pokazuje kafel mimo to. E19-06 usuwa ten przełącznik.
-    showDuel: false,
-  }),
   network: Object.freeze({
     // Największa ramka kanału danych. Chrome przyjmuje do 256 KiB, ale kanał jest uporządkowany:
     // duża ramka zatrzymuje wszystkie następne, więc kreski na żywo czekałyby za migawką. 16 KiB
@@ -188,15 +183,17 @@ export const APP_CONFIG = Object.freeze({
     closeLingerMs: 500,
     // Paczki punktów (transport-queue.js): pierwsza zmiana po przerwie wychodzi od razu, a w trakcie
     // rysowania najwyżej jedna paczka na ten czas — 25 wiadomości na sekundę zamiast jednej na każdy ruch
-    // palca (60–120 na sekundę). Średnio 20 ms czekania to mniej niż jedna klatka obrazu u hosta.
+    // palca (60–120 na sekundę). Średnio 20 ms czekania to mniej niż jedna klatka obrazu u hosta. Tak samo czekają
+    // kawałki kresek po gumce.
     pointBatchMs: 40,
     // Kontrola przepływu: gdy w kanale czeka więcej niż tyle bajtów, nowe paczki czekają u gościa i łączą się
     // w większe. Kreska z kilku sekund to kilka KiB, więc taki zapas znaczy, że łącze nie nadąża — a dokładanie
     // do kanału tylko wydłużałoby opóźnienie rysunku u hosta.
     sendHighWaterBytes: 64 * 1024,
-    // Przepełnienie: tyle zaległych zmian (początek, paczka punktów, koniec, cofnięcie) zastępuje jedna migawka
-    // rysunku — kolejka nie rośnie bez końca, a host i tak dostaje dokładnie to, co ma gość. Kilkaset zmian
-    // to kilkadziesiąt kresek narysowanych, gdy łącze stało.
+    // Przepełnienie: na zatkanym łączu tyle zaległych zmian (początek, paczka punktów, koniec, cofnięcie) zastępuje
+    // jedna migawka rysunku — kolejka nie rośnie bez końca, a host i tak dostaje dokładnie to, co ma gość. Kilkaset
+    // zmian to kilkadziesiąt kresek narysowanych, gdy łącze stało. Na wolnym łączu tyle naraz daje tylko gumka na gęstym
+    // rysunku: zmiany wychodzą wtedy przed czasem paczki, bo migawka całości byłaby od nich większa.
     maxPendingChanges: 300,
     // Pozy stworka dla lustra u gościa (E6-06, D-02): host wysyła pozę z ostatniej klatki co tyle — kilkanaście
     // razy na sekundę (K-2), ok. 300 bajtów każda. Lustro interpoluje między pozami, więc płynność nie zależy od
@@ -320,6 +317,23 @@ export const APP_CONFIG = Object.freeze({
         Object.freeze({ wave: 'sine', fromHz: 1568, toHz: 1568, startS: 0, attackS: 0.005, endS: 0.35, level: 0.3 }),
       ]),
     }),
+  }),
+  // Miernik z trybu diagnostycznego (utils/performance.js, E19-01).
+  performance: Object.freeze({
+    // Odstęp klatek powyżej tego to zgubiona klatka. Klatki przychodzą co wielokrotność odświeżania ekranu, więc próg stoi
+    // w połowie między jedną (16,7 ms) a dwiema klatkami 60 Hz. Szybszy ekran może gubić co drugą i dalej mieć 60 na sekundę.
+    lateFrameMs: 25,
+    // Ile próbek pamięta: pięć minut klatek przy 120 Hz — runda z dogrywką z zapasem — i tyle samo wiadomości w walce, gdzie
+    // w obie strony idzie ich ok. 100 na sekundę.
+    keptFrames: 36_000,
+    keptMessages: 30_000,
+    // Pasek z odczytem (ui/performance-panel.js): co ile się odświeża i z ilu ostatnich milisekund liczy — z krótszego
+    // czasu liczby skaczą, z dłuższego nie widać, że coś się zmieniło.
+    panelRefreshMs: 1000,
+    panelWindowMs: 5000,
+    // Kopiowany raport ma dwie części: wszystko, co miernik pamięta, i ostatnie sekundy — to, co było na ekranie tuż przed
+    // stuknięciem.
+    reportWindowMs: 10_000,
   }),
   log: Object.freeze({
     // Ten sam komunikat wypisywany najwyżej raz na to okno; kolejny wpis podaje liczbę pominiętych.

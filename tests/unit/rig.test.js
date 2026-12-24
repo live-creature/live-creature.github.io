@@ -437,7 +437,7 @@ function widthAt(rig, s) {
 test('squash & stretch: szarpnięta wzdłuż osi głowa chudnie, a potem wraca do grubości z rysunku (E5-05)', () => {
   const description = describeBody();
   const rig = createRig(description, CALM);
-  assert.equal(widthAt(rig, 0.05), 1);
+  assert.ok(Math.abs(widthAt(rig, 0.05) - 1) < 1e-12, `przed szarpnięciem grubość z rysunku: ${widthAt(rig, 0.05)}`);
   // Głowa wystrzelona od ciała wzdłuż osi: pierwsze odcinki rozciągają się do brzegu pasma. (Ogon stoi na podłodze.)
   const speed = speedLimit(description);
   rig.chain.velocities[0] = -description.axis.dirX * speed;

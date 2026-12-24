@@ -1,9 +1,13 @@
-/* Ekran walki Pojedynku (ui/fight-ui.js, E16-03) i pad na telefonie (ui/fight-pad.js, E16-08). Arena zajmuje cały ekran,
-   a paski, napisy i przyciski leżą na niej, bo na telefonie w poziomie każdy rząd obok zabierałby jej wysokość. Tło jest
-   papierem kartki: zawodnicy to rysunki. Pada używa też piaskownica (dev/fight-sandbox.html), która nie wczytuje
-   base.css, więc jego kolory i rozmiary stoją tutaj, a nie w zmiennych aplikacji. */
+/* Ekran walki Pojedynku (ui/fight-ui.js, E16-03), nakładka z punktami (ui/score-overlay.js, E19-07) i pad na telefonie
+   (ui/fight-pad.js, E16-08). Arena zajmuje cały ekran, a paski, napisy i przyciski leżą na niej, bo na telefonie w poziomie
+   każdy rząd obok zabierałby jej wysokość. Papier, kolory graczy i miejsca podpisów daje każda arena z osobna: tutaj są
+   tylko zmienne. Pada używa też piaskownica (dev/fight-sandbox.html), która nie wczytuje base.css, więc jego kolory
+   i rozmiary stoją tutaj, a nie w zmiennych aplikacji. */
 
 .fight {
+  /* Piksel rysunku areny na ekranie: kadr jest wpisany w cały widok, tak samo jak w fight-scene.js. */
+  --unit: min(100cqw / var(--frame-width), 100cqh / var(--frame-height));
+  container-type: size;
   position: fixed;
   inset: 0;
   z-index: 2; /* nad poczekalnią i jej wysuwanymi panelami */
@@ -20,14 +24,14 @@
   touch-action: none;
 }
 
-/* Górny pas: wyjście, własne życie i energia, wynik z zegarem, życie przeciwnika, wyciszenie. */
+/* Górny pas: wyjście, własne życie i energia, miejsce na podpisy z nakładki, życie przeciwnika, wyciszenie. */
 .fight__hud {
   position: absolute;
   top: calc(var(--space-2) + var(--safe-top));
   left: calc(var(--space-2) + var(--safe-left));
   right: calc(var(--space-2) + var(--safe-right));
   display: grid;
-  grid-template-columns: 40px minmax(0, 1fr) auto minmax(0, 1fr) 40px;
+  grid-template-columns: 40px minmax(0, 1fr) calc(var(--score-room) * var(--unit)) minmax(0, 1fr) 40px;
   align-items: start;
   gap: var(--space-3);
   pointer-events: none;
@@ -52,17 +56,8 @@
   width: 100%;
 }
 
-.fight__name {
-  overflow: hidden;
-  font-size: 0.75rem;
-  font-weight: 700;
-  line-height: 1.1;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.fight__player--right .fight__name {
-  text-align: right;
+.fight__player--right {
+  grid-column: 4;
 }
 
 .fight__player--right .fight__bar--energy {
@@ -97,26 +92,52 @@
   transform-origin: right;
 }
 
-.fight__score {
-  display: grid;
-  justify-items: center;
-  min-width: 64px;
-  line-height: 1.1;
+/* --- Nakładka z punktami: miejsca (--x, --y od środka kadru) i wielkości w pikselach rysunku areny. --- */
+.score {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
 }
 
-.fight__wins {
-  font: 800 1.375rem/1 var(--font-display);
+.score__name,
+.score__marks,
+.score__clock {
+  position: absolute;
+  left: calc(50% + var(--x) * var(--unit));
+  top: calc(50% + var(--y) * var(--unit));
+  transform: translate(-50%, -50%);
+}
+
+.score__name,
+.score__clock {
+  font: 800 calc(var(--size) * var(--unit)) / 1 var(--font-display);
+  white-space: nowrap;
+}
+
+.score__clock {
+  font-size: calc(1.15 * var(--size) * var(--unit));
   font-variant-numeric: tabular-nums;
 }
 
-.fight__clock {
-  font-size: 0.75rem;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-
-.fight__clock--overtime {
+.score__clock--overtime {
   color: #a3150c;
+}
+
+.score__marks {
+  display: flex;
+}
+
+.score__mark svg {
+  display: block;
+  width: calc(var(--step) * var(--unit));
+  height: calc(var(--step) * var(--unit));
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.score__mark:not(.score__mark--won) .score__won,
+.score__mark--won .score__empty {
+  display: none;
 }
 
 /* Małe przyciski na jasnym tle areny: 40 px, bo to najmniejszy wygodny cel dla palca (D-41). */
@@ -139,10 +160,10 @@
   background: var(--paper);
 }
 
-/* Napis rundy na środku nad zawodnikami: numer, odliczanie, wynik. */
+/* Napis rundy na środku nad zawodnikami: numer, odliczanie, wynik. Na 24% wysokości kadru, więc pod podpisami. */
 .fight__message {
   position: absolute;
-  top: 24%;
+  top: calc(50% - 0.26 * var(--frame-height) * var(--unit));
   left: 0;
   right: 0;
   padding: 0 var(--space-4);
@@ -208,7 +229,7 @@
   }
 
   /* To, co zasłania, znika też dla klawiatury i czytnika ekranu; okno pytania o wyjście zostaje. */
-  .fight--touch :is(.fight__scene, .fight__hud, .fight__message, .fight__over, .pad) {
+  .fight--touch :is(.fight__scene, .score, .fight__hud, .fight__message, .fight__over, .pad) {
     visibility: hidden;
   }
 }
@@ -270,7 +291,8 @@
   right: calc(14px + env(safe-area-inset-right, 0px));
   bottom: calc(14px + env(safe-area-inset-bottom, 0px));
   display: grid;
-  grid-template: "guard ." 62px "dash jump" 84px / 70px 84px;
+  /* Obrona nad skokiem, a nie nad szarżą: tam na ekranie 16:9 zasłaniała prawy koniec platformy (D-42). */
+  grid-template: ". guard" 62px "dash jump" 84px / 70px 84px;
   place-items: center;
   gap: 8px;
 }
@@ -283,7 +305,7 @@
   padding: 0;
   border: 2px solid rgba(27, 29, 34, 0.55);
   border-radius: 50%;
-  background: rgba(244, 239, 230, 0.8);
+  background: color-mix(in srgb, var(--paper, #fbfcfe) 80%, transparent);
   color: #1b1d22;
   font: 700 13px/1 system-ui, sans-serif;
   cursor: pointer;
@@ -294,6 +316,7 @@
 
 .pad__button--guard {
   grid-area: guard;
+  justify-self: end;
   width: 58px;
   height: 58px;
 }
@@ -312,7 +335,7 @@
 .pad__button[aria-pressed='true'] {
   border-color: #1b1d22;
   background: #1b1d22;
-  color: #f4efe6;
+  color: var(--paper, #fbfcfe);
 }
 
 /* Przerwa po szarży i obronie: zasłona schodzi z przycisku od góry, gdy działanie wraca (--wait: 1…0). */
@@ -332,7 +355,7 @@
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: #d55e00;
+  background: var(--player, #1f3fa8);
   transform-origin: bottom;
   animation: pad-charge var(--charge-s, 0.6s) linear forwards;
 }

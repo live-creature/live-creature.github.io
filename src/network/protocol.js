@@ -278,6 +278,7 @@ function checkFight({ active, number, state, paused }) {
 }
 
 // Zawodnik (K-5, zapis z fighter-wire.js): nazwa gotowego albo opis narysowanego.
+const arenaNameField = field((value) => problemIf(!isName(value), 'nieprawidłowa nazwa areny'));
 const fighterNameField = field((value) => problemIf(!isName(value), 'nieprawidłowa nazwa zawodnika'));
 const namedFighterField = objectField({ name: fighterNameField });
 const drawnFighterField = objectField({
@@ -423,7 +424,13 @@ const MESSAGE_TYPES = Object.freeze({
   // przekroczyłyby limit wiadomości.
   fight: {
     from: HOST,
-    fields: { active: flagField, number: optional(fightNumberField), state: optional(matchStateField), paused: optional(flagField) },
+    fields: {
+      active: flagField,
+      number: optional(fightNumberField),
+      arena: optional(arenaNameField),
+      state: optional(matchStateField),
+      paused: optional(flagField),
+    },
     check: checkFight,
   },
   fighter: { from: HOST, fields: { number: fightNumberField, index: playerField, fighter: fighterField } },

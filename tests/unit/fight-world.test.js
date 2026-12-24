@@ -1,15 +1,18 @@
 // Testy świata walki (E12-02): stały krok niezależny od klatek, miejsca startu, nic nie przenika przez platformę przy
-// największej prędkości, spadanie z krawędzi i wypadnięcie, wspólna symulacja dwóch zawodników.
+// największej prędkości, spadanie z krawędzi, powrót na nią i wypadnięcie, luźny brzeg ekranu, wspólna symulacja dwóch
+// zawodników.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CREATURE_CONFIG } from '../../src/creature/creature-config.js';
 import { FIGHT_CONFIG } from '../../src/fight/fight-config.js';
 import { createFightWorld } from '../../src/fight/fight-world.js';
+import { createFighterBody, gravityOf } from '../../src/fight/fighter-body.js';
 import { parseFighter } from '../../src/fight/fighter-parser.js';
 import { createFighterSkin } from '../../src/fight/fighter-skin.js';
 import { measureBody, seeded } from './body-measure.js';
 import { drawingOf, FIGHTER_DRAWINGS, line, oval } from '../../src/fight/fighter-drawings.js';
+import { TWO_ARENAS } from './match-arena.js';
 import { measureOverlap } from './overlap-measure.js';
 
 const FIGHTERS = Object.fromEntries(
@@ -76,29 +79,36 @@ test('poza między krokami: ruch na ekranie jest równy, choć klatka nie trafia
   }
 });
 
-test('nic nie przenika przez platformę: rzuty z największą prędkością w górę, w krawędź i w ścianę', () => {
+test('nic nie przenika przez platformę: rzuty w nią z największą prędkością, a kto przy krawędzi nie spadł, stoi na niej cały', () => {
   const random = seeded(11);
   const speed = CREATURE_CONFIG.body.maxSpeed * SIZE;
   for (const [name, fighter] of Object.entries(FIGHTERS)) {
     const world = createFightWorld([fighter]);
-    const { body } = world.fighters[0];
+    const { body, isOut } = world.fighters[0];
     const { platform } = world.arena;
     const { boneDepth } = measureBody(fighter, body);
     for (let trial = 0; trial < 24; trial += 1) {
       const side = trial % 2 === 0 ? 1 : -1;
-      const wall = trial % 3 === 2; // co trzeci rzut z boku, w ścianę; pozostałe z góry: w środek i w krawędź
-      const target = trial % 3 === 0 ? random() * platform.maxX : platform.maxX + (random() - 0.5) * 0.5 * SIZE;
-      const way = wall ? Math.PI + (random() - 0.5) * 0.4 : Math.PI / 2 + (random() - 0.5);
+      const isMiddle = trial % 3 !== 0; // co trzeci rzut w krawędź
+      const target = isMiddle ? random() * (platform.maxX - SIZE) : platform.maxX + (random() - 0.7) * 0.5 * SIZE;
+      const way = Math.PI / 2 + (random() - 0.5);
       const [dirX, dirY] = [side * Math.cos(way), Math.sin(way)];
       world.reset();
-      body.place(side * target - dirX * 2 * SIZE, (wall ? 1.2 * SIZE : 0) - dirY * 2 * SIZE);
-      if (boneDepth(platform) > 0) continue; // ukośny start trafił w blok
+      body.place(side * target - dirX * 2 * SIZE, -dirY * 2 * SIZE);
       body.velocities.forEach((_, i) => (body.velocities[i] = speed * (i % 2 === 0 ? dirX : dirY)));
-      for (let step = 0; step < 150; step += 1) {
+      for (let step = 0; step < (isMiddle ? 150 : 600); step += 1) {
         world.update(STEP_MS);
         const depth = boneDepth(platform);
         assert.ok(depth < 0.002, `${name}, rzut ${trial}, krok ${step}: ${depth} wielkości postaci w platformie`);
       }
+      if (isMiddle || isOut()) continue;
+      const under = fighter.chains.flatMap(({ radii }, c) =>
+        [...radii].filter((radius, i) => {
+          const [x, y] = [body.chains[c].positions[2 * i], body.chains[c].positions[2 * i + 1]];
+          return x > platform.minX && x < platform.maxX && y + radius > platform.y + 0.01 * SIZE;
+        }),
+      );
+      assert.equal(under.length, 0, `${name}, rzut ${trial}: węzłów pod górą ${under.length}`);
     }
   }
 });
@@ -121,25 +131,97 @@ test('zawodnik postawiony za krawędzią spada obok platformy i wypada na stałe
   assert.equal(falling.isOut(), false);
 });
 
-test('oparcie o ścianę to nie stanie: pchany na nią zawodnik zjeżdża w dół i nie liczy się jako stojący', () => {
-  const world = createFightWorld([squat]);
-  const { body } = world.fighters[0];
-  const { platform } = world.arena;
-  // Cały pod górą platformy, lewym brzegiem tuż przy prawej ścianie.
-  const left = Math.min(...squat.chains.flatMap(({ nodes, radii }) => radii.map((radius, i) => nodes[2 * i] - radius)));
-  body.place(platform.maxX - left + 1, 1.05 * SIZE);
-  const push = 0.1 * SIZE; // słabiej, niż niosą nogi: ściana zatrzymuje całe ciało
-  const from = body.centerX();
-  for (let i = 0; i < 40; i += 1) {
-    for (let k = 0; k < body.velocities.length; k += 2) body.velocities[k] = -push;
-    world.update(STEP_MS);
-    assert.equal(body.grounded(), false, `krok ${i}`);
+test('kto ma środek ciała za krawędzią albo pod górą platformy, leci tak, jakby jej nie było: nic go nie blokuje (D-42)', () => {
+  for (const [name, fighter] of Object.entries(FIGHTERS)) {
+    // Stopa jeszcze nad platformą; tuż obok niej i pod jej górą, pchnięty do środka — dawniej zatrzymywała go ściana.
+    for (const [past, y, pushX] of [[1, 0, 0], [0.2 * SIZE, 1.2 * SIZE, -2 * SIZE], [-0.8 * SIZE, 1.2 * SIZE, 2 * SIZE]]) {
+      const world = createFightWorld([fighter]);
+      const { body } = world.fighters[0];
+      const free = createFighterBody(fighter);
+      for (const one of [body, free]) {
+        one.place(world.arena.platform.maxX + past, y);
+        one.velocities.forEach((_, i) => i % 2 === 0 && (one.velocities[i] = pushX));
+      }
+      for (let i = 0; i < 90; i += 1) {
+        world.update(STEP_MS);
+        free.step();
+        assert.equal(body.grounded(), false);
+      }
+      assert.deepEqual([...body.positions], [...free.positions], `${name}, ${past} za krawędzią`);
+    }
   }
-  const free = 40 * push * (STEP_MS / 1000);
-  assert.ok(from - body.centerX() < 0.5 * free, `ściana trzyma: przesunięcie ${from - body.centerX()} zamiast ${free}`);
 });
 
-test('przewieszony przez krawędź zsuwa się z niej albo zostaje w spokoju, ale nie drga', () => {
+test('kto wrócił nad górę platformy środkiem ciała, płynnie się na nią podciąga i staje, bez wyskoku (D-42)', () => {
+  for (const [name, fighter] of Object.entries(FIGHTERS)) {
+    const world = createFightWorld([fighter]);
+    const { body } = world.fighters[0];
+    body.place(0, 0);
+    const standing = -body.centerY();
+    // Stopy pod górą o prawie całą wysokość środka ciała, a ono jeszcze spada.
+    const depth = standing - 0.02 * SIZE;
+    body.place(world.arena.platform.maxX - 0.2 * SIZE, depth);
+    body.velocities.forEach((_, i) => i % 2 === 1 && (body.velocities[i] = SIZE));
+    const jump = Math.sqrt(2 * gravityOf(fighter) * SIZE * depth); // z taką prędkością wyskoczyłby na tę wysokość
+    let [top, fastest, last] = [0, 0, body.centerY()];
+    for (let i = 0; i < 180; i += 1) {
+      world.update(STEP_MS);
+      fastest = Math.max(fastest, (last - body.centerY()) / (STEP_MS / 1000));
+      last = body.centerY();
+      top = Math.max(top, -last);
+    }
+    assert.ok(body.grounded() && Math.abs(-body.centerY() - standing) < 0.05 * SIZE, `${name} stoi: ${-body.centerY()} z ${standing}`);
+    assert.ok(top < standing + 0.1 * SIZE, `${name}: podskok o ${(top - standing) / SIZE}`);
+    assert.ok(fastest < 1.5 * jump, `${name}: w górę ${fastest / SIZE} wielkości/s, a skok ${jump / SIZE}`);
+  }
+});
+
+test('znokautowany przy krawędzi leży, dopóki większość ciała jest na platformie, a gdy przeważa to, co zwisa, zsuwa się', () => {
+  for (const [name, fighter] of Object.entries(FIGHTERS)) {
+    for (const [inside, falls] of [[0.6, false], [0.01, true]]) {
+      const world = createFightWorld([fighter]);
+      const { body, isOut } = world.fighters[0];
+      body.place(world.arena.platform.maxX - inside * SIZE, 0);
+      body.knockOut();
+      for (let i = 0; i < 600; i += 1) world.update(STEP_MS);
+      assert.equal(isOut(), falls, `${name}, środek ${inside} wielkości od krawędzi`);
+    }
+  }
+});
+
+test('brzeg ekranu nikogo nie zatrzymuje: przelatuje się przez niego i można wrócić, a wypada dopiero ten, kto zniknął cały (D-42)', () => {
+  const world = createFightWorld([stickman]);
+  const { body, isOut } = world.fighters[0];
+  const { view, bounds } = world.arena;
+  const fly = (x, y, speedX, speedY, watch) => {
+    world.reset();
+    body.place(x, y);
+    body.velocities.forEach((_, i) => (body.velocities[i] = i % 2 === 0 ? speedX : speedY));
+    for (let i = 0; i < 240 && !isOut(); i += 1) {
+      const before = body.centerX();
+      world.update(STEP_MS);
+      watch(body.centerX(), body.centerY(), (body.centerX() - before) / (STEP_MS / 1000));
+    }
+  };
+  for (const [side, edge, limit] of [[1, view.x + view.width, bounds.maxX], [-1, view.x, bounds.minX]]) {
+    // Na zewnątrz: przez cały brzeg z tą samą prędkością.
+    const speed = 2 * SIZE;
+    fly(edge - side * 0.4 * SIZE, -2 * SIZE, side * speed, 0, (x, _, now) => assert.ok(Math.abs(now - side * speed) < 1e-6 * SIZE, `prędkość ${now} przy x ${x}`));
+    assert.ok(side * (body.centerX() - limit) > 0 && isOut(), 'wypadł dopiero za granicą');
+    // Z powrotem: środek już za brzegiem, ale jeszcze nie za granicą.
+    let inside = false;
+    fly(edge + side * 0.4 * SIZE, -2 * SIZE, -side * speed, 0, (x) => (inside ||= side * (edge - x) > 0.5 * SIZE));
+    assert.ok(inside, 'wrócił na ekran');
+  }
+  // Górą można wylecieć dowolnie wysoko.
+  let highest = 0;
+  fly(0, -2 * SIZE, 0, -6 * SIZE, (_, y) => (highest = Math.min(highest, y)));
+  assert.ok(highest < view.y - SIZE && !isOut(), `najwyżej ${highest}, brzeg ekranu ${view.y}`);
+  for (let i = 0; i < 360; i += 1) world.update(STEP_MS);
+  assert.ok(body.grounded() && !isOut(), 'spadł z powrotem na platformę');
+});
+
+test('postawiony na samej krawędzi spada z niej albo stoi w spokoju, ale nie drga', () => {
   for (const [name, fighter] of Object.entries(FIGHTERS)) {
     for (const over of [-0.2, 0, 0.2]) {
       const world = createFightWorld([fighter]);
@@ -155,6 +237,15 @@ test('przewieszony przez krawędź zsuwa się z niej albo zostaje w spokoju, ale
       assert.ok(isOut() || fastest < 0.05, `${name}, ${over}: ${fastest} wielkości/s`);
     }
   }
+});
+
+test('arena z listy (D-44): świat stoi na tej o podanej nazwie, bez nazwy na pierwszej, a nieznana to błąd', () => {
+  const world = createFightWorld([stickman, squat], TWO_ARENAS, 'proba');
+  assert.equal(world.arena.name, 'proba');
+  assert.deepEqual(world.arena.platform, { y: 0, minX: -400, maxX: 400 });
+  world.fighters.forEach(({ body }, i) => assert.ok(Math.abs(body.centerX() - [-200, 200][i]) < 1e-6, `zawodnik ${i}`));
+  assert.equal(createFightWorld([stickman, squat], TWO_ARENAS).arena.name, TWO_ARENAS.arena.list[0].name);
+  assert.throws(() => createFightWorld([stickman, squat], TWO_ARENAS, 'inna'), /inna/);
 });
 
 test('od jednego do dwóch zawodników', () => {
@@ -227,7 +318,9 @@ test('długie ręce skrzyżowane na miejscach startu: zawodnicy rozsuwają się 
   const [left, right] = [heavy(), heavy()];
   // Miejsca startu bliżej siebie niż w grze, żeby ręce na pewno sięgały za środek.
   const { arena } = FIGHT_CONFIG;
-  const world = createFightWorld([left, right], { ...FIGHT_CONFIG, arena: { ...arena, startOffset: 0.75 * arena.fighterSize } });
+  const [{ platform }] = arena.list;
+  const starts = [-0.75, 0.75].map((offset) => (platform.left + platform.right) / 2 + offset * arena.fighterSize);
+  const world = createFightWorld([left, right], { ...FIGHT_CONFIG, arena: { ...arena, list: [{ ...arena.list[0], starts }] } });
   const [a, b] = world.fighters.map(({ body }) => body);
   const overlap = measureOverlap(left, right, a, b);
   assert.ok(overlap.crossings() > 0, 'rysunki mają się krzyżować na starcie');
@@ -340,6 +433,6 @@ test('zwycięzca tańczy aż do resetu, a kto wypadł, ten tylko spada (E18-03)'
   const [still, dancing] = [height(false, 0), height(true, 0)];
   assert.ok(dancing[0] > still[0] + 0.2, `taniec ${dancing[0]}, stanie ${still[0]}`);
   assert.ok(Math.abs(dancing[1] - still[1]) < 0.01, 'po resecie stoi');
-  const outside = 3 * FIGHT_CONFIG.arena.platformHalfWidth;
+  const outside = 3 * createFightWorld([stickman]).arena.platform.maxX;
   assert.deepEqual(height(true, outside), height(false, outside));
 });

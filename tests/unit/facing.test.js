@@ -2,7 +2,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createFacing, drawnFacing, staysAbove } from '../../src/fight/facing.js';
+import { createFacing, drawnFacing } from '../../src/fight/facing.js';
 import { FIGHT_CONFIG } from '../../src/fight/fight-config.js';
 import { createFightWorld } from '../../src/fight/fight-world.js';
 import { createFighterBody } from '../../src/fight/fighter-body.js';
@@ -191,22 +191,29 @@ test('nie odwraca się ten, kto leci, leży albo jest ogłuszony, ani gdy przeci
   createFacing([{ fighter: stickman, body: body(0) }, { fighter: { ...squat, facing: -1 }, body: body(-2 * TURN.gap * SIZE) }], () => false).step();
 });
 
-test('przy krawędzi nie odwraca się ten, kogo odbite ciało weszłoby w platformę', () => {
-  // Długa ręka z lewej strony, na wysokości bioder.
-  const oneArm = drawingOf(['head', oval(500, 260, 85)], ['spine', line(500, 345, 500, 760)], ['arm', line(500, 700, 150, 850)], ['leg', line(500, 760, 440, 1120)], ['leg', line(500, 760, 560, 1120)]);
-  const { fighter } = parseFighter(oneArm);
-  const { platform } = createFightWorld([fighter]).arena;
-  const body = createFighterBody(fighter);
-  const stays = () => staysAbove({ fighter, body }, platform, FIGHT_CONFIG.contacts.turnDepth * SIZE);
-  body.place(0, 0);
-  assert.equal(stays(), true, 'stoi na środku');
-  // Wisi tuż obok platformy, do połowy poniżej jej góry: odbita ręka weszłaby w nią tylko wtedy, gdy teraz jest na zewnątrz.
-  const xs = body.positions.filter((_, i) => i % 2 === 0);
-  const beside = Math.max(...xs) - body.centerX() + 0.1 * SIZE;
-  for (const [centerX, expected] of [[platform.minX - beside, false], [platform.maxX + beside + 0.5 * SIZE, true]]) {
-    body.place(centerX, 0.5 * SIZE);
-    assert.equal(stays(), expected, expected ? 'ręka od strony platformy' : 'ręka na zewnątrz');
-  }
+test('zwrot przy krawędzi nie szarpie: noga, która zwisała za nią, po odbiciu jest pod górą i podciąga się płynnie (D-42)', () => {
+  /** Najszybszy węzeł zawodnika stojącego przy krawędzi z opuszczoną zewnętrzną nogą, gdy przeciwnik jest w foeX. */
+  const swing = (foeX, foeY) => {
+    const { world, a, b, run, looks } = stage();
+    const { maxX } = world.arena.platform;
+    a.body.place(maxX - 0.05 * SIZE, 0);
+    b.body.place(maxX + foeX * SIZE, foeY * SIZE);
+    const leg = a.body.chains.findLast((_, i) => a.fighter.chains[i].role === 'leg' && a.body.chains[i].positions.at(-2) > maxX);
+    for (let k = 1; k < leg.count; k += 1) leg.positions[2 * k + 1] += (0.25 * SIZE * k) / (leg.count - 1);
+    const [before] = looks();
+    let [fastest, turnedAt] = [0, Infinity];
+    run(2, () => {
+      if (looks()[0] !== before) turnedAt = Math.min(turnedAt, world.time());
+      for (let i = 0; i < a.body.velocities.length; i += 2) fastest = Math.max(fastest, Math.hypot(a.body.velocities[i], a.body.velocities[i + 1]) / SIZE);
+    });
+    assert.ok(a.body.grounded() && Math.abs(a.body.angle()) < 0.12, 'stoi prosto');
+    return { fastest, turnedAt };
+  };
+  const turned = swing(-2, 0);
+  const still = swing(2, -3); // przeciwnik po tej stronie, w którą zawodnik już patrzy
+  assert.ok(turned.turnedAt < 0.05 && still.turnedAt === Infinity, `zwrot w chwili, gdy noga jest nisko: ${turned.turnedAt}`);
+  // Wypchnięcie nogi z takiej głębi w jednym podkroku dałoby kilkadziesiąt wielkości na sekundę.
+  assert.ok(turned.fastest < still.fastest + 0.5, `ze zwrotem ${turned.fastest}, bez niego ${still.fastest} wielkości/s`);
 });
 
 test('bez migotania: przeciwnik przerzucany z boku na bok co 0,1 s odwraca zawodnika najwyżej raz na przerwę', () => {

@@ -209,7 +209,7 @@ test('tylko własny zawodnik: stuknięcie nie rusza przeciwnika, nawet gdy palec
   assert.deepEqual([...other.body.velocities], still);
 
   // Przeciwnik tuż obok: palec na nim jest w zasięgu mojego zawodnika, więc to mój odskakuje od palca.
-  other.body.place(-0.4 * SIZE, 0);
+  other.body.place(mine.body.centerX() + 0.55 * SIZE, 0);
   const placed = [...other.body.velocities];
   assert.equal(tapOther(), true);
   assert.deepEqual([...other.body.velocities], placed, 'przeciwnik nie dostał impulsu');

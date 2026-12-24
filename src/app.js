@@ -9,6 +9,7 @@
 
 import { APP_CONFIG } from './config/app-config.js';
 import { logger } from './utils/logger.js';
+import { performanceMeter } from './utils/performance.js';
 import {
   createGuestId,
   createGuestConnection,
@@ -31,7 +32,8 @@ import { connectionNotice, connectionStatusLabel } from './ui/status-ui.js';
 // Tryby pokoju (D-22, E10-03): identyfikator — w linku gościa (`&mode=`), we wpisie historii hosta i w powitaniu
 // (K-2) — i wczytanie modułu z ekranami hosta i gościa (modes/). Tryb jest cechą pokoju: wybiera go host, a gość
 // dostaje go w powitaniu. Zabawa jest w paczce startowej (import statyczny), a Pojedynek wczytuje się przez import()
-// dopiero przy wejściu w tryb (E10-05, §3.6) — strona Zabawy nie pobiera ukrytej gry.
+// dopiero przy wejściu w tryb (E10-05, §3.6) — strona Zabawy nie pobiera gry, w którą nikt nie wszedł. Ekran startowy
+// pokazuje kafel każdego trybu, w tej kolejności.
 const ROOM_MODES = Object.freeze({
   play: async () => playMode,
   duel: () => import('./modes/fight-mode.js'),
@@ -49,12 +51,6 @@ const loadMode = async (mode) => {
 const DEFAULT_MODE = 'play';
 const isRoomMode = (mode) => typeof mode === 'string' && Object.hasOwn(ROOM_MODES, mode);
 
-// Kafle ekranu startowego (E10-04), w tej kolejności. Pojedynek w budowie jest ukryty na publicznej stronie
-// do E19-06 (D-22): kafel pokazuje przełącznik w ustawieniach albo `duel` w adresie strony startowej (np. `/?duel`).
-// Sam adres, bez pamięci karty: usunięty z adresu przełącznik od razu chowa kafel.
-const startTiles = () =>
-  APP_CONFIG.modes.showDuel || new URLSearchParams(window.location.search).has('duel') ? ['play', 'duel'] : ['play'];
-
 // Widok hosta ma własny wpis w historii (ten sam adres, inny stan): „Wstecz” wraca z niego
 // do ekranu startowego, zamiast wyrzucać ze strony. Wpis niesie tryb pokoju, więc odświeżona strona
 // i „Dalej” otwierają pokój w tym samym trybie.
@@ -69,8 +65,9 @@ const GUEST_ID_KEY = 'live-creature.guestId';
 const GUEST_ID_CHANNEL = 'live-creature.guestId';
 
 // Tryb diagnostyczny (§4.3): `debug` w adresie (np. `?room=K7QM&debug`) włącza w konsoli wpisy `info` —
-// przyczyny błędów sieci, ciszę pulsu, utratę serwera. Flaga zostaje w pamięci karty, więc przeżywa przejścia
-// między ekranami i odświeżenie; nowa karta zaczyna bez niej.
+// przyczyny błędów sieci, ciszę pulsu, utratę serwera — oraz miernik klatek i wiadomości z paskiem odczytu na ekranie
+// (E19-01). Flaga zostaje w pamięci karty, więc przeżywa przejścia między ekranami i odświeżenie; nowa karta zaczyna
+// bez niej.
 const DEBUG_KEY = 'live-creature.debug';
 
 // Kod pokoju hosta w pamięci karty: odświeżona strona hosta odzyskuje ten sam pokój, a gość — który zna tylko
@@ -158,7 +155,7 @@ export function startApp(root) {
     removeTabItem(tabStorage(), HOST_ROOM_KEY);
     show(() =>
       createStartView(root, {
-        modes: startTiles(),
+        modes: Object.keys(ROOM_MODES),
         // Wpis historii hosta z trybem kafla, a widok wybiera route() — ta sama decyzja co przy odświeżeniu:
         // tryb, którego ta wersja nie ma, wraca do ekranu startowego.
         onCreateRoom: (mode) => {
@@ -605,8 +602,23 @@ function enableDebugIfAsked() {
   const asked = new URLSearchParams(window.location.search).has('debug');
   if (asked) writeTabItem(storage, DEBUG_KEY, '1');
   const debug = asked || readTabItem(storage, DEBUG_KEY) === '1';
-  if (debug) logger.setDebug(true);
+  if (debug) {
+    logger.setDebug(true);
+    performanceMeter.start(window);
+    showPerformancePanel();
+  }
   return debug;
+}
+
+// Pasek z odczytem miernika stoi obok ekranów, a nie w nich, więc przeżywa przejścia między nimi. To tylko podgląd:
+// gdy się nie wczyta, strona działa dalej.
+async function showPerformancePanel() {
+  try {
+    const { createPerformancePanel } = await import('./ui/performance-panel.js');
+    document.body.append(createPerformancePanel());
+  } catch (error) {
+    logger.warn('app', error);
+  }
 }
 
 // Nieobsłużone błędy z dowolnego modułu trafiają do loggera zamiast ginąć w konsoli bez kontekstu.

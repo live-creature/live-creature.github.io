@@ -22,6 +22,7 @@ const GUEST = 1; // numer zawodnika gościa (K-2); host ma 0
 /**
  * Otwarta arena hosta: mecz K-6 razem z ekranem; tworzy ją tryb Pojedynku.
  * @typedef {{
+ *   name: string,
  *   fighters: readonly [object, object],
  *   state: () => import('../fight/match.js').MatchState,
  *   setReady: (index: 0 | 1, ready: boolean) => boolean,
@@ -33,6 +34,7 @@ const GUEST = 1; // numer zawodnika gościa (K-2); host ma 0
  *   setTrip: (ms: number) => void,
  *   destroy: () => void,
  * }} HostArena
+ *   name — nazwa areny, po której gość stawia u siebie taką samą;
  *   fighters — obaj zawodnicy w zapisie K-5 dla sieci (packFighter); state, setReady, act, onChange — jak w meczu;
  *   subscribe — zdarzenia walki w zapisie K-2 (packFightEvent) razem z ruchami obu (`move`); pose — poza z ostatniej klatki, null przed pierwszą;
  *   setPaused — czy mecz stoi: jego czas nie płynie, poza się nie zmienia, a działania obu przepadają; setTrip — ile trwa droga
@@ -76,7 +78,7 @@ export function createHostMatchLink({ number, arena, network, clock }) {
   let paused = false;
 
   const send = (message) => trySend(() => network()?.send(message));
-  const sendState = () => send({ type: 'fight', active: true, number, state: arena.state(), paused });
+  const sendState = () => send({ type: 'fight', active: true, number, arena: arena.name, state: arena.state(), paused });
 
   /** Czy mecz ma stać; zwraca, czy to się zmieniło. */
   function updatePause() {
@@ -171,15 +173,16 @@ export function createHostMatchLink({ number, arena, network, clock }) {
  * @param {{
  *   number: number,
  *   openArena: (fighters: readonly [object, object], handlers: {
+ *     arena: string | undefined,
  *     act: (intent: import('../fight/controls.js').Intent, seenAt: number) => boolean,
  *     onAgain: () => void,
  *     onExit: () => void,
  *   }) => GuestArena,
  *   network: () => import('./attachment.js').NetworkSession | null,
  *   onExit: () => void,
- * }} options openArena — arena dla zapisów K-5 z sieci; rzuca, gdy któregoś nie da się pokazać; act — zamiar własnego
- *   zawodnika i czas świata pozy, na którą patrzył gracz; false — nie wyszedł; onExit — gość wychodzi z meczu, także
- *   dlatego, że arena się nie otwiera
+ * }} options openArena — arena dla zapisów K-5 z sieci; rzuca, gdy zawodnika albo areny nie da się pokazać; arena — jej
+ *   nazwa od hosta; act — zamiar własnego zawodnika i czas świata pozy, na którą patrzył gracz; false — nie wyszedł;
+ *   onExit — gość wychodzi z meczu, także dlatego, że arena się nie otwiera
  * @returns {{
  *   number: number,
  *   wantsAgain: () => boolean,
@@ -194,6 +197,7 @@ export function createHostMatchLink({ number, arena, network, clock }) {
  */
 export function createGuestMatchLink({ number, openArena, network, onExit }) {
   const fighters = [null, null];
+  let arenaName; // nazwa areny od hosta
   let state = null;
   let paused = false;
   let canOpen = false;
@@ -206,13 +210,14 @@ export function createGuestMatchLink({ number, openArena, network, onExit }) {
     if (arena || !canOpen || state === null || fighters.includes(null)) return;
     try {
       arena = openArena(fighters, {
+        arena: arenaName,
         act: (intent, seenAt) => send({ type: 'intent', number, intent, seenAt }),
         // Bez zmiany u siebie: co z tego wynikło, mówi następny stan meczu.
         onAgain: () => send({ type: 'ready', ready: true }),
         onExit,
       });
     } catch (error) {
-      // Np. gotowy zawodnik, którego ta wersja aplikacji nie zna. Host nie może walczyć z kimś, kto nic nie widzi.
+      // Np. gotowy zawodnik albo arena, których ta wersja aplikacji nie zna. Host nie może walczyć z kimś, kto nic nie widzi.
       logger.error('fight', error);
       onExit();
       return;
@@ -229,7 +234,7 @@ export function createGuestMatchLink({ number, openArena, network, onExit }) {
     },
     hear(message) {
       if (message.type === 'fight') {
-        ({ state, paused } = message);
+        ({ state, paused, arena: arenaName } = message);
         arena?.show(state, paused);
         openIfComplete();
       } else if (message.type === 'fighter') {
