@@ -241,3 +241,105 @@ test('długie ręce skrzyżowane na miejscach startu: zawodnicy rozsuwają się 
   assert.ok(fastest < 1, `rozsuwanie bez wystrzału: ${fastest} wielkości/s`);
   assert.ok(measures.every((measure) => measure.fastest() < 0.05), 'na koniec stoją');
 });
+
+/**
+ * Dwaj zawodnicy tuż obok siebie, w świecie, w którym każdy cios jest ostatni, a po ciosie walka nie staje. Atakuje pierwszy,
+ * a przy areBoth — obaj naraz.
+ */
+function deadlyDuel(pair = [stickman, squat], areBoth = false) {
+  const { hits } = FIGHT_CONFIG;
+  const config = { ...FIGHT_CONFIG, hits: { ...hits, damagePerSpeed: 5, maxDamage: 1, pause: { perDamage: 0, maxS: 0 }, parry: { ...hits.parry, pauseS: 0 } } };
+  const world = createFightWorld(pair, config);
+  const [a, b] = world.fighters;
+  a.body.place(-0.45 * SIZE, 0);
+  b.body.place(0.45 * SIZE, 0);
+  const events = [];
+  world.subscribe((event) => events.push(event));
+  for (let i = 0; i < 60; i += 1) world.update(STEP_MS);
+  // Obaj stukają, zamiast szarżować: po szarży nie starczyłoby energii na obronę.
+  if (areBoth) world.fighters.forEach(({ body }, i) => assert.equal(world.act(i, { type: 'tap', x: body.centerX() + (i === 0 ? -0.3 : 0.3) * SIZE, y: body.centerY(), power: 0 }), true));
+  else assert.equal(world.act(0, { type: 'dash', x: a.body.centerX() - SIZE, y: a.body.centerY() }), true);
+  while (events.length === 0 && world.time() < 3) world.update(STEP_MS);
+  assert.deepEqual(events.map(({ type, life }) => [type, life]), Array(areBoth ? 2 : 1).fill(['hit', 0]));
+  /** Ile czasu walki mija na sekundę zegara gracza. */
+  const pace = (seconds) => {
+    const from = world.time();
+    for (let i = 0; i < Math.round(seconds * 100); i += 1) world.update(10);
+    return (world.time() - from) / seconds;
+  };
+  return { world, events, pace };
+}
+
+test('ostatni cios zwalnia walkę i odsuwa ogłoszenie nokautu, a kroki pozostają te same (E18-03)', () => {
+  const { pace: slow, holdS, returnS } = FIGHT_CONFIG.finale.slow;
+  const { world, events, pace } = deadlyDuel();
+  const { time } = events[0];
+  assert.ok(Math.abs(pace(holdS) - slow) < 0.03, 'zwolnienie');
+  assert.equal(events.length, 1, 'nokaut jeszcze nieogłoszony');
+  pace(returnS);
+  assert.ok(Math.abs(pace(1) - 1) < 0.03, 'zwykłe tempo');
+  const ko = events.find(({ type }) => type === 'ko');
+  assert.ok(ko.victim === 1 && ko.since === time && ko.time - time < FIGHT_CONFIG.controls.guard.rewindS + 0.02, 'okno korekty liczy się w czasie walki');
+  world.reset();
+  assert.ok(Math.abs(pace(0.5) - 1) < 0.03);
+});
+
+test('spóźnione parowanie, które cofa ostatni cios, od razu przywraca zwykłe tempo (E18-03)', () => {
+  const { world, events, pace } = deadlyDuel();
+  pace(0.2);
+  assert.equal(world.act(1, { type: 'guard', down: true, seenAt: events[0].time - 0.05 }), true);
+  assert.ok(Math.abs(pace(0.5) - 1) < 0.03, 'zwykłe tempo');
+  assert.deepEqual([events[1].type, events[1].late, world.fighters[1].life()], ['parry', true, 1]);
+});
+
+test('po dwóch ostatnich ciosach naraz spóźnione parowanie ratuje jednego, a walka dalej płynie wolniej (E18-03)', () => {
+  const { world, events, pace } = deadlyDuel([stickman, stickman], true);
+  assert.equal(events[0].time, events[1].time);
+  pace(0.2);
+  assert.equal(world.act(1, { type: 'guard', down: true, seenAt: events[0].time - 0.05 }), true);
+  assert.deepEqual(world.fighters.map(({ life }) => life()), [0, 1]);
+  assert.ok(Math.abs(pace(0.3) - FIGHT_CONFIG.finale.slow.pace) < 0.05, 'dalej zwolnienie');
+});
+
+test('chwila obrazu rośnie równo z klatkami, także w zwolnieniu, choć czas świata skacze o cały krok (E18-03)', () => {
+  const { pace: slow, holdS } = FIGHT_CONFIG.finale.slow;
+  const { world } = deadlyDuel();
+  const frameMs = 1000 / 60;
+  let shown = world.shownTime();
+  let still = 0;
+  for (let i = 1; i * frameMs < 1000 * holdS; i += 1) {
+    const time = world.time();
+    world.update(frameMs);
+    if (world.time() === time) still += 1;
+    assert.ok(Math.abs(world.shownTime() - shown - (slow * frameMs) / 1000) < 1e-9, `klatka ${i}: ${world.shownTime() - shown} s`);
+    assert.ok(world.shownTime() <= world.time() && world.time() - world.shownTime() <= STEP_MS / 1000 + 1e-9);
+    shown = world.shownTime();
+  }
+  assert.ok(still > 5, `klatek bez kroku świata: ${still}`);
+});
+
+test('zwycięzca tańczy aż do resetu, a kto wypadł, ten tylko spada (E18-03)', () => {
+  const height = (celebrates, x) => {
+    const world = createFightWorld([stickman]);
+    const { body } = world.fighters[0];
+    body.place(x, 0);
+    for (let i = 0; i < 400 && !world.fighters[0].isOut(); i += 1) world.update(STEP_MS);
+    if (celebrates) world.celebrate(0);
+    const measure = () => {
+      let highest = -Infinity;
+      for (let i = 0; i < 250; i += 1) {
+        world.update(STEP_MS);
+        highest = Math.max(highest, -body.centerY() / SIZE);
+      }
+      return highest;
+    };
+    const during = measure();
+    world.reset();
+    return [during, measure()];
+  };
+  const [still, dancing] = [height(false, 0), height(true, 0)];
+  assert.ok(dancing[0] > still[0] + 0.2, `taniec ${dancing[0]}, stanie ${still[0]}`);
+  assert.ok(Math.abs(dancing[1] - still[1]) < 0.01, 'po resecie stoi');
+  const outside = 3 * FIGHT_CONFIG.arena.platformHalfWidth;
+  assert.deepEqual(height(true, outside), height(false, outside));
+});

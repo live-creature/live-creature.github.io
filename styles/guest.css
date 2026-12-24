@@ -2,7 +2,7 @@
    oraz pióro i przyciski poprawiania (w pionie pod kartką, w poziomie w pasku u góry); wygląd samej kartki
    i piór: sheet.css. Po OŻYW u hosta w miejscu kartki stoi lustro stworka, a w miejscu narzędzi — „Rysuj
    dalej”; przy sterach od hosta (E6-07) przy lustrze stoją przyciski zachowań i szturchnięcia — na telefonie
-   w panelu wysuwanym (E8-03). */
+   w panelu wysuwanym (E8-03). Lustro na telefonie ma własny układ poziomy, na końcu pliku (E18-05). */
 
 /* Odświeżenie przeciągnięciem w dół przerwałoby kreskę i połączenie z pokojem (rysunek przetrwa w pamięci
    karty, D-05, ale gość czekałby na ponowne połączenie). Na kartce blokuje je już touch-action z input.js;
@@ -301,11 +301,44 @@ html:has(.guest) body {
   }
 }
 
-/* W poziomie na telefonie stery są w panelu, więc lustro zostaje na całą szerokość — kolumna sterów obok niego
-   (.guest--steer wyżej) zabrałaby mu szerokość paska narzędzi. */
-@media (orientation: landscape) and (max-width: 600px), (orientation: landscape) and (max-height: 500px) {
+/* W małym oknie szerszym niż wyższym stery też są w panelu, więc lustro zostaje na całą szerokość — kolumna sterów obok
+   niego (.guest--steer wyżej) zabrałaby mu szerokość paska narzędzi. Telefon w poziomie ma układ niżej. */
+@media (orientation: landscape) and (max-width: 600px) {
   .guest--steer {
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas: "bar tools" "notice notice" "stage stage";
+  }
+}
+
+/* Lustro na telefonie w poziomie (E18-05, D-38): o wielkości stworka decyduje wysokość pola, więc lustro ma ją całą,
+   a pasek i „Rysuj dalej” stoją obok w wąskiej kolumnie — tak samo jak u hosta (host.css). */
+@media (orientation: landscape) and (max-height: 500px) {
+  .guest--live {
+    grid-template-columns: minmax(0, 1fr) 10rem;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas: "notice notice" "stage bar" "stage tools";
+  }
+
+  .guest--live .guest__stage {
+    padding: var(--space-2) 0 var(--space-2) var(--space-2);
+  }
+
+  .guest--live .guest__drawer-handle {
+    margin: var(--space-4) 0 0 var(--space-4);
+  }
+
+  .guest--live .guest__bar {
+    flex-wrap: wrap;
+    align-content: flex-start;
+    justify-content: flex-end;
+  }
+
+  .guest--live .guest__tools {
+    padding: 0 var(--space-3) var(--space-3);
+  }
+
+  .guest--live .guest__tools .button {
+    flex: 1;
+    min-height: 48px;
   }
 }

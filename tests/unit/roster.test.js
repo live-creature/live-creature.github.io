@@ -23,7 +23,7 @@ test('lista nazw do wyboru; nieznana nazwa, np. z sieci, daje null, a ta sama �
   assert.equal(rosterFighter('hydra'), rosterFighter('hydra'));
 });
 
-test('opis ma kształt K-5: te same pola co narysowany, a do tego nazwa', () => {
+test('opis ma kształt K-5: te same pola co narysowany, a do tego nazwa; głowami bije tylko smok', () => {
   const drawn = parseFighter(FIGHTER_DRAWINGS.stickman).fighter;
   for (const fighter of fighters) {
     assert.deepEqual(Object.keys(fighter).filter((key) => key !== 'name').sort(), Object.keys(drawn).sort());
@@ -36,7 +36,10 @@ test('opis ma kształt K-5: te same pola co narysowany, a do tego nazwa', () => 
       assert.ok(chain.parent === null ? i === 0 : chain.parent < i);
       assert.deepEqual(Object.keys(drawn.chains[0]).filter((key) => !(key in chain)), []);
       for (const { points, pins } of chain.strokes) assert.equal(points.length, pins.length);
-      if (chain.role === 'wing' || chain.role === 'spine' || chain.role === 'head') assert.equal(chain.strikes, false, chain.role);
+      const bites = chain.role === 'head' && fighter.name === 'dragon'; // jego paszcza wystaje przed łapy
+      const { strikes } = ROSTER_DATA.find(({ name }) => name === fighter.name).chains[i];
+      assert.equal(chain.strikes, bites || strikes, `${fighter.name}, ${chain.role}`);
+      if (chain.role === 'wing' || chain.role === 'spine') assert.equal(chain.strikes, false, chain.role);
     });
     assert.equal(fighter.chains.flatMap(({ eyes }) => eyes).length > 0, true, 'ma oczy');
   }
@@ -72,14 +75,15 @@ test('w pozie z rysunku skóra odtwarza każdą kreskę, a wielkość i podłoż
   });
 });
 
-test('masa z obrysu, a nie z ilości tuszu: gęsty rysunek waży tyle co narysowana postać tej wielkości', () => {
-  const drawn = parseFighter(FIGHTER_DRAWINGS.squat).fighter;
-  for (const fighter of fighters) {
-    assert.ok(fighter.mass > 0.5 * drawn.mass && fighter.mass < 4 * drawn.mass, `${fighter.name}: ${fighter.mass} wobec ${drawn.mass}`);
+test('masa i cechy z obrysu części, a nie z ilości tuszu: gęściej narysowana część nic nie zmienia', () => {
+  for (const data of ROSTER_DATA) {
+    const plain = rosterFighter(data.name);
+    data.chains.forEach(({ role }, dense) => {
+      const { chains, traits } = buildFighter({ ...data, chains: data.chains.map((chain, i) => (i === dense ? { ...chain, strokes: [...chain.strokes, ...chain.strokes] } : chain)) });
+      assert.deepEqual(traits, plain.traits, `${data.name}: ${role}`);
+      assert.deepEqual(chains.map(({ masses }) => masses), plain.chains.map(({ masses }) => masses), `${data.name}: ${role}`);
+    });
   }
-  const [data] = ROSTER_DATA;
-  const doubled = buildFighter({ ...data, chains: data.chains.map((chain) => ({ ...chain, strokes: [...chain.strokes, ...chain.strokes] })) });
-  assert.equal(doubled.mass, rosterFighter(data.name).mass);
 });
 
 test('skrzydła: słabsza grawitacja, podparcie końcami błony, a przeciwnik przez nie przechodzi', () => {

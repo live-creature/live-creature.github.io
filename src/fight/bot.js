@@ -12,6 +12,7 @@
 
 import { FIGHT_CONFIG } from './fight-config.js';
 import { gravityOf } from './fighter-body.js';
+import { factorOf } from './fighter-traits.js';
 
 /** Połowa szerokości postaci w pozie z rysunku, bez skrzydeł, bo się nie zderzają; ta sama, gdy się odwróci. */
 function halfWidth(fighter) {
@@ -24,6 +25,20 @@ function halfWidth(fighter) {
     }
   }
   return (max - min) / 2;
+}
+
+/**
+ * Jak daleko niosą zawodnika stuknięcie i szarża, od najsłabszych do pełnych, w jego wielkościach. Pomiar w ustawieniach jest
+ * z przeciętnego: skrzydlaty opada wolniej, więc ten sam ruch niesie go dalej w tym stosunku, a skoczny odbija się mocniej,
+ * i to z kwadratem prędkości.
+ * @param {import('./fighter-parser.js').Fighter} fighter
+ * @param {typeof FIGHT_CONFIG} [config]
+ * @returns {{ tap: number[], dash: number[] }}
+ */
+export function travelOf(fighter, config = FIGHT_CONFIG) {
+  const glide = config.motion.body.gravity / gravityOf(fighter, config);
+  const spring = factorOf(fighter.traits, 'spring', config) ** 2;
+  return { tap: config.bot.tapTravel.map((value) => value * glide * spring), dash: config.bot.dashTravel.map((value) => value * glide) };
 }
 
 /** Prędkość całego ciała wzdłuż osi (0 — poziomo, 1 — pionowo, w dół dodatnia), w jednostkach areny na sekundę. */
@@ -47,11 +62,11 @@ function speedOf({ masses, velocities }, axis) {
 export function createBot(world, who, { level = 'normal', random = Math.random, config = FIGHT_CONFIG } = {}) {
   if (!Object.hasOwn(config.bot.levels, level)) throw new TypeError(`Bot nie zna poziomu „${level}”.`);
   const { thinkS, reactionS, guardShare, readShare, dashShare, error } = config.bot.levels[level];
-  // Skrzydlaty opada wolniej, więc ten sam ruch niesie go dalej, w tym stosunku.
-  const glide = config.motion.body.gravity / gravityOf(world.fighters[who].fighter, config);
-  const [tapTravel, dashTravel] = [config.bot.tapTravel, config.bot.dashTravel].map((travel) => travel.map((value) => value * glide));
+  const { fighter } = world.fighters[who];
+  const { tap: tapTravel, dash: dashTravel } = travelOf(fighter, config);
+  const parryS = config.controls.guard.parryS * factorOf(fighter.traits, 'parry', config);
   const { hitDepth, patience, edge, dashAimS, guardHoldS, airS, rescueS, rescueDepth, fallSpeed, lift, runUp } = config.bot;
-  const { tap, dash, guard } = config.controls;
+  const { tap, dash } = config.controls;
   const me = world.fighters[who];
   const foe = world.fighters[1 - who];
   const { size } = me.fighter;
@@ -95,8 +110,8 @@ export function createBot(world, who, { level = 'normal', random = Math.random, 
   /** Wybór ruchu; null — lepiej chwilę poczekać. */
   function choose() {
     if (foe.controls.guard() !== 'none' && random() < readShare) return null; // atak w obronę to prezent
-    // Napieranie z bliska nic nie daje, gdy styka się głowa, bo ona nie rani (D-31): dwa smoki na czterech nogach stały
-    // tak do końca każdej rundy (pomiar E16-07).
+    // Napieranie z bliska nic nie daje, gdy stykają się części, które nie ranią (D-31): dwa smoki na czterech nogach stały
+    // tak głową w głowę do końca każdej rundy, zanim wystająca głowa zaczęła bić (pomiar E16-07, zmiana E18-02).
     if (misses >= config.bot.misses) {
       misses = 0;
       return retreat();
@@ -153,7 +168,7 @@ export function createBot(world, who, { level = 'normal', random = Math.random, 
     if (closing <= 0 || random() >= guardShare) return;
     const impactS = guess((Math.max(0, gap()) * size) / closing);
     // Cios, który dojdzie szybciej niż reakcja, i tak trafi: spóźniona obrona kosztowałaby energię i przerwę.
-    if (impactS > reactionS) guardAt = time + Math.max(reactionS, impactS - 0.5 * guard.parryS);
+    if (impactS > reactionS) guardAt = time + Math.max(reactionS, impactS - 0.5 * parryS);
   }
 
   /** Obrona ma pierwszeństwo przed własnym ruchem. Zwraca, czy bot jest nią teraz zajęty. */

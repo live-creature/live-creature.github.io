@@ -588,6 +588,10 @@ async function runScenario(cdp, scenario, baseUrl) {
         await cdp.send('Page.navigate', { url });
         if (!(await waitFor(() => loaded, LOAD_TIMEOUT_MS))) problems.push(`[${label}] ${url} nie załadowała się w ${LOAD_TIMEOUT_MS} ms`);
       }
+      // Aplikacja startuje dopiero po zdarzeniu load (import dynamiczny w index.html): na zajętym komputerze ponad sekundę
+      // później, więc krok, który od razu klika, trafiałby w napis „Loading…”. Strony z dev/ tego napisu nie mają.
+      const hasStarted = () => evaluate(`!document.querySelector('.app__loading')`);
+      if (!(await waitFor(hasStarted, LOAD_TIMEOUT_MS))) problems.push(`[${label}] aplikacja nie wystartowała w ${LOAD_TIMEOUT_MS} ms`);
     }
     await sleep(step.wait ?? DEFAULT_WAIT_MS);
     if (step.pointer) {

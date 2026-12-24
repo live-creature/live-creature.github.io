@@ -281,6 +281,7 @@
       const frames = Array.from({ length: HISTORY }, () => ({
         time: -Infinity,
         worldTime: 0,
+        shownTime: 0,
         fighters: skins.map((skin) => ({ nodes: skin.chains.map(({ nodes }) => new Float64Array(nodes.length)), x: 0, y: 0, grounded: true, stunned: false, out: false, guard: 'none', dashWait: 0, guardWait: 0, energy: 1, life: 1 })),
       }));
       let head = -1;
@@ -293,6 +294,7 @@
         const frame = frames[head];
         frame.time = performance.now();
         frame.worldTime = real.time();
+        frame.shownTime = real.shownTime();
         real.fighters.forEach(({ body, controls, isOut, life }, i) => {
           real.show(i, skins[i]);
           const state = frame.fighters[i];
@@ -322,6 +324,7 @@
           life: () => shown.fighters[i].life,
         })),
         time: () => shown.worldTime,
+        shownTime: () => shown.shownTime,
         subscribe(listener) {
           listeners.add(listener);
           stopListening ??= real.subscribe((event) => waiting.push(event));

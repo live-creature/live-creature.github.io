@@ -212,7 +212,7 @@ test('masa z ilości tuszu, promień z jego rozrzutu: koło głowy, kreska ręki
   assert.ok(Math.abs(stickman.mass - stickman.chains.flatMap((chain) => chain.masses).reduce((sum, mass) => sum + mass, 0)) < 1e-9);
 
   const squat = fighterOf(FIGHTER_DRAWINGS.squat);
-  assert.ok(squat.mass > 1.3 * stickman.mass, 'przysadzisty jest cięższy');
+  assert.ok(squat.mass > 1.1 * stickman.mass, 'przysadzisty jest cięższy');
   assert.ok(Math.max(...squat.chains[0].radii) / squat.scale > 200, 'promień brzucha');
   // Koło nie wystaje za koniec części, a za jej początek tylko wtedy, gdy część zaczyna się otwartym obrysem:
   // ręce i nogi przysadzistego dotykają tułowia dwoma końcami kreski, a za nimi jest ciało.

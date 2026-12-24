@@ -1,6 +1,7 @@
 // Ciosy i życie (E14-03, D-26, D-31): które dotknięcie dwóch zawodników jest ciosem i ile zabiera. Rani tylko ręka albo
 // noga uderzająca — pchnięta stuknięciem albo niesiona szarżą (controls.js) — i tylko rozpędzona: obrażenia rosną
-// z prędkością, z jaką części się zbliżały, a poniżej progu dotyk nie rani. Głowa i kręgosłup jedynie odpychają.
+// z prędkością, z jaką części się zbliżały, a poniżej progu dotyk nie rani. Kręgosłup jedynie odpycha, a głowa rani tylko
+// u tego, u kogo wystaje przed kończyny (fighter-traits.js). Cechy z rysunku zmieniają siłę, wagę i ból ciosu (E18-01).
 // Jedno działanie gracza zadaje najwyżej jeden cios, pierwszym dotknięciem ponad progiem: zawodnicy po zderzeniu jeszcze
 // przez chwilę się o siebie opierają i każdy krok liczyłby się osobno, a pierwsze dotknięcie i tak jest prawie zawsze
 // najszybsze (pomiar E14-03: mediana 98–100% najszybszego).
@@ -24,6 +25,7 @@
 // Bez DOM (D-16); parametry w fight-config.js (grupa hits, a ubytek w dogrywce — match).
 
 import { FIGHT_CONFIG } from './fight-config.js';
+import { factorOf } from './fighter-traits.js';
 
 /**
  * @typedef {Readonly<{ type: 'hit', time: number, attacker: number, victim: number, limb: number, part: number,
@@ -31,7 +33,7 @@ import { FIGHT_CONFIG } from './fight-config.js';
  *   blocked: boolean }>} HitEvent
  *   cios: time — czas świata w sekundach; attacker, victim — numery zawodników; limb — uderzająca część atakującego,
  *   part — trafiona część (numery łańcuchów K-5); x, y — miejsce w jednostkach areny; speed — prędkość zbliżania
- *   w wielkościach postaci na sekundę; damage — ile życia zabrał (część pełnego), life — ile trafionemu zostało, 0…1;
+ *   w wielkościach postaci na sekundę, a u atakującego innej wielkości niż standardowa częściowo w jego własnych (ownSize); damage — ile życia zabrał (część pełnego), life — ile trafionemu zostało, 0…1;
  *   head — trafiona głowa; dash — cios z szarży; blocked — osłabiony blokiem
  * @typedef {Readonly<{ type: 'parry', time: number, attacker: number, victim: number, limb: number, part: number,
  *   x: number, y: number, speed: number, life: number, late: boolean }>} ParryEvent
@@ -49,15 +51,25 @@ import { FIGHT_CONFIG } from './fight-config.js';
 /**
  * Obrażenia ciosu jako część pełnego życia.
  * @param {number} speed prędkość zbliżania, w wielkościach postaci na sekundę
- * @param {boolean} head trafiona głowa
- * @param {boolean} dash cios z szarży
+ * @param {number} [factor] iloczyn wszystkiego, co zmienia siłę ciosu: szarża, trafiona głowa, cechy obu zawodników
  * @param {typeof FIGHT_CONFIG} [config]
  * @returns {number} 0 — za wolno na cios
  */
-export function hitDamage(speed, head, dash, config = FIGHT_CONFIG) {
-  const { minSpeed, damagePerSpeed, maxDamage, headFactor, dashFactor } = config.hits;
-  if (!(speed >= minSpeed)) return 0;
-  return Math.min(maxDamage, damagePerSpeed * speed * (head ? headFactor : 1) * (dash ? dashFactor : 1));
+export function hitDamage(speed, factor = 1, config = FIGHT_CONFIG) {
+  const { minSpeed, damagePerSpeed, maxDamage } = config.hits;
+  return speed >= minSpeed ? Math.min(maxDamage, damagePerSpeed * speed * factor) : 0;
+}
+
+/**
+ * Ile razy bardziej niż przeciętnego boli zawodnika trafienie w każdą z jego części: ciężki znosi więcej, a głowa boli
+ * mocniej, im jest mniejsza — dużą łatwiej trafić. Głowa, która sama zadaje ciosy, jest wysunięta do przodu i obrywa
+ * najczęściej, więc jej premia ma niższą granicę (strikingHeadFactor).
+ */
+function painsOf({ traits, chains }, config) {
+  const hurt = factorOf(traits, 'hurt', config);
+  const { headFactor, strikingHeadFactor } = config.hits;
+  const head = 1 + (headFactor - 1) * factorOf(traits, 'headache', config);
+  return chains.map(({ role, strikes }) => hurt * (role !== 'head' ? 1 : strikes ? Math.min(strikingHeadFactor, head) : head));
 }
 
 /**
@@ -83,8 +95,16 @@ export function hitDamage(speed, head, dash, config = FIGHT_CONFIG) {
  *   life — życie zawodnika, 1 — pełne, 0 — nic; reset — pełne życie, bez ciosów w toku i bez dogrywki
  */
 export function createHits(entries, emit, config = FIGHT_CONFIG) {
-  const { push, stun, pause, block, parry } = config.hits;
-  const { parryS, rewindS } = config.controls.guard;
+  const { push, stun, pause, block, parry, dashFactor, ownSize } = config.hits;
+  const { rewindS } = config.controls.guard;
+  // Cechy nie zmieniają się w walce, więc ich skutki liczą się raz.
+  const effect = (name) => entries.map(({ fighter }) => factorOf(fighter.traits, name, config));
+  const [strength, mass] = [effect('damage'), effect('mass')];
+  const parryS = effect('parry').map((factor) => factor * config.controls.guard.parryS);
+  const pains = entries.map(({ fighter }) => painsOf(fighter, config));
+  // Miara prędkości ciosu każdego zawodnika, w jednostkach areny.
+  const { fighterSize } = config.arena;
+  const measures = entries.map(({ fighter }) => fighterSize + ownSize * (fighter.size - fighterSize));
   const { overtimeDrain } = config.match;
   const lives = entries.map(() => 1);
   const landed = entries.map(() => 0); // numer działania, które już zadało cios
@@ -99,13 +119,15 @@ export function createHits(entries, emit, config = FIGHT_CONFIG) {
   /** Czy część limb zawodnika attacker, dotykając części part drugiego, zadaje cios — i czy mocniejszy niż dotąd. */
   function consider(attacker, limb, part, speed, x, y) {
     const { controls } = entries[attacker];
-    if (!controls.striking(limb) || landed[attacker] === controls.attack() || beaten[attacker] || beaten[1 - attacker]) return;
-    const head = entries[1 - attacker].fighter.chains[part].role === 'head';
+    const victim = 1 - attacker;
+    if (!controls.striking(limb) || landed[attacker] === controls.attack() || beaten[attacker] || beaten[victim]) return;
+    const pace = speed / measures[attacker];
     const dash = controls.dashing();
-    const damage = hitDamage(speed, head, dash, config);
+    const damage = hitDamage(pace, strength[attacker] * pains[victim][part] * (dash ? dashFactor : 1), config);
     const blow = best[attacker];
     if (damage <= blow.damage) return;
-    Object.assign(blow, { damage, limb, part, speed, x, y, head, dash });
+    const head = entries[victim].fighter.chains[part].role === 'head';
+    Object.assign(blow, { damage, limb, part, speed: pace, x, y, head, dash });
   }
 
   const away = { x: 0, y: -1 };
@@ -164,7 +186,7 @@ export function createHits(entries, emit, config = FIGHT_CONFIG) {
     const { body, controls } = entries[victim];
     const open = controls.guardReady() && !body.isStunned();
     lives[victim] = before - damage;
-    shove(victim, attacker, push.perSpeed * speed * (blocked ? block.push : 1));
+    shove(victim, attacker, (push.perSpeed * speed * (blocked ? block.push : 1)) / mass[victim]);
     if (lives[victim] === 0) collapse(victim, time, attacker);
     else if (!blocked && full >= stun.minDamage) body.stun(Math.min(stun.maxS, stun.perDamage * full));
     const event = Object.freeze({ type: 'hit', time, attacker, victim, limb, part, x, y, speed, damage, life: lives[victim], head, dash, blocked });
@@ -199,9 +221,8 @@ export function createHits(entries, emit, config = FIGHT_CONFIG) {
 
   return {
     touch(chainA, chainB, speed, x, y) {
-      const pace = speed / config.arena.fighterSize; // jedna miara dla obu, także gdy są różnej wielkości (D-40)
-      consider(0, chainA, chainB, pace, x, y);
-      consider(1, chainB, chainA, pace, x, y);
+      consider(0, chainA, chainB, speed, x, y);
+      consider(1, chainB, chainA, speed, x, y);
     },
     step(time) {
       let stop = 0;
@@ -236,7 +257,7 @@ export function createHits(entries, emit, config = FIGHT_CONFIG) {
       // na liście, więc wymyślona przez gościa chwila niczego starszego nie cofnie, a świeżą sieć ogranicza zmierzonym
       // opóźnieniem (network/seen-limit.js).
       const from = Math.min(time, seenAt);
-      const first = last.findIndex(({ event, open }) => open && event.victim === index && event.time > from && event.time < from + parryS);
+      const first = last.findIndex(({ event, open }) => open && event.victim === index && event.time > from && event.time < from + parryS[index]);
       if (first < 0) return false;
       const { event } = last[first];
       // Sparowany atakujący byłby ogłuszony, więc jego następnych ciosów też by nie było.

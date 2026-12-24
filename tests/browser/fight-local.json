@@ -1,5 +1,5 @@
 {
-  "prelude": "/* Mecz lokalny Pojedynku (E16-07, T11): host wybiera zawodnika i gra z botem do końca meczu, bez sieci — serwer sygnalizacji jest w tym scenariuszu zablokowany, więc poczekalnia pokazuje błąd pokoju, a bot i tak działa. Gracz stoi albo klika prawdziwą myszą, więc wynik nie jest z góry znany: scenariusz pilnuje przebiegu, a nie tego, kto wygra. */\nwindow.q = (s) => document.querySelector(s);\nwindow.waitUntil = (check, what, ms = 12000) => new Promise((done, fail) => { const start = Date.now(); const tick = () => { let ok = false; try { ok = check(); } catch {} if (ok) done(Date.now() - start); else if (Date.now() - start > ms) fail(new Error('nie doczekałem się: ' + what)); else setTimeout(tick, 50); }; tick(); });\nwindow.expect = (name, got, want) => { if (got !== want) throw new Error(name + ': ' + JSON.stringify(got) + ' zamiast ' + JSON.stringify(want)); };\nwindow.must = (ok, what) => { if (!ok) throw new Error(what); return what; };\nwindow.sleep = (ms) => new Promise((done) => setTimeout(done, ms));\nwindow.KEY = 'live-creature.hostFighter';\n/* Zawodnik na kartce hosta: rysunek z src/ zapisany tak, jak robi to karta, więc wraca przy wejściu w tryb. */\nwindow.keepFighter = async (name) => { const { FIGHTER_DRAWINGS } = await import(new URL('./src/fight/fighter-drawings.js', document.baseURI).href); sessionStorage.setItem(KEY, JSON.stringify({ roomCode: null, drawing: FIGHTER_DRAWINGS[name] })); };\nwindow.enter = async () => { await waitUntil(() => q('.start__mode--duel'), 'ekranu startowego'); q('.start__mode--duel').click(); await waitUntil(() => q('.fighter__sheet'), 'poczekalni hosta'); };\nwindow.botButton = () => [...document.querySelectorAll('.lobby__bot')].find((b) => b.offsetWidth > 0);\nwindow.openSetup = async () => { botButton().click(); await waitUntil(() => q('.bot-setup[open]'), 'okna wyboru'); };\nwindow.group = (i) => document.querySelectorAll('.bot-setup .choice')[i];\nwindow.chosen = () => [0, 1, 2].map((i) => group(i).querySelector('input:checked')?.value).join(' ');\nwindow.choose = (...values) => values.forEach((value, i) => group(i).querySelector('input[value=\"' + value + '\"]').click());\nwindow.pressFight = async () => { q('.bot-setup .button--primary').click(); await waitUntil(() => q('.fight__scene canvas'), 'areny'); };\nwindow.message = () => q('.fight__message').textContent;\nwindow.wins = () => q('.fight__wins').textContent;\nwindow.clock = () => Number(q('.fight__clock').textContent);\nwindow.bar = (i) => Number(document.querySelectorAll('.fight__bar--life')[i].getAttribute('aria-valuenow'));\nwindow.energy = () => Number(q('.fight__bar--energy').getAttribute('aria-valuenow'));\nwindow.isOver = () => !q('.fight__over').hidden;\n/* Ile pikseli areny ma kolor gracza (tusz jest kryjący, na brzegach kresek wygładzony). */\nwindow.inkOf = (rgb) => { const c = q('.fight__scene canvas'), copy = document.createElement('canvas'); copy.width = c.width; copy.height = c.height; const ctx = copy.getContext('2d', { willReadFrequently: true }); ctx.drawImage(c, 0, 0); const { data } = ctx.getImageData(0, 0, c.width, c.height); let n = 0; for (let i = 0; i < data.length; i += 4) if (data[i + 3] === 255 && Math.abs(data[i] - rgb[0]) + Math.abs(data[i + 1] - rgb[1]) + Math.abs(data[i + 2] - rgb[2]) < 6) n += 1; return n; };\nwindow.ORANGE = [213, 94, 0]; window.BLUE = [31, 119, 208];\n/* Czekanie na koniec meczu w kawałkach: jeden eval trwa najwyżej 15 s. */\nwindow.rounds = new Set();\nwindow.play = async (last = false) => { const start = Date.now(); while (!isOver() && Date.now() - start < 13500) { rounds.add(message()); await sleep(50); } if (last) must(isOver(), 'mecz się skończył (było ' + wins() + ')'); return wins() + ', życie ' + bar(0) + ' i ' + bar(1) + (isOver() ? ', koniec' : ''); };\n/* Dźwięki: ile źródeł naprawdę wystartowało. */\nwindow.sounds = 0;\nfor (const type of [window.OscillatorNode, window.AudioBufferSourceNode]) { const start = type.prototype.start; type.prototype.start = function (...args) { window.sounds += 1; return start.apply(this, args); }; }",
+  "prelude": "/* Mecz lokalny Pojedynku (E16-07, T11): host wybiera zawodnika i gra z botem do końca meczu, bez sieci — serwer sygnalizacji jest w tym scenariuszu zablokowany, więc poczekalnia pokazuje błąd pokoju, a bot i tak działa. Gracz stoi albo klika prawdziwą myszą, więc wynik nie jest z góry znany: scenariusz pilnuje przebiegu, a nie tego, kto wygra. */\nwindow.q = (s) => document.querySelector(s);\nwindow.waitUntil = (check, what, ms = 12000) => new Promise((done, fail) => { const start = Date.now(); const tick = () => { let ok = false; try { ok = check(); } catch {} if (ok) done(Date.now() - start); else if (Date.now() - start > ms) fail(new Error('nie doczekałem się: ' + what)); else setTimeout(tick, 50); }; tick(); });\nwindow.expect = (name, got, want) => { if (got !== want) throw new Error(name + ': ' + JSON.stringify(got) + ' zamiast ' + JSON.stringify(want)); };\nwindow.must = (ok, what) => { if (!ok) throw new Error(what); return what; };\nwindow.sleep = (ms) => new Promise((done) => setTimeout(done, ms));\nwindow.KEY = 'live-creature.hostFighter';\n/* Zawodnik na kartce hosta: rysunek z src/ zapisany tak, jak robi to karta, więc wraca przy wejściu w tryb. */\nwindow.keepFighter = async (name) => { const { FIGHTER_DRAWINGS } = await import(new URL('./src/fight/fighter-drawings.js', document.baseURI).href); sessionStorage.setItem(KEY, JSON.stringify({ roomCode: null, drawing: FIGHTER_DRAWINGS[name] })); };\nwindow.enter = async () => { await waitUntil(() => q('.start__mode--duel'), 'ekranu startowego'); q('.start__mode--duel').click(); await waitUntil(() => q('.fighter__sheet'), 'poczekalni hosta'); };\nwindow.botButton = () => [...document.querySelectorAll('.lobby__bot')].find((b) => b.offsetWidth > 0);\nwindow.openSetup = async () => { botButton().click(); await waitUntil(() => q('.bot-setup[open]'), 'okna wyboru'); };\nwindow.group = (i) => document.querySelectorAll('.bot-setup .choice')[i];\nwindow.chosen = () => [0, 1, 2].map((i) => group(i).querySelector('input:checked')?.value).join(' ');\nwindow.choose = (...values) => values.forEach((value, i) => group(i).querySelector('input[value=\"' + value + '\"]').click());\nwindow.pressFight = async () => { q('.bot-setup .button--primary').click(); await waitUntil(() => q('.fight__scene canvas'), 'areny'); };\nwindow.message = () => q('.fight__message').textContent;\nwindow.wins = () => q('.fight__wins').textContent;\nwindow.clock = () => Number(q('.fight__clock').textContent);\nwindow.bar = (i) => Number(document.querySelectorAll('.fight__bar--life')[i].getAttribute('aria-valuenow'));\nwindow.energy = () => Number(q('.fight__bar--energy').getAttribute('aria-valuenow'));\nwindow.isOver = () => !q('.fight__over').hidden;\n/* Ile pikseli areny ma kolor gracza (tusz jest kryjący, na brzegach kresek wygładzony). */\nwindow.inkOf = (rgb) => { const c = q('.fight__scene canvas'), copy = document.createElement('canvas'); copy.width = c.width; copy.height = c.height; const ctx = copy.getContext('2d', { willReadFrequently: true }); ctx.drawImage(c, 0, 0); const { data } = ctx.getImageData(0, 0, c.width, c.height); let n = 0; for (let i = 0; i < data.length; i += 4) if (data[i + 3] === 255 && Math.abs(data[i] - rgb[0]) + Math.abs(data[i + 1] - rgb[1]) + Math.abs(data[i + 2] - rgb[2]) < 6) n += 1; return n; };\nwindow.ORANGE = [213, 94, 0]; window.BLUE = [31, 119, 208];\n/* Czekanie na koniec meczu w kawałkach: jeden eval trwa najwyżej 15 s. */\nwindow.rounds = new Set();\nwindow.play = async (last = false) => { const start = Date.now(); while (!isOver() && Date.now() - start < 13500) { rounds.add(message()); await sleep(50); } if (last) must(isOver(), 'mecz się skończył (było ' + wins() + ')'); return wins() + ', życie ' + bar(0) + ' i ' + bar(1) + (isOver() ? ', koniec' : ''); };\n/* Dźwięki: ile źródeł naprawdę wystartowało. */\nwindow.sounds = 0;\nfor (const type of [window.OscillatorNode, window.AudioBufferSourceNode]) { const start = type.prototype.start; type.prototype.start = function (...args) { window.sounds += 1; return start.apply(this, args); }; }\n/* Pełny ekran z blokadą poziomu (E18-04): Edge bez okna zawsze go odmawia, więc kroki telefonu podstawiają przeglądarkę — zapisują wywołania, a fullscreenElement zmienia się chwilę później, jak w prawdziwej. */\nwindow.fakeFullscreen = () => { const calls = []; let element = null; const change = (next) => setTimeout(() => { element = next; document.dispatchEvent(new Event('fullscreenchange')); }); Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => element }); Element.prototype.requestFullscreen = function (options) { calls.push('wejście ' + this.localName + ' ' + options?.navigationUI); change(this); return new Promise((done) => setTimeout(done, 20)); }; document.exitFullscreen = () => { calls.push('wyjście'); change(null); return Promise.resolve(); }; screen.orientation.lock = (side) => { calls.push('blokada ' + side); return Promise.resolve(); }; screen.orientation.unlock = () => { calls.push('koniec blokady'); }; return { calls, exitByBrowser: () => change(null) }; };\nwindow.FULL = 'wejście html hide, blokada landscape';",
   "steps": [
     {
       "label": "pusta kartka: okno wyboru z gotowym zawodnikiem, a własny rysunek jest nieczynny @ desktop",
@@ -56,6 +56,31 @@
     {
       "label": "pytanie o wyjście zatrzymuje walkę, a „Cancel” ją wznawia",
       "eval": "(async () => { q('.fight__exit').click(); await waitUntil(() => q('.fight .confirm[open]'), 'pytania', 2000); await sleep(100); const before = [bar(0), bar(1), wins(), clock()].join(); await sleep(2500); expect('stan w czasie pytania', [bar(0), bar(1), wins(), clock()].join(), before); q('.fight .confirm .button').click(); await waitUntil(() => !q('.fight .confirm[open]'), 'zamknięcia pytania', 2000); await waitUntil(() => [bar(0), bar(1), wins(), clock()].join() !== before, 'dalszej walki', 8000); return before; })()"
+    },
+    {
+      "label": "prawdziwy Esc — na telefonie „Wstecz” — pyta o wyjście, zamiast zamknąć walkę z pokojem",
+      "key": "Escape",
+      "eval": "(async () => { await waitUntil(() => q('.fight .confirm[open]'), 'pytania', 2000); must(q('.fight__scene canvas'), 'arena pod pytaniem'); return q('.fight .confirm').innerText.split('\\n')[0]; })()"
+    },
+    {
+      "label": "drugi Esc to rezygnacja: pytanie znika, a walka idzie dalej",
+      "key": "Escape",
+      "eval": "(async () => { const state = () => [bar(0), bar(1), wins(), clock()].join(); const before = state(); await waitUntil(() => !q('.fight .confirm[open]'), 'zamknięcia pytania', 2000); must(q('.fight__scene canvas'), 'arena'); await waitUntil(() => state() !== before, 'dalszej walki', 8000); return before + ' → ' + state(); })()"
+    },
+    {
+      "label": "po rezygnacji Esc pyta znowu",
+      "key": "Escape",
+      "eval": "(async () => { await waitUntil(() => q('.fight .confirm[open]'), 'pytania', 2000); window.savedCloseWatcher = window.CloseWatcher; window.CloseWatcher = undefined; q('.fight .confirm .button').click(); await waitUntil(() => !q('.fight .confirm[open]'), 'zamknięcia pytania', 2000); return 'pyta za każdym razem'; })()"
+    },
+    {
+      "label": "przeglądarka bez CloseWatcher (Safari): Esc też pyta, a to samo naciśnięcie nie zamyka pytania",
+      "key": "Escape",
+      "eval": "(async () => { await waitUntil(() => q('.fight .confirm[open]'), 'pytania', 2000); await sleep(300); must(q('.fight .confirm[open]'), 'pytanie zostaje na ekranie'); return 'pytanie stoi'; })()"
+    },
+    {
+      "label": "bez CloseWatcher: drugi Esc to rezygnacja",
+      "key": "Escape",
+      "eval": "(async () => { await waitUntil(() => !q('.fight .confirm[open]'), 'zamknięcia pytania', 2000); must(q('.fight__scene canvas'), 'arena'); window.CloseWatcher = window.savedCloseWatcher; return 'walka idzie dalej'; })()"
     },
     {
       "label": "wyciszenie zostaje w pamięci karty",
@@ -117,10 +142,25 @@
       "eval": "(async () => { await openSetup(); await pressFight(); history.back(); await waitUntil(() => q('.start__mode--duel'), 'ekranu startowego', 5000); expect('arena', q('.fight'), null); expect('okno', q('dialog'), null); return 'ekran startowy'; })()"
     },
     {
-      "label": "telefon w poziomie: okno wyboru mieści się bez przewijania, a na arenie jest pad @ phone-landscape",
+      "label": "telefon w poziomie: okno wyboru mieści się bez przewijania @ phone-landscape",
       "viewport": "phone-landscape",
       "goto": "./?duel",
-      "eval": "(async () => { await keepFighter('squat'); await enter(); await openSetup(); const list = q('.bot-setup .choice-dialog__groups'); must(list.scrollHeight <= list.clientHeight, 'okno bez przewijania: ' + list.scrollHeight + ' w ' + list.clientHeight); choose('hydra', '@doodle', 'easy'); await pressFight(); must(q('.fight--touch'), 'pad na ekranie dotykowym'); await waitUntil(() => message() === 'Fight!', 'początku rundy', 6000); return 'pad'; })()",
+      "eval": "(async () => { window.full = fakeFullscreen(); await keepFighter('squat'); await enter(); await openSetup(); const list = q('.bot-setup .choice-dialog__groups'); must(list.scrollHeight <= list.clientHeight, 'okno bez przewijania: ' + list.scrollHeight + ' w ' + list.clientHeight); choose('hydra', '@doodle', 'easy'); return chosen(); })()",
+      "checkOverflow": true
+    },
+    {
+      "label": "stuknięcie w „Fight”: na arenie jest pad, a przeglądarka dostaje prośbę o pełny ekran i blokadę poziomu",
+      "pointer": {
+        "type": "touch",
+        "target": ".bot-setup .button--primary",
+        "path": [
+          [
+            0.5,
+            0.5
+          ]
+        ]
+      },
+      "eval": "(async () => { await waitUntil(() => q('.fight__scene canvas'), 'areny'); must(q('.fight--touch'), 'pad na ekranie dotykowym'); await waitUntil(() => full.calls.length === 2, 'pełnego ekranu', 2000); expect('pełny ekran', full.calls.join(', '), FULL); await waitUntil(() => message() === 'Fight!', 'początku rundy', 6000); return 'pad'; })()",
       "checkOverflow": true,
       "separate": [
         ".fight__exit",
@@ -162,9 +202,31 @@
       "eval": "(async () => { await waitUntil(() => energy() < 90, 'spadku energii', 2000); const least = energy(); await waitUntil(() => energy() > 97, 'powrotu energii', 6000); return 'energia ' + least + ' i z powrotem ' + energy(); })()"
     },
     {
-      "label": "telefon w pionie: zamiast areny prośba o obrót, a walka czeka @ phone",
+      "label": "przeglądarka kończy pełny ekran („Wstecz” od krawędzi): walka idzie dalej, bez pytania",
+      "eval": "(async () => { full.calls.length = 0; full.exitByBrowser(); await waitUntil(() => !document.fullscreenElement, 'końca pełnego ekranu', 1000); await sleep(200); expect('pytanie', q('.fight .confirm[open]'), null); expect('wywołania', full.calls.join(), ''); return 'zwykły widok'; })()"
+    },
+    {
+      "label": "następne dotknięcie pada przywraca pełny ekran, raz",
+      "pointer": {
+        "type": "touch",
+        "target": ".pad__base",
+        "path": [
+          [
+            0.5,
+            0.5
+          ],
+          [
+            0.7,
+            0.5
+          ]
+        ]
+      },
+      "eval": "(async () => { await waitUntil(() => full.calls.length === 2, 'pełnego ekranu', 2000); await sleep(200); expect('pełny ekran', full.calls.join(', '), FULL); return full.calls.join(', '); })()"
+    },
+    {
+      "label": "telefon w pionie: zamiast areny prośba o obrót z przyciskiem i wyjściem, a walka czeka @ phone",
       "viewport": "phone",
-      "eval": "(async () => { await sleep(300); must(getComputedStyle(q('.fight__rotate')).display !== 'none', 'prośba o obrót'); const before = [bar(0), bar(1), clock()].join(); await sleep(2500); expect('stan w pionie', [bar(0), bar(1), clock()].join(), before); return q('.fight__rotate p').textContent; })()",
+      "eval": "(async () => { await sleep(300); must(getComputedStyle(q('.fight__rotate')).display !== 'none', 'prośba o obrót'); const before = [bar(0), bar(1), clock()].join(); await sleep(2500); expect('stan w pionie', [bar(0), bar(1), clock()].join(), before); expect('przyciski', [...document.querySelectorAll('.fight__rotate button')].map((b) => b.textContent).join(', '), 'Turn the screen, Leave'); full.exitByBrowser(); await waitUntil(() => !document.fullscreenElement, 'końca pełnego ekranu', 1000); full.calls.length = 0; q('.rotate__turn').click(); await waitUntil(() => full.calls.length === 2, 'obrotu', 2000); expect('obrót', full.calls.join(', '), FULL); return q('.fight__rotate p').textContent; })()",
       "checkOverflow": true,
       "separate": [
         ".fight__rotate svg",
@@ -177,6 +239,10 @@
       "label": "z powrotem w poziomie: walka idzie dalej @ phone-landscape",
       "viewport": "phone-landscape",
       "eval": "(async () => { await sleep(200); /* Zegar stoi też między rundami, a wtedy zmienia się napis; walka zatrzymana nie zmienia niczego. */ const state = () => [clock(), message(), wins()].join(' | '); const before = state(); await waitUntil(() => state() !== before, 'dalszej walki (stoi: ' + before + ')', 4000); return before + ' → ' + state(); })()"
+    },
+    {
+      "label": "wyjście z walki oddaje orientację i zwykły widok @ phone-landscape",
+      "eval": "(async () => { full.calls.length = 0; q('.fight__exit').click(); await waitUntil(() => q('.fight .confirm[open]'), 'pytania', 2000); q('.fight .confirm .button--danger').click(); await waitUntil(() => !q('.fight'), 'końca walki', 2000); expect('wywołania', full.calls.join(', '), 'koniec blokady, wyjście'); return full.calls.join(', '); })()"
     }
   ]
 }

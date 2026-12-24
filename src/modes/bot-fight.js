@@ -15,9 +15,8 @@ import { DRAWN, drawnFighter, readyCards } from './fighter-cards.js';
 import { openLocalMatch } from './local-match.js';
 
 const DOODLE = '@doodle'; // karta rysunku bota, obok kart z fighter-cards.js
-// Rysunki, którymi gra bot: kompletne i z oczami. Za każdym otwarciem okna losuje się jeden z nich. Nie ma tu narysowanego
-// smoka, bo bot słabo nim walczy (§7.2 planu).
-const DOODLES = Object.freeze(['stickman', 'squat', 'roundBody', 'longArms', 'fourArmsFourLegs']);
+// Rysunki, którymi gra bot: kompletne i z oczami. Za każdym otwarciem okna losuje się jeden z nich.
+const DOODLES = Object.freeze(['stickman', 'squat', 'roundBody', 'longArms', 'dragon', 'fourArmsFourLegs']);
 const LEVELS = Object.freeze(Object.keys(FIGHT_CONFIG.bot.levels));
 
 /**

@@ -80,6 +80,10 @@ export const EN = Object.freeze({
   'guest.part.eye': 'Draw eyes',
   'guest.part.readyEyes': 'Googly eyes',
 
+  // Prośba o obrót telefonu (rotate-prompt.js): walka i żywy stworek
+  'rotate.turn': 'Turn the screen',
+  'rotate.creature': 'Turn your phone sideways to see the creature',
+
   // Kartka z narzędziami (sheet-ui.js): gość w Zabawie i obaj gracze w Pojedynku
   'sheet.pens': 'Pen and eraser',
   'sheet.pen.thin': 'Thin pen',
@@ -115,6 +119,13 @@ export const EN = Object.freeze({
   'duel.ink': 'Ink',
   'duel.inkLeft': 'Ink left',
   'duel.inkOut': 'Out of ink. Erase or undo to get more',
+  // Cechy z proporcji rysunku (E18-01): paski na kartce, w kolejności reach…sight.
+  'duel.traits': "Your fighter's traits",
+  'duel.trait.reach': 'Reach',
+  'duel.trait.power': 'Power',
+  'duel.trait.weight': 'Weight',
+  'duel.trait.jump': 'Jump',
+  'duel.trait.sight': 'Sight',
   // Wskazówki na kartce: jedna naraz, najwyżej ok. 35 znaków, żeby mieściły się na telefonie w jednym wierszu
   'duel.advice.addSpine': 'Draw the spine: a single line',
   'duel.advice.addHead': 'Now add a head',

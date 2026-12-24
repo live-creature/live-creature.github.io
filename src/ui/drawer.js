@@ -10,6 +10,7 @@
 
 import { APP_CONFIG } from '../config/app-config.js';
 import { t } from '../i18n/i18n.js';
+import { awaitCloseRequest } from './close-request.js';
 
 // Atrybuty okna modalnego na czas otwarcia; po zamknięciu panel odzyskuje własne (np. grupę ze swoją nazwą).
 const DIALOG_ATTRIBUTES = ['role', 'aria-modal', 'aria-labelledby'];
@@ -77,14 +78,7 @@ export function createDrawer({ root, panel, title, className, choices }) {
   let open = false;
   let openedAt = 0;
   let inerted = []; // tylko elementy wyłączone przez panel — te, które były nieczynne wcześniej, takie zostają
-  let watcher = null;
-
-  // Esc i gest „Wstecz” jak w natywnym oknie (confirm-dialog.js): bez tego „Wstecz” przy otwartym panelu wychodziłby
-  // z widoku, a u hosta zamykał pokój. CloseWatcher ma Chromium; gdzie go nie ma, zostaje sam Esc.
-  const onCloseRequest = () => setOpen(false);
-  const onKeyDown = (event) => {
-    if (event.key === 'Escape') setOpen(false);
-  };
+  let stopAwaiting = () => {}; // Esc i „Wstecz” zamykają panel jak natywne okno
   // Okno urosło (obrót tabletu, większe okno) i panel wrócił do układu widoku: reszta widoku nie może zostać nieczynna.
   // Otwarty panel trzymał fokus u siebie, a ✕ w układzie widoku znika — fokus z niego (albo już spadły na stronę)
   // przechodzi na pierwszą czynną opcję panelu, żeby użytkownik klawiatury czy czytnika ekranu nie zgubił miejsca.
@@ -111,12 +105,7 @@ export function createDrawer({ root, panel, title, className, choices }) {
       inerted = background().filter((element) => !element.inert);
       for (const element of inerted) element.inert = true;
       openedAt = performance.now();
-      if (typeof globalThis.CloseWatcher === 'function') {
-        watcher = new globalThis.CloseWatcher();
-        watcher.addEventListener('close', onCloseRequest);
-      } else {
-        document.addEventListener('keydown', onKeyDown);
-      }
+      stopAwaiting = awaitCloseRequest(() => setOpen(false));
       window.addEventListener('resize', onResize);
       // Bez przewijania: panel dopiero wjeżdża, a widok ma overflow: hidden — przewinięty nie wróciłby sam.
       closeButton.focus({ preventScroll: true });
@@ -128,10 +117,7 @@ export function createDrawer({ root, panel, title, className, choices }) {
     }
     for (const element of inerted) element.inert = false;
     inerted = [];
-    watcher?.removeEventListener('close', onCloseRequest);
-    watcher?.destroy();
-    watcher = null;
-    document.removeEventListener('keydown', onKeyDown);
+    stopAwaiting();
     window.removeEventListener('resize', onResize);
     if (returnFocus) handle.focus({ preventScroll: true });
   }

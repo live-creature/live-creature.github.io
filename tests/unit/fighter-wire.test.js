@@ -40,6 +40,9 @@ test('narysowany zawodnik wraca z tym samym szkieletem, tuszem i oczami, w kszta
     assert.equal(copy.size, fighter.size, name);
     assert.equal(copy.facing, fighter.facing, name);
     assert.ok(Math.abs(copy.mass - fighter.mass) < 0.05, `${name}: masa ${copy.mass}`);
+    // Cech nie ma w zapisie: gość liczy je z tych samych proporcji (E18-01).
+    assert.deepEqual(Object.keys(copy.traits), Object.keys(fighter.traits));
+    for (const [trait, value] of Object.entries(fighter.traits)) assert.ok(Math.abs(copy.traits[trait] - value) < 0.001, `${name}: ${trait} ${copy.traits[trait]} zamiast ${value}`);
     assert.equal(copy.chains.length, fighter.chains.length, name);
     copy.chains.forEach((chain, index) => {
       const source = fighter.chains[index];
@@ -150,6 +153,7 @@ test('zły zapis z sieci to null, bez wyjątku', () => {
     'węzeł null (NaN w JSON)': (wire) => (wire.chains[0].nodes[2] = null),
     'mas mniej niż węzłów': (wire) => wire.chains[0].masses.pop(),
     'masa zero': (wire) => (wire.chains[0].masses[0] = 0),
+    'masy prawie zero': (wire) => wire.chains.forEach(({ masses }) => masses.fill(Number.MIN_VALUE)),
     'ujemny promień': (wire) => (wire.chains[0].radii[0] = -1),
     'kreska bez przypięć': (wire) => (wire.chains[0].strokes[0] = [2]),
     'przypięcie bez pary': (wire) => wire.chains[0].strokes[0].push(0.5),

@@ -12,12 +12,10 @@ import { APP_CONFIG } from '../config/app-config.js';
 import { drawnFacing } from './facing.js';
 import { FIGHT_CONFIG } from './fight-config.js';
 import { findParts } from './fighter-parts.js';
+import { strikingParts, withTraits } from './fighter-traits.js';
 import { createInkGraph, farthestNode, inkDistances, lineLength, nearestNode, pointsAlong, resampleLine, traceAxis } from './ink-axis.js';
 import { coverPoints, createPinner } from './ink-pins.js';
 import { createInkProfile, inkReach } from './ink-profile.js';
-
-// Ranią tylko ręce i nogi (D-31).
-export const STRIKING_ROLES = Object.freeze(['arm', 'leg']);
 
 /**
  * @typedef {{ strokeIndex: number, x: number, y: number, s: number, d: number, radius: number, pupils: number[],
@@ -44,10 +42,11 @@ export const STRIKING_ROLES = Object.freeze(['arm', 'leg']);
  *   węzłów i odcinki między nimi o promieniu zmieniającym się równo od węzła do węzła; supports — końce błony skrzydła,
  *   którymi opiera się o podłoże. Role tail i wing i pole supports ma tylko gotowy zawodnik (roster.js)
  * @typedef {{ size: number, mass: number, scale: number, origin: { x: number, y: number }, facing: 1 | -1,
- *   chains: FighterChain[], name?: string }} Fighter
- *   name — tylko u gotowego zawodnika; size — wielkość postaci w jednostkach areny: przekątna ramki jej tuszu; mass — suma mas; chains — kręgosłup
- *   pierwszy, a każdy następny po tym, z którego wyrasta. Układ postaci: x = 0 pod środkiem masy, y = 0 na najniższym brzegu tuszu, oś y w dół, więc postać stoi
- *   na y = 0. Punkt kartki to origin + punkt / scale; facing — w którą stronę patrzy: 1 — w prawo, −1 — w lewo (facing.js)
+ *   traits: import('./fighter-traits.js').Traits, chains: FighterChain[], name?: string }} Fighter
+ *   name — tylko u gotowego zawodnika; size — wielkość postaci w jednostkach areny: przekątna ramki jej tuszu; mass — suma mas,
+ *   zależna od cechy weight; traits — cechy z proporcji; chains — kręgosłup pierwszy, a każdy następny po tym, z którego
+ *   wyrasta. Układ postaci: x = 0 pod środkiem masy, y = 0 na najniższym brzegu tuszu, oś y w dół, więc postać stoi na
+ *   y = 0. Punkt kartki to origin + punkt / scale; facing — w którą stronę patrzy: 1 — w prawo, −1 — w lewo (facing.js)
  */
 
 /**
@@ -100,21 +99,23 @@ function buildFighter(snapshot, { parts, eyes, size }, config) {
   settle(0);
 
   const pinners = nodes.map(createPinner);
-  const chains = parts.map(({ role, parent }, index) => {
+  const drawn = parts.map(({ role, parent }, index) => {
     const pinned = pinInk(inks[index], pinners[index]);
     const joint = parent === null ? null : pinners[parent](nodes[index][0], nodes[index][1]);
     return {
       role,
       parent,
       joint: joint && { s: joint.s, d: joint.d },
-      strikes: STRIKING_ROLES.includes(role),
       nodes: nodes[index],
       axis: frameOf(nodes[index], pinned.eyes),
       ...pinned,
       ...weighInk(pinned.strokes, nodes[index], size, figure, config),
     };
   });
-  return { ...toArena(chains, figure, config.arena.fighterSize), facing: drawnFacing(chains, config) };
+  const facing = drawnFacing(drawn, figure, config);
+  const strikes = strikingParts(drawn, facing);
+  const chains = drawn.map((chain, index) => ({ ...chain, strikes: strikes[index] }));
+  return withTraits({ ...toArena(chains, figure, config.arena.fighterSize), facing }, config);
 }
 
 // --- Osie łańcuchów ----------------------------------------------------------------------------------------------

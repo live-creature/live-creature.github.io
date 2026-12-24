@@ -13,6 +13,7 @@ import { FIGHT_CONFIG } from '../../src/fight/fight-config.js';
 import { createFightWorld } from '../../src/fight/fight-world.js';
 import { parseFighter } from '../../src/fight/fighter-parser.js';
 import { FIGHTER_DRAWINGS } from '../../src/fight/fighter-drawings.js';
+import { average } from './body-measure.js';
 
 const FIGHTERS = Object.entries(FIGHTER_DRAWINGS)
   .map(([name, drawing]) => [name, parseFighter(drawing).fighter])
@@ -145,12 +146,12 @@ test('impuls rozkłada się wokół najbliższej części: to ona rusza pierwsza
   }
 });
 
-test('po stuknięciu wszystkie ręce i nogi są przez chwilę uderzające; głowa i kręgosłup nigdy', () => {
+test('po stuknięciu wszystkie części, które ranią (K-5: strikes), są przez chwilę uderzające, a pozostałe nigdy', () => {
   for (const [name, fighter] of FIGHTERS) {
     const { world, body, controls } = standing(fighter);
     const striking = () => fighter.chains.map((_, chain) => controls.striking(chain));
     const none = fighter.chains.map(() => false);
-    const limbs = fighter.chains.map(({ role }) => role === 'arm' || role === 'leg');
+    const limbs = fighter.chains.map(({ strikes }) => strikes);
     assert.deepEqual(striking(), none, `${name}: przed stuknięciem żadna`);
     // Palec z boku: uderzają także kończyny po drugiej stronie, bo to nimi zawodnik wpada na przeciwnika.
     assert.equal(world.act(0, { type: 'tap', x: body.centerX() - 0.3 * SIZE, y: body.centerY() }), true, name);
@@ -187,7 +188,8 @@ test('numer działania rośnie z każdym stuknięciem i szarżą, a nie z obron�
 
 test('stuknięcie w locie szarży to nowe uderzenie, bez jej premii', () => {
   const { world, body, controls } = standing(stickman);
-  assert.equal(world.act(0, { type: 'dash', x: body.centerX() - 0.75 * SIZE, y: body.centerY() }), true);
+  // Krótki naciąg: po dłuższym zostaje za mało energii na stuknięcie, które rani.
+  assert.equal(world.act(0, { type: 'dash', x: body.centerX() - 0.4 * SIZE, y: body.centerY() }), true);
   run(world, 0.05);
   assert.equal(controls.dashing(), true);
   assert.equal(world.act(0, { type: 'tap', x: body.centerX() - 0.2 * SIZE, y: body.centerY() }), true);
@@ -615,8 +617,33 @@ const { guard: GUARD } = FIGHT_CONFIG.controls;
 const STEP_S = STEP_MS / 1000;
 const press = ({ world }, down = true) => world.act(0, { type: 'guard', down });
 
+test('cechy (E18-01): skoczny odbija się mocniej za ten sam koszt, a bystry ma dłuższe okno parowania', () => {
+  const { spring, parry } = FIGHT_CONFIG.traits.spread;
+  const withTrait = (name, level) => ({ ...average(stickman), traits: { ...average(stickman).traits, [name]: level } });
+  const [weak, plain, strong] = [0, 0.5, 1].map((jump) => {
+    const { world, body, controls } = standing(withTrait('jump', jump));
+    assert.equal(world.act(0, { type: 'tap', x: body.centerX(), y: body.centerY() + 0.3 * SIZE, power: 1 }), true);
+    return { speed: Math.hypot(...[0, 1].map((axis) => body.masses.reduce((sum, mass, i) => sum + mass * body.velocities[2 * i + axis], 0))), cost: 1 - controls.energy() };
+  });
+  // Stojące ciało jeszcze trochę pracuje, stąd ułamek procenta zapasu.
+  for (const [{ speed }, factor] of [[strong, 1 + spring], [weak, 1 - spring]]) assert.ok(Math.abs(speed / plain.speed - factor) < 0.005, `prędkość ${speed / plain.speed}`);
+  assert.deepEqual([weak.cost, strong.cost], [plain.cost, plain.cost]);
+
+  const windowOf = (sight) => {
+    const figure = standing(withTrait('sight', sight));
+    press(figure);
+    press(figure, false);
+    let steps = 0;
+    for (; figure.controls.guard() === 'parry'; steps += 1) run(figure.world, STEP_S);
+    return steps * STEP_S;
+  };
+  for (const [sight, factor] of [[0, 1 - parry], [0.5, 1], [1, 1 + parry]]) {
+    assert.ok(Math.abs(windowOf(sight) - GUARD.parryS * factor) <= STEP_S + 1e-9, `okno ${windowOf(sight)} s`);
+  }
+});
+
 test('obrona (E13-04): krótkie naciśnięcie otwiera okno parowania, a nietrafione zostawia przerwę', () => {
-  const figure = standing(stickman);
+  const figure = standing(average(stickman));
   const { world, controls } = figure;
   assert.deepEqual([controls.guard(), controls.guardWait()], ['none', 0]);
   assert.equal(press(figure), true);

@@ -155,8 +155,9 @@ export function routeFromStats(report) {
  *   close: () => void,
  *   listen: (listener: (event: LinkEvent) => void) => void,
  * }} Link
- *   Otwarte połączenie danych. `send` zwraca false, gdy połączenie jest już zamknięte; `bufferedAmount` —
- *   ile bajtów wysłanych przez `send` jeszcze nie wyszło (podstawa kontroli przepływu, transport-queue.js);
+ *   Otwarte połączenie danych. `send` zwraca false, gdy połączenie jest już zamknięte albo zamknęło się w trakcie
+ *   wysyłania (`close` przychodzi wtedy zaraz po nim, nigdy w środku); `bufferedAmount` — ile bajtów wysłanych
+ *   przez `send` jeszcze nie wyszło (podstawa kontroli przepływu, transport-queue.js);
  *   `route` — droga połączenia (routeFromStats), null, gdy jej nie da się odczytać (np. połączenie zamknięte).
  * @typedef {{ type: 'data', data: unknown } | { type: 'ice', state: string } | { type: 'close' }} LinkEvent
  *   `data` — odebrana ramka (z tej aplikacji zawsze napis); `ice` — stan ICE, np. chwilowe
@@ -167,15 +168,24 @@ function wrapLink(conn) {
   const events = createEventQueue();
   conn.on('data', (data) => events.emit({ type: 'data', data }));
   conn.on('iceStateChanged', (state) => events.emit({ type: 'ice', state }));
-  conn.on('close', () => events.emit({ type: 'close' }));
+  // Gdy kanał właśnie się zamyka i odmawia wysłania, PeerJS nie rzuca wyjątku, tylko od razu, w środku send(), zamyka
+  // połączenie. Sesja dowiaduje się o tym dopiero po wysłaniu: inaczej gość znikał jej w połowie instrukcji — między pozą
+  // a pingiem, który idzie za nią — i kończyło się to błędem na stronie hosta (test etapu 18).
+  let isSending = false;
+  conn.on('close', () => {
+    if (isSending) queueMicrotask(() => events.emit({ type: 'close' }));
+    else events.emit({ type: 'close' });
+  });
   // Po otwarciu błąd połączenia to np. wysłanie do zamykanego kanału — o zamknięciu powie samo `close`.
   conn.on('error', (error) => logger.warn('peer', error));
   return {
     remoteId: conn.peer,
     send(text) {
       if (!conn.open) return false;
+      isSending = true;
       conn.send(text);
-      return true;
+      isSending = false;
+      return conn.open;
     },
     // Bufor kanału WebRTC plus wiadomości, które PeerJS odłożył u siebie — robi to dopiero, gdy w kanale
     // czeka ponad 8 MiB, więc przy kontroli przepływu aplikacji to tylko zabezpieczenie (liczone jako pełne ramki).

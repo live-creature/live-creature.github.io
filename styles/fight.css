@@ -1,5 +1,5 @@
-/* Pojedynek. Poczekalnia (E10-05, ui/fight-lobby-ui.js): kartka zawodnika (sheet.css) z miernikiem tuszu i paletą części —
-   u gościa pod paskiem, u hosta obok panelu pokoju. Reszta widoku to klasy Zabawy, więc pasek, panel, stan i komunikat
+/* Pojedynek. Poczekalnia (E10-05, ui/fight-lobby-ui.js): kartka zawodnika (sheet.css) z miernikiem tuszu, cechami i paletą
+   części — u gościa pod paskiem, u hosta obok panelu pokoju. Reszta widoku to klasy Zabawy, więc pasek, panel, stan i komunikat
    wyglądają w obu trybach tak samo. */
 
 /* Podpowiedź pod manekinem (ui/fighter-guide.js), który zostawia na nią dolny pas kartki — mniejsza niż w Zabawie, żeby
@@ -11,12 +11,12 @@
   line-height: 1.2;
 }
 
-/* Miernik tuszu i pod nim paleta części — między kartką a piórami, w rzędzie siatki gościa, w którym Zabawa ma stery.
-   Rzędy kurczą się razem z miejscem, a nie poza nie wystają. */
+/* Miernik tuszu, pod nim cechy i paleta części — między kartką a piórami, w rzędzie siatki gościa, w którym Zabawa ma
+   stery. Rzędy kurczą się razem z miejscem, a nie poza nie wystają. */
 .supplies {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, auto);
+  grid-template-rows: auto auto minmax(0, auto);
   gap: 6px;
 }
 
@@ -59,6 +59,37 @@
 
 .ink-meter--low .ink-meter__fill {
   background: currentColor;
+}
+
+/* Cechy z rysunku (ui/trait-bars.js, E18-01): niskie, bo wysokość potrzebna jest kartce. */
+.traits {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--space-1) var(--space-2);
+}
+
+.trait {
+  display: grid;
+  gap: 3px;
+  color: var(--text-dim);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1;
+  user-select: none;
+}
+
+.trait__track {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--paper);
+}
+
+.trait__fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  transition: width 200ms ease-out;
 }
 
 /* Siedem części w jednym rzędzie: mniejsze napisy (D-41), a cele dotyku dalej ok. 40 px. */
@@ -154,6 +185,11 @@
     display: none;
   }
 
+  /* Nad paletą, w jej szerokości: trzy cechy i pod nimi dwie. */
+  .traits {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
   .supplies .palette {
     grid-template-columns: repeat(2, 4.25rem);
     grid-template-rows: repeat(4, minmax(0, 60px));
@@ -178,6 +214,18 @@
   .supplies .palette {
     grid-template-columns: repeat(3, 3.5rem);
     grid-template-rows: repeat(3, minmax(0, 60px));
+  }
+}
+
+/* Komunikat o połączeniu zabiera niskiemu ekranowi tyle wysokości, że paleta miałaby rzędy niższe niż 40 px, a cechy są
+   mniej pilne niż rysowanie i połączenie. */
+@media (orientation: landscape) and (max-height: 420px) {
+  .guest--lobby:has(.guest__notice:not([hidden])) .traits {
+    display: none;
+  }
+
+  .guest--lobby:has(.guest__notice:not([hidden])) .supplies {
+    grid-template-rows: auto minmax(0, auto);
   }
 }
 
@@ -262,6 +310,11 @@
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, auto) minmax(min(27.5rem, 65dvh), 1fr);
     grid-template-areas: 'panel' 'stage';
+  }
+
+  /* Pod panelem pokoju liczy się każdy piksel kartki; dla palca wystarczy tyle. */
+  .lobby .palette__part {
+    min-height: 44px;
   }
 }
 

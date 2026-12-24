@@ -415,6 +415,53 @@ input {
   }
 }
 
+/* Prośba o obrót telefonu (ui/rotate-prompt.js, D-36, D-38): w walce zasłania cały ekran, w Zabawie samo pole stworka.
+   Kiedy ją widać, mówi arkusz widoku. */
+.rotate {
+  display: none;
+  place-content: center;
+  justify-items: center;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 1.125rem;
+  font-weight: 600;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.rotate__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-3);
+}
+
+/* Zabawa (E18-05): prośba leży na polu stworka — w siatce hosta i gościa to pole „stage” — razem z uchwytem panelu
+   (stoi po nim w kolejności strony). Pole bywa niskie, więc wszystko jest ciaśniejsze niż w walce. Widać ją tylko na
+   telefonie: wąskiego okna z myszą nie da się obrócić, więc zostaje w nim układ pionowy. */
+.rotate--creature {
+  grid-area: stage;
+  position: relative;
+  z-index: 1;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  font-size: 1rem;
+}
+
+@media (orientation: portrait) and (max-width: 600px) and (pointer: coarse) {
+  .rotate--creature {
+    display: grid;
+  }
+
+  /* Zasłonięte pole stworka i uchwyt panelu znikają też dla klawiatury i czytnika ekranu. */
+  .creature-scene,
+  .drawer-handle {
+    visibility: hidden;
+  }
+}
+
 /* Pola tekstowe: fokus pokazuje ramka pola zamiast obrysu */
 .input {
   min-height: 48px;

@@ -2,7 +2,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createFacing, drawnFacing } from '../../src/fight/facing.js';
+import { createFacing, drawnFacing, staysAbove } from '../../src/fight/facing.js';
 import { FIGHT_CONFIG } from '../../src/fight/fight-config.js';
 import { createFightWorld } from '../../src/fight/fight-world.js';
 import { createFighterBody } from '../../src/fight/fighter-body.js';
@@ -25,7 +25,24 @@ test('strona, w którą patrzy rysunek: z oczu przesuniętych w głowie; bez ocz
   assert.equal(stickman.facing, 1);
   assert.equal(dragon.facing, -1, 'trzy głowy smoka patrzą w lewo');
   assert.equal(parseFighter(FIGHTER_DRAWINGS.noArms).fighter.facing, 1);
-  assert.equal(drawnFacing([{ strokes: [], eyes: [{ x: -5 }] }]), 1, 'oko bez tuszu nie ma się do czego odnieść');
+  assert.equal(drawnFacing([{ role: 'spine', strokes: [], eyes: [{ x: -5 }] }], 100), 1, 'oko bez tuszu nie ma się do czego odnieść');
+});
+
+test('gdy oczy nie mówią, w którą stronę patrzy, mówi to głowa przed tułowiem, a potem dłuższe kończyny (E18-01)', () => {
+  const flip = ({ strokes, ...rest }) => ({ ...rest, strokes: strokes.map((stroke) => ({ ...stroke, points: stroke.points.map((value, i) => (i % 2 === 0 ? 1000 - value : value)) })) });
+  const body = [['spine', line(500, 345, 500, 760)], ['leg', line(500, 760, 440, 1120)], ['leg', line(500, 760, 560, 1120)]];
+  const head = ['head', oval(500, 260, 85)];
+  const oneArm = drawingOf(head, ...body, ['arm', line(500, 430, 180, 520)]);
+  const beast = drawingOf(['spine', line(300, 500, 700, 500)], ['head', oval(210, 420, 90)], ['leg', line(320, 500, 320, 800)], ['leg', line(680, 500, 680, 800)]);
+  // Oko na prawo od środka głowy rozstrzyga wcześniej niż kończyny.
+  const looksBack = drawingOf(head, ...body, ['arm', line(500, 430, 180, 520)], ['eye-spot', [540, 250]]);
+  for (const [drawing, side] of [[oneArm, -1], [beast, -1], [looksBack, 1]]) {
+    assert.equal(parseFighter(drawing).fighter.facing, side);
+    assert.equal(parseFighter(flip(drawing)).fighter.facing, -side, 'odbity patrzy w drugą stronę');
+  }
+  // Krzywo narysowany patyczak dalej jest postacią od przodu.
+  const crooked = drawingOf(['head', oval(470, 262, 85)], ...body, ['arm', line(500, 430, 330, 600)], ['arm', line(500, 430, 640, 590)]);
+  assert.equal(parseFighter(crooked).fighter.facing, 1);
 });
 
 test('odwrócenie ciała: lustrzana poza z ruchem, ta sama wysokość każdego węzła i lot całego ciała', () => {
@@ -172,6 +189,24 @@ test('nie odwraca się ten, kto leci, leży albo jest ogłuszony, ani gdy przeci
   createFacing([{ fighter: stickman, body: body(0) }, { fighter: { ...squat, facing: -1 }, body: body(-0.9 * TURN.gap * SIZE) }], () => true).step();
   // Dalej, ale bez miejsca na odbite ciało: czeka.
   createFacing([{ fighter: stickman, body: body(0) }, { fighter: { ...squat, facing: -1 }, body: body(-2 * TURN.gap * SIZE) }], () => false).step();
+});
+
+test('przy krawędzi nie odwraca się ten, kogo odbite ciało weszłoby w platformę', () => {
+  // Długa ręka z lewej strony, na wysokości bioder.
+  const oneArm = drawingOf(['head', oval(500, 260, 85)], ['spine', line(500, 345, 500, 760)], ['arm', line(500, 700, 150, 850)], ['leg', line(500, 760, 440, 1120)], ['leg', line(500, 760, 560, 1120)]);
+  const { fighter } = parseFighter(oneArm);
+  const { platform } = createFightWorld([fighter]).arena;
+  const body = createFighterBody(fighter);
+  const stays = () => staysAbove({ fighter, body }, platform, FIGHT_CONFIG.contacts.turnDepth * SIZE);
+  body.place(0, 0);
+  assert.equal(stays(), true, 'stoi na środku');
+  // Wisi tuż obok platformy, do połowy poniżej jej góry: odbita ręka weszłaby w nią tylko wtedy, gdy teraz jest na zewnątrz.
+  const xs = body.positions.filter((_, i) => i % 2 === 0);
+  const beside = Math.max(...xs) - body.centerX() + 0.1 * SIZE;
+  for (const [centerX, expected] of [[platform.minX - beside, false], [platform.maxX + beside + 0.5 * SIZE, true]]) {
+    body.place(centerX, 0.5 * SIZE);
+    assert.equal(stays(), expected, expected ? 'ręka od strony platformy' : 'ręka na zewnątrz');
+  }
 });
 
 test('bez migotania: przeciwnik przerzucany z boku na bok co 0,1 s odwraca zawodnika najwyżej raz na przerwę', () => {

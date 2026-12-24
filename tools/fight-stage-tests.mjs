@@ -6,12 +6,13 @@
 // parametrach oraz na koniec etapu.
 //
 // Użycie (z folderu projektu):
-//   node tools/fight-stage-tests.mjs            wynik PASS albo FAIL (kod wyjścia 1), ok. 4 min
+//   node tools/fight-stage-tests.mjs            wynik PASS albo FAIL (kod wyjścia 1), ok. 8 min
 //   node tools/fight-stage-tests.mjs cialo      tylko część: cialo — jeden zawodnik, starcie — zderzenia dwóch, walka —
 //                                               ciosy i całe rundy ze skryptu, siec — co widzi gość na udawanych łączach,
-//                                               mecze — 200 meczów botów (sama dzieli się na wątki), koszt — czas klatki.
-//                                               Części cialo, starcie, walka i siec wolno puścić naraz w osobnych oknach,
-//                                               a koszt sam: na zajętym komputerze pomiar czasu kłamie
+//                                               mecze — 200 meczów botów, balans — turnieje typów postaci i proste taktyki
+//                                               (te dwie same dzielą się na wątki), koszt — czas klatki. Części cialo,
+//                                               starcie, walka i siec wolno puścić naraz w osobnych oknach, a koszt sam:
+//                                               na zajętym komputerze pomiar czasu kłamie
 //   node tools/fight-stage-tests.mjs walka 1/3  co trzecia postać (para, łącze) tej części, od pierwszej: trzy takie kawałki
 //                                               puszczone naraz sprawdzają razem dokładnie to samo co cała część
 //
@@ -25,15 +26,18 @@ import { createFightWorld } from '../src/fight/fight-world.js';
 import { parseFighter } from '../src/fight/fighter-parser.js';
 import { gravityOf } from '../src/fight/fighter-body.js';
 import { createFighterSkin } from '../src/fight/fighter-skin.js';
+import { factorOf } from '../src/fight/fighter-traits.js';
 import { ROSTER_NAMES } from '../src/fight/roster-names.js';
 import { rosterFighter } from '../src/fight/roster.js';
 import { logger } from '../src/utils/logger.js';
-import { measureBody, seeded } from '../tests/unit/body-measure.js';
+import { BALANCE_DRAWINGS } from '../tests/unit/balance-drawings.js';
+import { average, measureBody, seeded } from '../tests/unit/body-measure.js';
 import { drawingOf, FIGHTER_DRAWINGS, line, LONG_NECK, oval } from '../src/fight/fighter-drawings.js';
 import { measureShape } from '../tests/unit/fighter-shape-measure.js';
 import { createBotView, createNetworkMatch } from '../tests/unit/network-match.js';
 import { measureOverlap } from '../tests/unit/overlap-measure.js';
 import { createScriptPlayer } from '../tests/unit/script-player.js';
+import { TACTICS } from '../tests/unit/simple-tactics.js';
 import { playMatches, READY } from './bot-matches.mjs';
 
 const LIMITS = Object.freeze({
@@ -48,8 +52,9 @@ const LIMITS = Object.freeze({
   shapeAir: 0.035,
   headCenter: 0.01,
   headRadius: 0.015,
-  // Szkielet w platformie: poniżej grubości kreski, więc niewidoczny.
-  depth: 0.002,
+  // Szkielet w platformie: poniżej grubości kreski, więc niewidoczny. Rękę najlżejszej postaci (25 części) cięższy
+  // przeciwnik wciska najwyżej na 0,4% przez dwa kroki, czyli o jedną trzecią piksela telefonu (pomiar E18-01).
+  depth: 0.005,
   // Rozejście stawu w chwili najmocniejszego uderzenia: zwykłe postacie do 2,1%, postać z 25 częściami do 3,4% (pomiar
   // E12-04). Na rysunku to mgnienie oka; w spoczynku stawy muszą się schodzić — pilnuje tego restJoint.
   jointGap: 0.04,
@@ -79,8 +84,8 @@ const LIMITS = Object.freeze({
   speed: 1.6 * CREATURE_CONFIG.body.maxSpeed,
   // Stuknięcie gracza (E13-01), krótkie i w pełni naładowane: wysokość skoku od dołu i długość susa z boku
   // (wielkości postaci), znos w bok przy skoku z miejsca i czas, po którym zawodnik znów stoi. Widełki: krótkie
-  // stuknięcie to wyraźny ruch, a pełne nie wynosi nad kadr (2 wielkości nad platformą) ani za krawędź ze środka
-  // platformy (1,5 wielkości). Pomiar E13-01 na siedmiu postaciach: skok 25% i 89%, sus 28% i 108–116%, znos do 13%
+  // stuknięcie to wyraźny ruch, a pełne nie wynosi nad kadr (3,7 wielkości nad platformą) ani za krawędź ze środka
+  // platformy (2 wielkości). Pomiar E13-01 na siedmiu postaciach: skok 25% i 89%, sus 28% i 108–116%, znos do 13%
   // (panda z nogą wysuniętą do przodu 21%), zawodnik stoi najdalej po 1,9 s.
   tapJump: [[0.15, 0.4], [0.6, 1.2]],
   tapHop: [[0.15, 0.5], [0.8, 1.4]],
@@ -88,14 +93,15 @@ const LIMITS = Object.freeze({
   tapS: 2.5,
   // Energia (E13-02): seria stuknięć od dołu — krótkich w trzech tempach oraz naładowanego z krótkim zaraz po nim —
   // nie trzyma zawodnika w powietrzu i nie wynosi jego środka masy nad kadr: kadr sięga 3,7 wielkości nad platformę
-  // (D-40), a środek masy stojącego jest na ok. 0,5. Pomiar E16-08 na dziewięciu postaciach: najdłużej 1,56 s
-  // w powietrzu i najwyżej 1,46 wielkości nad miejscem startu (długa szyja, reszta do 1,37); energia ma przy tym spaść
-  // do zera — inaczej seria niczego nie sprawdza.
+  // (D-40), a środek masy stojącego jest na ok. 0,5. Pomiar E18-02 (skoczność podzielona, patrz leapOf): najdłużej 1,82 s
+  // w powietrzu i najwyżej 1,84 wielkości nad miejscem startu — skoczny odzyskuje energię szybciej, więc naładowane
+  // stuknięcie trafia czasem w jego odbicie od platformy; reszta do 1,6. Energia ma przy tym spaść do zera — inaczej
+  // seria niczego nie sprawdza.
   seriesFlightS: 2,
-  seriesRise: 1.6,
+  seriesRise: 1.9,
   // Szarża (E13-03) z miejsca startu w stronę środka platformy, przy najkrótszym i pełnym naciągu: zasięg po
   // platformie (wielkości postaci) — pełna sięga dalej niż naładowane stuknięcie o co najmniej dashOverTap i nie
-  // wynosi za drugą krawędź (2,25 od miejsca startu) — oraz wysokość pełnej szarży w górę: w kadrze. Pomiar E13-03
+  // wynosi za drugą krawędź (2,96 od miejsca startu) — oraz wysokość pełnej szarży w górę: w kadrze. Pomiar E13-03
   // na siedmiu postaciach: po platformie 1,13–1,17 i 1,80–1,83 (naładowane stuknięcie 1,12–1,17), w górę 0,89.
   dashNear: [0.9, 1.4],
   dashFar: [1.5, 2.1],
@@ -107,6 +113,10 @@ const LIMITS = Object.freeze({
   // Zderzenie czołowe przy limicie prędkości silnika, trzy razy szybsze od szarży: tu wolno rozepchnąć staw i splątać
   // części, ale najwyżej na tyle sekund — potem ciała mają być rozplątane, całe i bez przybywania energii.
   tangledS: 0.6,
+  // Bijatyka: mocny cios w głowę potrafi rozchylić staw szyi, a w szparę wchodzi część przeciwnika (contacts.js, „przez
+  // staw”). Pomiar E18-02 na 300 przebiegach: raz na 250 minut, na 0,14 s razem z rozsunięciem kształtów. Dlatego para ma
+  // na splątanie w całej bijatyce tyle sekund, a w próbach samych zderzeń — zwykłe szarże, upuszczenie, przepychanka — zero.
+  brawlTangledS: 0.3,
   // Energia w takim zderzeniu: w jednym podkroku ciała zbliżają się o 32 jednostki, więc w chwili styku duży krok
   // potrafi ją na moment zawyżyć (o ponad 0,1% raz na 150 zderzeń, najwyżej o 1,2%; przy czterech podkrokach wcale —
   // pomiar E14-02). Po zderzeniu ma jej być wyraźnie mniej. Szarże trzymają zwykły próg energyGrowth.
@@ -131,6 +141,17 @@ const LIMITS = Object.freeze({
   // 11 punktów — a na równych poziomach strona areny nie może dawać przewagi: przy 80 meczach trzy odchylenia to 17.
   levelShare: 0.6,
   matchSideShare: [0.33, 0.67],
+  // Balans (E18-02), w udziałach wygranych rund. Typ postaci: 160 rund na liczbę (każdy z każdym, z obu stron areny), jedno
+  // odchylenie to 4 punkty. Pomiar: 33–63%; przed wyważeniem 10–89%. Prosta taktyka: 160 rund; najlepsze — sama szarża
+  // i samo stukanie — biorą ok. połowy rund ze zwykłym botem. Wielkość: ten sam rysunek tak duży jak największy gotowy
+  // zawodnik (hydra) przeciw standardowemu (D-40), 80 rund — te same widełki. Krawędź kończy co piątą rundę zwykłych botów
+  // i co trzecią trudnych: ma się liczyć tak samo jak życie (D-26).
+  typeShare: [0.25, 0.75],
+  tacticShare: 0.65,
+  // Taktyka ma przegrywać sama, a nie przez usterkę skryptu, który nią gra. Dlatego w każdej rundzie robi co najmniej tyle
+  // razy to, na czym polega: połowa najmniejszej liczby z pomiaru (bloki 2,9, parowania 1,0, trafienia 9,5, 4,9, 2,8 i 3,6).
+  tacticDeeds: Object.freeze({ block: ['blocked', 1.4], parry: ['parried', 0.5], mash: ['landed', 4.7], charge: ['landed', 2.4], fly: ['landed', 1.4], dash: ['landed', 1.8] }),
+  edgeShare: [0.1, 0.5],
   // Koszt dwóch zawodników na klatkę 60 Hz na komputerze (ms). Telefon jest kilka razy wolniejszy, a w klatce 16,7 ms
   // musi się zmieścić jeszcze rysowanie i sieć: fizyka bierze więc najwyżej 1/8 klatki komputera, także przy największej
   // liczbie części. Przeliczenie kresek zależy od ilości tuszu, nie od fizyki; przy największym rysunku K-1 ma ten sam
@@ -142,7 +163,7 @@ const LIMITS = Object.freeze({
   inkMs: 8,
 });
 
-const PARTS = ['cialo', 'starcie', 'walka', 'siec', 'mecze', 'koszt'];
+const PARTS = ['cialo', 'starcie', 'walka', 'siec', 'mecze', 'balans', 'koszt'];
 const [only, shard = '1/1'] = process.argv.slice(2);
 const [piece, pieces] = shard.split('/').map(Number);
 if (!(Number.isInteger(piece) && Number.isInteger(pieces) && piece >= 1 && piece <= pieces)) {
@@ -161,6 +182,10 @@ const STEP_MS = CREATURE_CONFIG.physics.stepMs;
 const TURN = Math.PI / 180;
 /** Ile dalej, wyżej i dłużej leci skrzydlaty (D-35): widełki ruchu są zmierzone na postaciach ze zwykłą grawitacją. */
 const glideOf = (fighter) => FIGHT_CONFIG.motion.body.gravity / gravityOf(fighter);
+/** Ile dalej i wyżej niesie stuknięcie: skoczny odbija się szybciej (E18-01), a droga rośnie z kwadratem prędkości. */
+const leapOf = (fighter) => glideOf(fighter) * factorOf(fighter.traits, 'spring') ** 2;
+/** Okno parowania tego zawodnika (s): zależy od jego wzroku (E18-01). */
+const parryOf = ({ traits }) => FIGHT_CONFIG.controls.guard.parryS * factorOf(traits, 'parry');
 
 // Rysunki z E11 i dwa skrajne: najwięcej części, jakie zawodnik może mieć, i najgęstszy rysunek z K-1.
 const limbs = [];
@@ -405,9 +430,9 @@ for (const [name, fighter] of when('cialo', bodies)) {
       for (const key of Object.keys(worst)) worst[key] = Math.max(worst[key], world.worst[key]);
     }
   }
-  const glide = glideOf(fighter);
-  const within = ([low, high], value) => value >= low && value <= high * glide;
-  const ok = within(LIMITS.tapJump[0], taps.jump[0]) && within(LIMITS.tapJump[1], taps.jump[1]) && within(LIMITS.tapHop[0], taps.hop[0]) && within(LIMITS.tapHop[1], taps.hop[1]) && taps.far <= LIMITS.tapHop[1][1] * glide;
+  const leap = leapOf(fighter);
+  const within = ([low, high], value) => value >= low && value <= high * leap;
+  const ok = within(LIMITS.tapJump[0], taps.jump[0]) && within(LIMITS.tapJump[1], taps.jump[1]) && within(LIMITS.tapHop[0], taps.hop[0]) && within(LIMITS.tapHop[1], taps.hop[1]) && taps.far <= LIMITS.tapHop[1][1] * leap;
   check('stuknięcie: skok i sus', name, ok && drift < LIMITS.tapDrift && fell === 0, `skok ${percent(taps.jump[0], 0)} i ${percent(taps.jump[1], 0)}, sus ${percent(taps.hop[0], 0)} i ${percent(taps.hop[1], 0)} (najdalej ${percent(taps.far, 0)}), znos w skoku ${percent(drift, 0)}, wypadnięć ${fell}`);
   tapReach.set(name, taps.far);
   check('stuknięcie: znów stoi', name, slowest <= LIMITS.tapS, `najdłużej ${slowest.toFixed(2)} s od stuknięcia`);
@@ -446,7 +471,7 @@ for (const [name, fighter] of when('cialo', bodies)) {
     });
     for (const key of Object.keys(worst)) worst[key] = Math.max(worst[key], world.worst[key]);
   }
-  const ok = longest <= LIMITS.seriesFlightS * glideOf(fighter) && highest <= LIMITS.seriesRise * glideOf(fighter) && least === 0;
+  const ok = longest <= LIMITS.seriesFlightS * glideOf(fighter) && highest <= LIMITS.seriesRise * leapOf(fighter) && least === 0;
   check('energia: seria stuknięć', name, ok, `najdłużej ${longest.toFixed(2)} s w powietrzu, najwyżej ${percent(highest, 0)} nad miejscem startu, energia do ${percent(least, 0)}, wypadnięć ${outs}`);
   checkSafety('całość w serii stuknięć', name, worst);
 }
@@ -461,7 +486,7 @@ for (const [name, fighter] of when('cialo', bodies)) {
     const shoot = (pullX, pullY) => {
       const world = enter(fighter);
       const { body, measure, run } = world;
-      world.world.reset(); // miejsce startu: do środka platformy 0,75 wielkości, do dalszej krawędzi 2,25
+      world.world.reset(); // miejsce startu: do środka platformy 0,96 wielkości, do dalszej krawędzi 2,96
       run(1);
       const [startX, startY] = measure.center();
       if (!world.world.act(0, { type: 'dash', x: (startX + pullX) * body.size, y: (startY + pullY) * body.size })) throw new Error(`${name}: szarża nie wystrzeliła`);
@@ -532,6 +557,7 @@ function pair(first, second) {
   const overlap = measureOverlap(first, second, a, b);
   const worst = { depth: 0, joint: 0, stretch: 0, speed: 0 };
   const clash = { crossed: 0, deepest: 0 };
+  let isTangled = false;
   return {
     world,
     a,
@@ -553,8 +579,11 @@ function pair(first, second) {
           worst.speed = Math.max(worst.speed, measure.fastest());
         }
         if (step % 2 !== 0) continue;
-        if (overlap.crossings() > 0) clash.crossed += (2 * STEP_MS) / 1000;
-        else clash.deepest = Math.max(clash.deepest, overlap.depth());
+        const depth = overlap.depth();
+        // Splątane części rozsuwają się powoli: splątanie trwa, dopóki kształty nie wrócą do zwykłej granicy.
+        isTangled = overlap.crossings() > 0 || (isTangled && depth >= LIMITS.contactDepth);
+        if (isTangled) clash.crossed += (2 * STEP_MS) / 1000;
+        else clash.deepest = Math.max(clash.deepest, depth);
       }
     },
   };
@@ -713,10 +742,13 @@ const tapWith = (power) => (world, body) => world.act(0, { type: 'tap', x: body.
 for (const [name, fighter] of when('walka', bodies)) {
   // Mediana po wszystkich przeciwnikach, bez mnożnika za głowę: pojedynczy cios zależy od tego, która część trafi.
   // Średnią przeważało jedno otarcie: ręce dwóch szarżujących postaci mijają się i pełna szarża zabiera 4% zamiast 18%.
+  // Cechy przeciętne, bo mierzy się tu samą prędkość, a nie to, kto jest silny i kogo głowa boli bardziej (E18-01).
   const typical = (act) => {
     const damages = bodies.map(([, rival]) => {
-      const hit = strike(fighter, rival, act).events.find(({ type }) => type === 'hit');
-      return hit === undefined ? 0 : hit.damage / (hit.head ? FIGHT_CONFIG.hits.headFactor : 1);
+      const hit = strike(average(fighter), average(rival), act).events.find(({ type }) => type === 'hit');
+      if (hit === undefined) return 0;
+      const { headFactor, strikingHeadFactor } = FIGHT_CONFIG.hits;
+      return hit.damage / (!hit.head ? 1 : rival.chains[hit.part].strikes ? strikingHeadFactor : headFactor);
     });
     damages.sort((a, b) => a - b);
     return (damages[(damages.length - 1) >> 1] + damages[damages.length >> 1]) / 2;
@@ -724,14 +756,12 @@ for (const [name, fighter] of when('walka', bodies)) {
   const { minPull, maxPull } = FIGHT_CONFIG.controls.dash;
   const taps = [0, 1].map((power) => typical(tapWith(power)));
   const dashes = [1.01 * minPull, (minPull + maxPull) / 2, maxPull].map((pull) => typical(dashWith(pull)));
-  // Czworonóg zwrócony do przeciwnika (E16-06) dotyka go najpierw głowami, które nie ranią i hamują ciało, więc sąsiednie
-  // siły szarży zadają prawie tyle samo; pełna rani jednak mocniej niż najkrótsza i niż stuknięcie.
-  const grows = taps[0] < taps[1] && dashes[1] > 0.85 * dashes[0] && dashes[2] > 0.85 * dashes[1] && dashes[2] > dashes[0] && dashes[2] > taps[1];
+  const grows = taps[0] < taps[1] && dashes[0] < dashes[1] && dashes[1] < dashes[2] && dashes[2] > taps[1];
   check('obrażenia rosną z prędkością', name, grows, `stuknięcie ${taps.map((value) => percent(value)).join(' i ')}, szarża ${dashes.map((value) => percent(value)).join(', ')} życia`);
 }
 
 for (const [name, first, second] of when('walka', pairs)) {
-  const { parryS } = FIGHT_CONFIG.controls.guard;
+  const parryS = parryOf(second);
   const act = dashWith(FIGHT_CONFIG.controls.dash.maxPull);
   const [hit] = strike(first, second, act).events;
   /** Obrona naciśnięta o tyle od chwili ciosu (ujemne — przed nim), dostarczona delay sekund później. */
@@ -745,19 +775,21 @@ for (const [name, first, second] of when('walka', pairs)) {
     const [last] = events.filter(({ type }) => type !== 'ringout').slice(-1);
     return last.type === 'parry' ? (b.life() === 1 ? `parowanie${last.late ? ' wstecz' : ''}` : 'BŁĄD') : last.blocked ? 'blok' : 'cios';
   };
+  // Dostawa po ciosie nawet dla obrony naciśniętej przed oknem, które u bystrego sięga dalej.
+  const late = 1.1 * parryS + 0.03;
   const cases = [
-    // Tuż przy granicach okna: dziesiąta jego część to dwa i pół kroku symulacji.
+    // Tuż przy granicach okna: dziesiąta jego część to co najmniej jeden krok symulacji.
     [-1.1 * parryS, 0, 'blok'],
     [-0.9 * parryS, 0, 'parowanie'],
     [-0.1 * parryS, 0, 'parowanie'],
     [0.1 * parryS, 0, 'cios'],
-    [-1.1 * parryS, 0.25, 'cios'],
-    [-0.9 * parryS, 0.25, 'parowanie wstecz'],
-    [-0.1 * parryS, 0.25, 'parowanie wstecz'],
-    [0.1 * parryS, 0.25, 'cios'],
+    [-1.1 * parryS, late, 'cios'],
+    [-0.9 * parryS, late, 'parowanie wstecz'],
+    [-0.1 * parryS, late, 'parowanie wstecz'],
+    [0.1 * parryS, late, 'cios'],
     [-0.2 * parryS, 1.5 * FIGHT_CONFIG.controls.guard.rewindS, 'cios'],
   ];
-  const wrong = cases.filter(([press, delay, wanted]) => guarded(press, delay) !== wanted).map(([press, delay, wanted]) => `${(1000 * press).toFixed(0)} ms, dostawa +${1000 * delay} ms: ${guarded(press, delay)} zamiast ${wanted}`);
+  const wrong = cases.filter(([press, delay, wanted]) => guarded(press, delay) !== wanted).map(([press, delay, wanted]) => `${(1000 * press).toFixed(0)} ms, dostawa +${(1000 * delay).toFixed(0)} ms: ${guarded(press, delay)} zamiast ${wanted}`);
   check('okno parowania i korekta wstecz', name, wrong.length === 0, wrong.length === 0 ? `${cases.length} chwil naciśnięcia wokół ciosu — wynik zgodny z oknem` : wrong.join('; '));
 }
 
@@ -808,7 +840,7 @@ for (const one of when('walka', pairs)) {
     pause = 0;
     world.reset();
   });
-  check('bijatyka (razem 10 minut)', name, !broken && clash.crossed === 0 && clash.deepest < LIMITS.contactDepth && top < LIMITS.brawlEnergy && counts.hit > 20, `ciosów ${counts.hit}, parowań ${counts.parry}, nokautów ${counts.ko}, wypadnięć ${counts.ringout}; energia do ${top.toFixed(1)}, osie skrzyżowane ${clash.crossed.toFixed(2)} s, najgłębiej ${percent(clash.deepest, 2)}`);
+  check('bijatyka (razem 10 minut)', name, !broken && clash.crossed < LIMITS.brawlTangledS && clash.deepest < LIMITS.contactDepth && top < LIMITS.brawlEnergy && counts.hit > 20, `ciosów ${counts.hit}, parowań ${counts.parry}, nokautów ${counts.ko}, wypadnięć ${counts.ringout}; energia do ${top.toFixed(1)}, osie skrzyżowane ${clash.crossed.toFixed(2)} s, najgłębiej ${percent(clash.deepest, 2)}`);
   checkSafety('całość w bijatyce', name, worst);
 }
 
@@ -878,7 +910,7 @@ for (const [name, link, { honest, faked }] of when('siec', LINKS)) {
     const hit = defended(link, seed);
     if (hit.at !== null) hits.push({ seed, ...hit });
   }
-  const { parryS } = FIGHT_CONFIG.controls.guard;
+  const parryS = parryOf(rosterFighter('dragon'));
   const share = (pressFor) => hits.filter((hit, i) => defended(link, hit.seed, { hit, press: pressFor(hit, i) }).parried).length / hits.length;
   // Uczciwy naciska w różnych miejscach okna parowania, gdy widzi tę chwilę na swoim obrazie.
   const real = share(({ at }, i) => ({ time }) => (time >= at - parryS * (0.05 + (0.9 * i) / hits.length) ? time : null));
@@ -972,6 +1004,64 @@ if (when('mecze', [true]).length > 0) {
   const even = played.filter(({ strong }) => strong === null);
   const left = even.filter(({ winner }) => winner === 0).length / even.length;
   check('mecze botów', 'strona areny', left > LIMITS.matchSideShare[0] && left < LIMITS.matchSideShare[1], `lewa wygrywa ${percent(left, 0)} z ${even.length} meczów równych poziomów`);
+}
+
+// --- Balans (E18-02): każdy typ postaci ma szanse, prosta taktyka nie wygrywa stale, a życie i krawędź liczą się obie. ---
+if (when('balans', [true]).length > 0) {
+  const ROUNDS = 5; // w jednym spotkaniu
+  const levels = [['normal', 'zwykły'], ['hard', 'trudny']];
+  const ready = ROSTER_NAMES.map((name) => `${READY}${name}`);
+  const big = Math.max(...ROSTER_NAMES.map((name) => rosterFighter(name).size));
+  const types = ['stickman', 'roundBody', 'squat', 'longArms', 'noArms', 'dragon', 'fourArmsFourLegs', ...Object.keys(BALANCE_DRAWINGS), ...ready];
+  const jobs = [];
+  /** Spotkanie z obu stron areny; first — zawodnik, którego udział wygranych się liczy. */
+  const meet = (kind, group, first, second, foes, sizes) => {
+    for (const side of [0, 1]) {
+      const placed = ([a, b]) => (side === 0 ? [a, b] : [b, a]);
+      jobs.push({ kind, group, side, fighters: placed([first, second]), levels: placed(foes), ...(sizes && { sizes: placed(sizes) }), seed: 9000 + 10 * jobs.length, rounds: ROUNDS });
+    }
+  };
+  for (const [level] of levels) {
+    types.forEach((first, i) => types.slice(i + 1).forEach((second) => meet('typ', level, first, second, [level, level])));
+    const crew = ['stickman', 'roundBody', 'longArms', 'noArms', 'heavy', ...ready];
+    for (const tactic of Object.keys(TACTICS)) {
+      crew.forEach((mine, i) => [1, 3].forEach((shift) => meet(tactic, level, mine, crew[(i + shift) % crew.length], [tactic, level])));
+    }
+    for (const name of types.slice(0, 7).concat('heavy')) meet('wielkość', level, name, name, [level, level], [big, FIGHT_CONFIG.arena.fighterSize]);
+  }
+  const played = (await playMatches(jobs)).map((result, i) => ({ ...result, ...jobs[i] }));
+  const sum = (list, get) => list.reduce((total, one) => total + get(one), 0);
+  /** Udział wygranych: remis nie jest niczyj. */
+  const shareOf = (list, sideOf) => {
+    const won = sum(list, (one) => one.wins[sideOf(one)]);
+    return won / (won + sum(list, (one) => one.wins[1 - sideOf(one)]));
+  };
+  const inside = (value, [from, to]) => value >= from && value <= to;
+  const report = (group, name, shares, ok) => check(group, name, shares.every(ok), shares.map((share, i) => `${levels[i][1]} ${percent(share, 0)}`).join(', '));
+  const listOf = (kind, level) => played.filter((one) => one.kind === kind && one.group === level);
+
+  for (const type of types) {
+    const shares = levels.map(([level]) => shareOf(listOf('typ', level).filter(({ fighters: both }) => both.includes(type)), ({ fighters: both }) => both.indexOf(type)));
+    report('balans typów postaci', type, shares, (share) => inside(share, LIMITS.typeShare));
+  }
+  const deedNames = { landed: 'trafień', blocked: 'bloków', parried: 'parowań' };
+  for (const tactic of Object.keys(TACTICS)) {
+    const [deed, least] = LIMITS.tacticDeeds[tactic];
+    const results = levels.map(([level, name]) => {
+      const list = listOf(tactic, level);
+      return { name, share: shareOf(list, ({ side }) => side), deeds: sum(list, (one) => one[deed][one.side]) / sum(list, (one) => one.rounds) };
+    });
+    const ok = results.every(({ share, deeds }) => share <= LIMITS.tacticShare && deeds >= least);
+    check('proste taktyki przeciw botowi', tactic, ok, results.map(({ name, share, deeds }) => `${name} ${percent(share, 0)}, ${deedNames[deed]} na rundę ${deeds.toFixed(1)}`).join('; '));
+  }
+  report('wielkość przeciw standardowej', String(big), levels.map(([level]) => shareOf(listOf('wielkość', level), ({ side }) => side)), (share) => inside(share, LIMITS.typeShare));
+  for (const [level, name] of levels) {
+    const list = listOf('typ', level);
+    const [rounds, outs] = [sum(list, (one) => one.rounds), sum(list, (one) => one.ringOuts)];
+    const seconds = sum(list, (one) => one.seconds) / rounds - 1.5; // bez odliczania i wyniku
+    check('życie i krawędź', `${name} bot`, inside(outs / rounds, LIMITS.edgeShare), `wypadnięciem kończy się ${percent(outs / rounds, 0)} z ${rounds} rund, remisów ${sum(list, (one) => one.draws)}, runda średnio ${seconds.toFixed(1)} s`);
+  }
+  check('życie i krawędź', 'ostrzeżenia silnika', sum(played, (one) => one.warnings) === 0, `${sum(played, (one) => one.warnings)} w ${sum(played, (one) => one.rounds)} rundach`);
 }
 
 // --- Koszt klatki w starciu: dwaj jednakowi zawodnicy szarżują na siebie bez przerwy. ---

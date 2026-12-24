@@ -1,13 +1,16 @@
 // Ekran walki Pojedynku (E16-03): arena na cały ekran, a na niej paski życia i energii, wynik z zegarem, napisy rund,
-// odliczanie i sterowanie — na telefonie pad (D-39), na komputerze dwa przyciski obok myszy. Telefon trzymany pionowo
-// pokazuje zamiast areny prośbę o obrót (D-36).
+// odliczanie i sterowanie — na telefonie pad (D-39), na komputerze dwa przyciski obok myszy. Na telefonie walka wchodzi na
+// pełny ekran z blokadą poziomu, a trzymany pionowo pokazuje zamiast areny prośbę o obrót (D-36).
 // Widok nie zna walki (§3.3): dostaje stan meczu z K-6 jako dane i co klatkę liczby do pasków, a scenę i wejście
 // podpina do jego elementów tryb. Zawodnik numer 0 stoi z lewej, więc jego pasek też; „You” jest przy tym, którym steruje
 // ta strona. Style: styles/arena.css.
 
 import { t } from '../i18n/i18n.js';
+import { awaitCloseRequest } from './close-request.js';
 import { createConfirmDialog } from './confirm-dialog.js';
+import { createLandscape } from './landscape.js';
 import { createMuteButton } from './mute-button.js';
+import { createRotatePrompt } from './rotate-prompt.js';
 
 // Ile widać napis, który nie czeka na zmianę stanu: „Fight!” i dogrywka.
 const FLASH_MS = 1100;
@@ -99,13 +102,6 @@ export function createFightView(container, { player, foe, colors, chargeS, touch
     <div class="fight__over" hidden>
       <button type="button" class="button button--primary fight__again">${t('fight.again')}</button>
       <button type="button" class="button fight__leave">${t('fight.leave')}</button>
-    </div>
-    <div class="fight__rotate">
-      <svg viewBox="0 0 48 48" width="72" height="72" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <rect x="8" y="6" width="16" height="28" rx="3" /><path d="M30 12a14 14 0 0 1 10 14M36 24l4 3 3-4" /><rect x="16" y="30" width="28" height="14" rx="3" stroke-dasharray="3 4" />
-      </svg>
-      <p>${t('fight.rotate')}</p>
-      <button type="button" class="button fight__leave">${t('fight.leave')}</button>
     </div>`;
   const find = (selector) => view.querySelector(selector);
   const panels = [...view.querySelectorAll('.fight__player')];
@@ -125,6 +121,14 @@ export function createFightView(container, { player, foe, colors, chargeS, touch
 
   const mute = canMute ? createMuteButton({ className: 'fight__tool', onToggle: onMute }) : null;
   if (mute) find('.fight__hud').append(mute.element);
+  const landscape = createLandscape();
+  if (touch) {
+    const leave = document.createElement('button');
+    leave.type = 'button';
+    leave.className = 'button fight__leave';
+    leave.textContent = t('fight.leave');
+    view.append(createRotatePrompt({ className: 'fight__rotate', text: t('fight.rotate'), landscape, buttons: [leave] }));
+  }
   container.append(view);
 
   const dialog = createConfirmDialog(view, { title: t('fight.exitTitle'), message: t('fight.exitText'), confirmLabel: t('fight.leave') });
@@ -134,14 +138,29 @@ export function createFightView(container, { player, foe, colors, chargeS, touch
   let phase = 'ready';
   async function askExit() {
     if (phase === 'over') return onExit(); // wynik już jest, nie ma czego stracić
+    stopAwaiting(); // otwarte okno samo przyjmuje Esc i „Wstecz”: to rezygnacja z wyjścia
     isAsking = true;
     const isSure = await dialog.ask();
     isAsking = false;
     if (isSure) onExit();
+    else if (view.isConnected) stopAwaiting = awaitCloseRequest(askExit);
   }
+  let stopAwaiting = awaitCloseRequest(askExit);
   find('.fight__exit').addEventListener('click', askExit);
   for (const button of view.querySelectorAll('.fight__leave')) button.addEventListener('click', askExit);
   again.addEventListener('click', onAgain);
+
+  // Mecz otwarty wiadomością z sieci nie ma świeżego gestu, a „Wstecz” od krawędzi najpierw kończy pełny ekran: oba
+  // przypadki naprawia następne dotknięcie pada albo areny. Przyciski u góry i okno wyjścia go nie włączają.
+  if (touch) {
+    landscape.enter();
+    const onTouched = () => {
+      if (!document.fullscreenElement) landscape.enter();
+    };
+    for (const selector of ['.fight__scene', '.pad']) {
+      for (const type of ['pointerup', 'touchend']) find(selector).addEventListener(type, onTouched);
+    }
+  }
 
   let flash = 0;
   /** Napis na środku: duży i pod nim mały; hideAfterMs — znika sam, bez zmiany stanu meczu. */
@@ -226,8 +245,10 @@ export function createFightView(container, { player, foe, colors, chargeS, touch
     focus: () => view.focus(),
     destroy() {
       clearTimeout(flash);
+      stopAwaiting();
       dialog.destroy();
       mute?.destroy();
+      landscape.release();
       view.remove();
     },
   };

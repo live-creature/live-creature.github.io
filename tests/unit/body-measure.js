@@ -123,3 +123,9 @@ export function seeded(seed) {
   let state = seed;
   return () => (state = (state * 16807) % 2147483647) / 2147483647;
 }
+
+/**
+ * Ten sam zawodnik o przeciętnych cechach: walczy dokładnie tak, jak mówią ustawienia, więc test reguł walki nie zależy od
+ * proporcji rysunku (fighter-traits.js).
+ */
+export const average = (fighter) => ({ ...fighter, traits: { reach: 0.5, power: 0.5, weight: 0.5, jump: 0.5, sight: 0.5 } });

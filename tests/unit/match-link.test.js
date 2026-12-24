@@ -411,6 +411,21 @@ test('ukryta karta hosta wstrzymuje mecz od razu, także zaczęty w tle; wznawia
   assert.equal(host.arena.paused, false);
 });
 
+test('ukryta karta gościa (E18-04) też wstrzymuje mecz, a to, co gość trzyma, zostaje; z innego meczu się nie liczy', (t) => {
+  const host = setup(t);
+  host.start();
+  host.say({ type: 'fight-away', number: 2, away: true });
+  assert.equal(host.arena.paused, false);
+  host.say({ type: 'fight-away', number: 1, away: true });
+  host.say({ type: 'fight-away', number: 1, away: true });
+  assert.equal(host.arena.paused, true, 'od razu, bez czekania na takt');
+  assert.deepEqual(pauses(host.sent()), [true]);
+  assert.deepEqual(host.arena.acts, []);
+  host.say({ type: 'fight-away', number: 1, away: false });
+  assert.equal(host.arena.paused, false);
+  assert.deepEqual(pauses(host.sent()), [false]);
+});
+
 test('do pokoju wchodzi inny gość: mecz poprzedniego się kończy, a nowy zaczyna od kartki', (t) => {
   const host = setup(t);
   host.start();
@@ -657,6 +672,40 @@ test('host bez meczu mówi to gotowemu gościowi: gotowość zostaje', (t) => {
   pair.net.fromHost({ type: 'fight', active: false });
   pair.net.deliver();
   assert.equal(pair.shown.at(-1).ready, true);
+});
+
+test('gość zakrywa kartę: mecz stoi u obu, także zaczęty w tle i po zerwaniu, a po powrocie na kartę rusza', (t) => {
+  const pair = setupPair(t);
+  const isPaused = () => {
+    pair.net.deliver();
+    assert.equal(pair.guestArena.states.at(-1)[1], pair.hostArena.paused, 'oba ekrany mówią to samo');
+    return pair.hostArena.paused;
+  };
+  pair.guest.setHidden(true); // bez meczu nie ma o czym mówić
+  assert.deepEqual(pair.net.guest.sent, []);
+  pair.start();
+  assert.equal(isPaused(), true, 'host zaczął, gdy gość był w innej aplikacji');
+  pair.guest.setHidden(false);
+  assert.equal(isPaused(), false);
+  pair.guest.setHidden(true);
+  assert.equal(isPaused(), true);
+  pair.net.cut();
+  pair.reconnect();
+  assert.equal(isPaused(), true, 'połączenie wróciło, ale gość dalej nie patrzy');
+  pair.guest.setHidden(false);
+  assert.equal(isPaused(), false);
+  assert.equal(pair.guestArenas.length, 1);
+});
+
+test('gość odsłania kartę w przerwie połączenia: po powrocie mecz rusza', (t) => {
+  const pair = setupPair(t);
+  pair.start();
+  pair.guest.setHidden(true);
+  pair.net.deliver();
+  pair.net.cut();
+  pair.guest.setHidden(false);
+  pair.reconnect();
+  assert.equal(pair.hostArena.paused, false);
 });
 
 test('odmowa gotowości działa jak dotąd, a „Wstecz” gościa w trakcie meczu kończy go hostowi i nic już nie wychodzi', (t) => {

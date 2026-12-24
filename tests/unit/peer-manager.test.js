@@ -1,9 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { APP_CONFIG } from '../../src/config/app-config.js';
+import { createHostSession } from '../../src/network/network.js';
 import { hostPeerId, loadPeerLibrary, openPeer, routeFromStats } from '../../src/network/peer-manager.js';
+import { encodeMessage } from '../../src/network/protocol.js';
 
-const { signaling, iceServers, libraryTimeoutMs, signalingTimeoutMs, answerTimeoutMs, connectTimeoutMs } = APP_CONFIG.network;
+const { signaling, iceServers, libraryTimeoutMs, signalingTimeoutMs, answerTimeoutMs, connectTimeoutMs, heartbeatIntervalMs } = APP_CONFIG.network;
 
 // Atrapa PeerJS: te same nazwy zdarzeń i metod, które peer-manager wywołuje w prawdziwej bibliotece.
 class FakeEmitter {
@@ -45,9 +47,12 @@ class FakeConnection extends FakeEmitter {
     this.open = false;
     this.closed = false;
     this.sent = [];
+    this.channelClosing = false;
   }
+  // Jak w PeerJS (_trySend): gdy kanał właśnie się zamyka i odmawia wysłania, biblioteka od razu zamyka połączenie.
   send(data) {
-    this.sent.push(data);
+    if (this.channelClosing) this.close();
+    else this.sent.push(data);
   }
   // Jak w PeerJS: `close` dostaje tylko połączenie, które było otwarte.
   close() {
@@ -227,6 +232,60 @@ test('gość łączy się z hostem przez kanał raw i reliable; napisy płyną w
     { type: 'ice', state: 'disconnected' },
     { type: 'close' },
   ]);
+});
+
+test('kanał zamyka się w trakcie wysyłania: send zwraca false, a close przychodzi dopiero po nim', async () => {
+  const { peer, handle } = await openedPeer();
+  const linking = handle.connect('K7QM');
+  const [conn] = peer.connections;
+  conn.simulateOpen();
+  const link = await linking;
+  const events = [];
+  link.listen((event) => events.push(event));
+  conn.channelClosing = true;
+  assert.equal(link.send('poza'), false);
+  assert.deepEqual(events, [], 'w środku wysyłania sesja jeszcze nic nie traci');
+  await settle();
+  assert.deepEqual(events, [{ type: 'close' }]);
+  assert.equal(link.send('następna'), false);
+});
+
+test('połączenie pada w trakcie wysyłania pozy albo pulsu: host bez błędu wraca do czekania, a puls staje', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const library = fakeLibrary();
+  const host = createHostSession({ roomCode: 'K7QM', openPeer: (options) => openPeer(options, library) });
+  const opening = host.open();
+  await settle();
+  const [peer] = library.peers;
+  peer.emit('open', 'live-creature-K7QM');
+  await opening;
+  const message = { type: 'control', granted: true };
+  /** Gość łączy się i wita; zwraca jego połączenie. */
+  const welcomed = async () => {
+    const conn = new FakeConnection('gosc1', { serialization: 'raw', reliable: true });
+    peer.emit('connection', conn);
+    conn.simulateOpen();
+    await settle();
+    for (const frame of encodeMessage({ type: 'hello', guestId: 'gosctest0001' })) conn.emit('data', frame);
+    assert.equal(host.state, 'connected');
+    return conn;
+  };
+
+  const first = await welcomed();
+  assert.equal(host.sendLatest(message, { maxLagMs: 400 }), true);
+  first.channelClosing = true;
+  assert.equal(host.sendLatest(message, { maxLagMs: 400 }), false);
+  await settle();
+  assert.equal(host.state, 'waiting');
+
+  const second = await welcomed();
+  second.channelClosing = true;
+  t.mock.timers.tick(heartbeatIntervalMs);
+  await settle();
+  assert.equal(host.state, 'waiting');
+  // Puls zerwanego połączenia nie odzywa się do gościa, którego nie ma.
+  t.mock.timers.tick(3 * heartbeatIntervalMs);
+  host.close();
 });
 
 test('przekaźnik w konfiguracji (D-29): STUN i TURN z danymi logowania, tylko port 3478 darmowego planu, UDP i TCP', () => {

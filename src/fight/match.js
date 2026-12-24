@@ -44,7 +44,7 @@ import { FIGHT_CONFIG } from './fight-config.js';
  *   chwili należy do meczu — tylko on go przesuwa i ustawia na miejscach startu
  * @param {typeof FIGHT_CONFIG} [config]
  * @returns {Pick<ReturnType<typeof import('./fight-world.js').createFightWorld>,
- *   'arena' | 'fighters' | 'act' | 'update' | 'show' | 'time' | 'subscribe'> & {
+ *   'arena' | 'fighters' | 'act' | 'update' | 'show' | 'time' | 'shownTime' | 'subscribe'> & {
  *   state: () => MatchState,
  *   timeLeft: () => number,
  *   setReady: (index: number, ready: boolean) => boolean,
@@ -149,6 +149,7 @@ export function createMatch(world, config = FIGHT_CONFIG) {
     left = resultS;
     // Zwycięzca z wychylonym drążkiem nie schodzi z areny, gdy na ekranie jest wynik.
     for (let i = 0; i < 2; i += 1) world.act(i, { type: 'walk', x: 0 });
+    if (winner !== null) world.celebrate(winner);
     change({
       phase: 'result',
       wins: Object.freeze(state.wins.map((count, index) => (index === winner ? count + 1 : count))),
@@ -175,6 +176,7 @@ export function createMatch(world, config = FIGHT_CONFIG) {
     fighters: world.fighters,
     show: world.show,
     time: world.time,
+    shownTime: world.shownTime,
     subscribe: world.subscribe,
     act(index, intent) {
       if (intent?.type === 'walk' && index in walks) walks[index] = intent;

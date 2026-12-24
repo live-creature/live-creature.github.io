@@ -166,6 +166,7 @@ const SAMPLES = [
     { type: 'walk', x: -0.5 },
   ].map((intent) => ['guest', { type: 'intent', guestId: GUEST_ID, number: 2, intent, seenAt: 74.1 }]),
   ['guest', { type: 'fight-leave', guestId: GUEST_ID, number: 2 }],
+  ['guest', { type: 'fight-away', guestId: GUEST_ID, number: 2, away: true }],
 ];
 
 test('identyfikator gościa: losowy, poprawny i niepowtarzalny', () => {
@@ -529,6 +530,7 @@ test('walka z sieci (E17-01): zagnieżdżone pola sprawdzone co do wartości, be
     'chwila ujemna': intent({ type: 'guard', down: true }, { seenAt: -1 }),
     'bez numeru meczu': intent({ type: 'guard', down: true }, { number: undefined }),
     'wyjście bez numeru meczu': { type: 'fight-leave' },
+    'zakryta karta bez stanu': { type: 'fight-away', number: 2 },
   };
   for (const [sender, cases] of Object.entries({ host: fromHost, guest: fromGuest })) {
     for (const [name, message] of Object.entries(cases)) {

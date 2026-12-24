@@ -195,25 +195,21 @@
   border-radius: 12px;
 }
 
-/* Prośba o obrót (D-36): telefon trzymany pionowo nie pokazuje areny, bo byłaby paskiem na środku ekranu. */
+/* Prośba o obrót (D-36, wygląd w base.css): telefon trzymany pionowo nie pokazuje areny, bo byłaby paskiem na środku
+   ekranu. */
 .fight__rotate {
   position: absolute;
   inset: 0;
-  display: none;
-  place-content: center;
-  justify-items: center;
-  gap: var(--space-4);
-  padding: var(--space-5);
-  background: var(--bg);
-  color: var(--text);
-  font-size: 1.125rem;
-  font-weight: 600;
-  text-align: center;
 }
 
 @media (orientation: portrait) {
   .fight--touch .fight__rotate {
     display: grid;
+  }
+
+  /* To, co zasłania, znika też dla klawiatury i czytnika ekranu; okno pytania o wyjście zostaje. */
+  .fight--touch :is(.fight__scene, .fight__hud, .fight__message, .fight__over, .pad) {
+    visibility: hidden;
   }
 }
 

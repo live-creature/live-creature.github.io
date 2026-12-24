@@ -7,7 +7,8 @@
 // Panel trybów (E6-05, D-06) stoi pod panelem pokoju, poza paskiem OŻYW — na telefonie w poziomie
 // pasek akcji zostawiał stworkowi ok. 90 px wysokości. Na telefonie panel trybów wysuwa się z lewej (E8-03,
 // ui/drawer.js) spod uchwytu w rogu pola stworka, więc nie zabiera stworkowi miejsca. Ostatni w panelu stoi
-// suwak wielkości stworka (E8-05).
+// suwak wielkości stworka (E8-05). Żywy stworek jest na telefonie zawsze w poziomie (E18-05, D-38): w pionie w jego polu
+// stoi prośba o obrót, a w poziomie scena ma cały ekran (klasa host--live, host.css).
 // Silnikiem stworka zarządza play-mode.js (cykl życia ekranu) — widok tylko zgłasza kliknięcie OŻYW,
 // wybór zachowania, stuknięcie w pole stworka (E6-00: szturchnięcie, z wybranym trybem — D-20),
 // punkt wskazany nad nim kursorem lub palcem (E6-05: podążanie), przełącznik sterów (E6-07, D-21) i suwak
@@ -21,9 +22,11 @@ import { hasEyes } from '../drawing/eye-marks.js';
 import { isInk } from '../drawing/ink.js';
 import { t } from '../i18n/i18n.js';
 import { createDrawer } from './drawer.js';
+import { createLandscape } from './landscape.js';
 import { behaviorLabel, createModeButton, POKE_MODES, pressMode } from './mode-buttons.js';
 import { createMuteButton } from './mute-button.js';
 import { createRoomPanel } from './room-ui.js';
+import { createRotatePrompt } from './rotate-prompt.js';
 import { createNotice, createStatusIndicator } from './status-ui.js';
 
 /**
@@ -150,7 +153,7 @@ export function createHostView(
   panel.append(notice.element, roomPanel.element);
   const status = createStatusIndicator('host');
   view.querySelector('.host__status').append(status.element);
-  // Wyciszenie (E8-03) tuż przed stanem połączenia: host nie ma pełnego ekranu, przy którym stoi ten przycisk
+  // Wyciszenie (E8-03) tuż przed stanem połączenia: host nie ma przycisku pełnego ekranu, przy którym stoi ono
   // u gościa, a nagłówek panelu to jego odpowiednik — oba przyciski i stan w jednym pasku u góry.
   const mute = canMute ? createMuteButton({ className: 'host__mute', onToggle: (muted) => onMute?.(muted) }) : null;
   if (mute) view.querySelector('.host__status').before(mute.element);
@@ -284,6 +287,12 @@ export function createHostView(
   });
   creatureMount.after(drawer.handle);
 
+  // Prośba o obrót telefonu (E18-05) leży na polu stworka i jego uchwycie; panel pokoju i OŻYW zostają pod ręką.
+  const landscape = createLandscape();
+  const rotatePrompt = createRotatePrompt({ className: 'rotate--creature', text: t('rotate.creature'), landscape });
+  rotatePrompt.hidden = true;
+  drawer.handle.after(rotatePrompt);
+
   // Stuknięcie w pole stworka (E6-00): widok podaje tylko miejsce na ekranie i tryb, a trafienie
   // i szturchnięcie liczy silnik. Wciśnięcie, nie kliknięcie: stworek reaguje od razu, także
   // na palec przytrzymany dłużej. Główny przycisk: lewy myszy, palec albo czubek pióra.
@@ -336,7 +345,9 @@ export function createHostView(
     },
     setCreatureVisible: (visible) => {
       creatureShown = visible;
+      view.classList.toggle('host--live', visible);
       creatureMount.hidden = !visible;
+      rotatePrompt.hidden = !visible;
       drawer.setAvailable(visible); // stery, zachowanie i szturchnięcie mają sens tylko przy stworku
       showStage();
       animateState = ''; // wymuś odświeżenie podpowiedzi OŻYW
@@ -379,6 +390,7 @@ export function createHostView(
       for (const button of controlButtons) button.removeEventListener('click', onControlClick);
       sizeSlider.removeEventListener('input', onSizeInput);
       drawer.destroy();
+      landscape.release();
       mute?.destroy();
       sheet.destroy();
       roomPanel.destroy();

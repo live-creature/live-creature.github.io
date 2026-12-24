@@ -31,6 +31,7 @@ function fakeWorld(count = 2) {
     fighters: Array.from({ length: count }, () => ({})),
     acts: [],
     resets: 0,
+    dancers: [],
     drainAt: null,
     frozen: false,
     act: (index, intent) => world.acts.push([index, intent.type]) > 0,
@@ -41,8 +42,10 @@ function fakeWorld(count = 2) {
     },
     show() {},
     drainFrom: (at) => (world.drainAt = at),
+    celebrate: (index) => world.dancers.push(index),
     reset: () => (world.resets += 1),
     time: () => time,
+    shownTime: () => time,
     subscribe: (listener) => listeners.push(listener),
     /** Przegrane, które świat zgłosi w najbliższym update. */
     lose: (...events) => queue.push(...events),
@@ -203,6 +206,7 @@ test(`rundy do ${winsNeeded} wygranych, wynik rundy przez chwilę na ekranie, a 
   world.lose({ type: 'ko', since: world.time(), attacker: 0, victim: 1 });
   run(0.05);
   assert.deepEqual([phase(), match.state().wins, match.state().outcome], ['result', [1, 0], { winner: 0, by: 'ko' }]);
+  assert.deepEqual(world.dancers, [0], 'zwycięzca tańczy (E18-03)');
   run(resultS - 0.2);
   assert.equal(phase(), 'result');
   run(0.3);
@@ -239,6 +243,7 @@ test('rundę przegrywa ten, kto przegrał wcześniej, choć świat ogłosił to 
   world.lose({ type: 'ko', since: now, attacker: 1, victim: 0 }, { type: 'ko', since: now, attacker: 0, victim: 1 });
   run(0.05);
   assert.deepEqual([match.state().outcome, match.state().wins], [{ winner: null, by: 'ko' }, [1, 0]]);
+  assert.deepEqual(world.dancers, [0], 'po remisie nikt nie tańczy');
   run(resultS);
   assert.deepEqual([match.state().phase, match.state().round], ['countdown', 3], 'po remisie gra się następną rundę');
 });
@@ -305,7 +310,7 @@ test('stan to zamrożone dane do JSON; słuchacz, który zmienia mecz albo rzuca
 
 test('mecz podaje dalej odczyty świata, ale nie jego reset', () => {
   const { world, match } = setup();
-  for (const name of ['arena', 'fighters', 'show', 'time', 'subscribe']) assert.equal(match[name], world[name], name);
+  for (const name of ['arena', 'fighters', 'show', 'time', 'shownTime', 'subscribe']) assert.equal(match[name], world[name], name);
   assert.equal(match.reset, undefined);
 });
 

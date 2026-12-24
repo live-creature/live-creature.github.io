@@ -11,24 +11,29 @@ import { parseFighter } from '../../src/fight/fighter-parser.js';
 import { createFighterSkin } from '../../src/fight/fighter-skin.js';
 import { createHits, hitDamage } from '../../src/fight/hits.js';
 import { FIGHTER_DRAWINGS } from '../../src/fight/fighter-drawings.js';
+import { average } from './body-measure.js';
 
 const { hits: HITS } = FIGHT_CONFIG;
 const STEP_MS = CREATURE_CONFIG.physics.stepMs;
 const SIZE = FIGHT_CONFIG.arena.fighterSize;
+// Cechy z rysunku mają własne testy niżej, a reguły sprawdzają zawodnicy przeciętni.
 const { stickman, squat, dragon, noArms, longArms } = Object.fromEntries(
-  ['stickman', 'squat', 'dragon', 'noArms', 'longArms'].map((name) => [name, parseFighter(FIGHTER_DRAWINGS[name]).fighter]),
+  ['stickman', 'squat', 'dragon', 'noArms', 'longArms'].map((name) => [name, average(parseFighter(FIGHTER_DRAWINGS[name]).fighter)]),
 );
 const near = (value, wanted, message) => assert.ok(Math.abs(value - wanted) < 1e-9, `${message}: ${value} zamiast ${wanted}`);
 
 const [SPINE, HEAD, ARM, LEG] = [0, 1, 2, 3];
-/** Same reguły: zawodnicy z czterech części, sterowanie i ciało ustawiane w teście. Pierwszy stoi z lewej. */
-function rules() {
-  const chains = [{ role: 'spine' }, { role: 'head' }, { role: 'arm' }, { role: 'leg' }];
+/**
+ * Same reguły: zawodnicy z czterech części, sterowanie i ciało ustawiane w teście. Pierwszy stoi z lewej.
+ * @param {object[]} [changes] czym każdy z nich różni się od przeciętnego: size, traits i bites — głowa zadaje ciosy
+ */
+function rules(changes = [{}, {}]) {
+  const chainsOf = (bites = false) => [{ role: 'spine', strikes: false }, { role: 'head', strikes: bites }, { role: 'arm', strikes: true }, { role: 'leg', strikes: true }];
   const states = [0, 1].map((i) => ({ attack: 0, active: false, dashing: false, guard: 'none', guardReady: true, parried: 0, x: i * 300, y: -200, grounded: true, stun: 0, launch: null, velocities: new Float64Array(4) }));
-  const entries = states.map((state) => ({
-    fighter: { size: SIZE, chains },
+  const entries = states.map((state, i) => ({
+    fighter: { size: changes[i].size ?? SIZE, chains: chainsOf(changes[i].bites), traits: { ...average({}).traits, ...changes[i].traits } },
     controls: {
-      striking: (chain) => state.active && chain >= ARM,
+      striking: (chain) => state.active && (chain >= ARM || (chain === HEAD && changes[states.indexOf(state)].bites === true)),
       dashing: () => state.dashing,
       attack: () => state.attack,
       guard: () => state.guard,
@@ -55,17 +60,25 @@ function rules() {
 }
 
 test('obrażenia rosną z prędkością od progu do granicy, a głowa i szarża je mnożą', () => {
-  assert.equal(hitDamage(HITS.minSpeed - 1e-6, true, true), 0, 'poniżej progu dotyk nie rani');
-  for (const wrong of [0, -2, NaN]) assert.equal(hitDamage(wrong, false, false), 0);
+  assert.equal(hitDamage(HITS.minSpeed - 1e-6, 10), 0, 'poniżej progu dotyk nie rani, choćby najmocniejszy');
+  for (const wrong of [0, -2, NaN]) assert.equal(hitDamage(wrong), 0);
   let last = 0;
   for (let speed = HITS.minSpeed; speed < 6; speed += 0.1) {
-    const damage = hitDamage(speed, false, false);
+    const damage = hitDamage(speed);
     assert.ok(damage > last, `prędkość ${speed}`);
     last = damage;
   }
-  near(hitDamage(2, true, false), HITS.headFactor * hitDamage(2, false, false), 'głowa');
-  near(hitDamage(2, false, true), HITS.dashFactor * hitDamage(2, false, false), 'szarża');
-  assert.equal(hitDamage(100, true, true), HITS.maxDamage);
+  near(hitDamage(2, 1.5), 1.5 * hitDamage(2), 'mnożnik');
+  assert.equal(hitDamage(100), HITS.maxDamage);
+  const blow = (part, dashing) => {
+    const { hits, attack, touch } = rules();
+    attack(0, dashing);
+    touch(ARM, part, 2);
+    hits.step(1);
+    return 1 - hits.life(1);
+  };
+  near(blow(HEAD, false), HITS.headFactor * hitDamage(2), 'głowa');
+  near(blow(SPINE, true), HITS.dashFactor * hitDamage(2), 'szarża');
 });
 
 test('rani tylko uderzająca ręka albo noga; dotyk wolniejszy od progu, głową i bez działania — nie', () => {
@@ -85,7 +98,7 @@ test('rani tylko uderzająca ręka albo noga; dotyk wolniejszy od progu, głową
   assert.equal(events.length, 1, 'wolny dotyk nie zużył ciosu');
   const [event] = events;
   assert.ok(Object.isFrozen(event));
-  const damage = hitDamage(2, false, false);
+  const damage = hitDamage(2);
   near(event.life, 1 - damage, 'życie w zdarzeniu');
   assert.deepEqual({ ...event, life: 0, damage: 0 }, { type: 'hit', time: 0.3, attacker: 0, victim: 1, limb: ARM, part: SPINE, x: 10, y: -20, speed: 2, damage: 0, life: 0, head: false, dash: false, blocked: false });
   near(event.damage, damage, 'obrażenia');
@@ -128,8 +141,8 @@ test('obaj mogą trafić się w tym samym kroku: każdy dostaje pełny cios', ()
   touch(ARM, LEG, 2);
   hits.step(1);
   assert.deepEqual(events.map(({ attacker, dash }) => [attacker, dash]), [[0, true], [1, false]]);
-  near(hits.life(1), 1 - hitDamage(2, false, true), 'szarża');
-  near(hits.life(0), 1 - hitDamage(2, false, false), 'stuknięcie');
+  near(hits.life(1), 1 - hitDamage(2, HITS.dashFactor), 'szarża');
+  near(hits.life(0), 1 - hitDamage(2), 'stuknięcie');
   assert.deepEqual(events.map(({ limb, part }) => [limb, part]), [[ARM, LEG], [LEG, ARM]], 'każdy cios ma swoją stronę');
   // Drugi zawodnik ręką w głowę pierwszego: numery części z dotknięcia idą w kolejności zawodników, nie atakującego.
   attack(1);
@@ -198,7 +211,7 @@ test('ogłuszenie i zatrzymanie walki rosną z obrażeniami, do granicy; lekki c
     attack(0, dashing);
     touch(ARM, part, speed);
     const stop = hits.step(1);
-    return { stop, stun: states[1].stun, damage: hitDamage(speed, part === HEAD, dashing), attacker: states[0].stun };
+    return { stop, stun: states[1].stun, damage: hitDamage(speed, (part === HEAD ? HITS.headFactor : 1) * (dashing ? HITS.dashFactor : 1)), attacker: states[0].stun };
   };
   const light = one(SPINE, 1, false);
   assert.ok(light.damage < stun.minDamage);
@@ -220,13 +233,14 @@ test('blok osłabia cios i odrzut i nie pozwala ogłuszyć, ale to dalej cios', 
   attack(0, true);
   touch(LEG, HEAD, 3);
   const stop = hits.step(1);
-  const damage = HITS.block.damage * hitDamage(3, true, true);
+  const full = hitDamage(3, HITS.headFactor * HITS.dashFactor);
+  const damage = HITS.block.damage * full;
   near(events[0].damage, damage, 'obrażenia');
   assert.equal(events[0].blocked, true);
   near(hits.life(1), 1 - damage, 'życie');
   near(pushOf(states[1])[0], HITS.block.push * HITS.push.perSpeed * 3, 'odrzut');
   assert.equal(states[1].stun, 0);
-  assert.ok(stop > 0 && stop < HITS.pause.perDamage * hitDamage(3, true, true));
+  assert.ok(stop > 0 && stop < HITS.pause.perDamage * full);
   assert.equal(states[1].parried, 0);
 });
 
@@ -447,7 +461,7 @@ test('dogrywka: kto ma mniej życia, pada pierwszy, a po nim i po wypadnięciu u
     return one;
   };
   const { hits, events } = setup();
-  const damage = hitDamage(2, false, false);
+  const damage = hitDamage(2);
   const end = 10 + (1 - 0.99 * damage) / overtimeDrain;
   hits.step(end);
   assert.deepEqual(events.slice(1).map(({ type, victim, attacker }) => [type, victim, attacker]), [['ko', 1, null]]);
@@ -518,7 +532,7 @@ test('korekta nie rusza ciosu sprzed naciśnięcia ani z poprzedniej rundy', () 
   strike(1, 10);
   strike(2, 10.15);
   assert.equal(hits.rewind(1, 10.05, 10.3), true, 'naciśnięte między ciosami');
-  near(hits.life(1), 1 - hitDamage(1, false, false), 'pierwszy cios zostaje');
+  near(hits.life(1), 1 - hitDamage(1), 'pierwszy cios zostaje');
   strike(2, 11);
   hits.reset();
   assert.equal(hits.rewind(1, 10.95, 11.1), false, 'nowa runda nie pamięta ciosów');
@@ -566,24 +580,80 @@ test('szarża i stuknięcie w przeciwnika zabierają mu życie — tym więcej, 
       assert.equal(one.a.life(), 1);
       // Miejsce ciosu jest na styku ciał, a nie gdzieś na arenie.
       assert.ok(event.x > one.a.body.centerX() - SIZE && event.x < one.b.body.centerX() + SIZE && event.y < 5);
-      return event.damage / (event.head ? HITS.headFactor : 1);
+      const { role, strikes } = second.chains[event.part];
+      return event.damage / (role !== 'head' ? 1 : strikes ? HITS.strikingHeadFactor : HITS.headFactor);
     });
     assert.ok(damage[0] < damage[1] && damage[1] < damage[3] && damage[2] < damage[3], `obrażenia ${damage}`);
   }
 });
 
-test('smok zwrócony do przeciwnika dotyka najpierw głowami, które nie ranią: słabe stuknięcie z bliska tylko popycha, szarża rani', () => {
-  const weak = duel(dragon, stickman, 0.1);
-  const from = weak.b.body.centerX();
-  assert.equal(weak.tap(0), true);
-  weak.run(1.2);
-  assert.equal(weak.events.length, 0);
-  assert.ok(weak.b.body.centerX() > from);
-  const strong = duel(dragon, stickman, 0.1);
-  assert.equal(strong.dash(FIGHT_CONFIG.controls.dash.maxPull), true);
-  strong.run(1.2);
-  assert.equal(strong.events.length, 1);
-  assert.equal(dragon.chains[strong.events[0].limb].role, 'leg');
+test('smok, którego głowy wystają przed nogi, gryzie: już słabe stuknięcie z bliska rani głową (E18-02)', () => {
+  for (const act of [(one) => one.tap(0), (one) => one.dash(FIGHT_CONFIG.controls.dash.maxPull)]) {
+    const one = duel(dragon, stickman, 0.1);
+    assert.equal(act(one), true);
+    one.run(1.2);
+    assert.equal(one.events.length, 1);
+    assert.equal(dragon.chains[one.events[0].limb].role, 'head');
+  }
+});
+
+// --- Cechy z rysunku (E18-01): pusty i pełny pasek; przeciętny sprawdziły testy wyżej. ---
+
+const SPREAD = FIGHT_CONFIG.traits.spread;
+
+/** Jeden cios pierwszego zawodnika w część part drugiego. */
+function blowOf(changes, { limb = ARM, part = SPINE, speed = 2 } = {}) {
+  const { hits, events, states, attack, touch } = rules(changes);
+  attack(0);
+  touch(limb, part, speed);
+  hits.step(1);
+  return { event: events[0], damage: 1 - hits.life(1), push: pushOf(states[1])[0] * (SIZE / (changes[1].size ?? SIZE)) };
+}
+
+test('siła atakującego i waga trafionego zmieniają obrażenia, a waga także odrzut', () => {
+  const plain = blowOf([{}, {}]);
+  for (const [level, sign] of [[0, -1], [1, 1]]) {
+    const strong = blowOf([{ traits: { power: level } }, {}]);
+    near(strong.damage, plain.damage * (1 + sign * SPREAD.damage), 'siła');
+    near(strong.push, plain.push, 'siła nie zmienia odrzutu');
+    const heavy = blowOf([{}, { traits: { weight: level } }]);
+    near(heavy.damage, plain.damage * (1 + sign * SPREAD.hurt), 'waga trafionego');
+    near(heavy.push, plain.push / (1 + sign * SPREAD.mass), 'cięższy odlatuje wolniej');
+    const own = blowOf([{ traits: { weight: level, sight: level, jump: level, reach: level } }, {}]);
+    near(own.damage, plain.damage, 'inne cechy atakującego nic nie dają ciosowi');
+  }
+  assert.ok(SPREAD.damage > 0 && SPREAD.hurt < 0 && SPREAD.mass > 0);
+});
+
+test('wzrok: małą głowę trafienie boli bardziej, a dużą mniej; głowa, która gryzie, boli mało', () => {
+  const plain = blowOf([{}, {}]).damage;
+  const headOf = (change) => blowOf([{}, change], { part: HEAD }).damage / plain;
+  near(headOf({}), HITS.headFactor, 'przeciętna');
+  assert.ok(headOf({ traits: { sight: 0 } }) > HITS.headFactor && headOf({ traits: { sight: 1 } }) < 1);
+  for (const sight of [0, 0.5]) near(headOf({ traits: { sight }, bites: true }), HITS.strikingHeadFactor, 'najwyżej tyle, gdy gryzie');
+  near(headOf({ traits: { sight: 1 }, bites: true }), headOf({ traits: { sight: 1 } }), 'duża, która gryzie');
+  assert.equal(blowOf([{ bites: true }, {}], { limb: HEAD }).event.limb, HEAD, 'gryząca głowa zadaje ciosy');
+});
+
+test('miara prędkości: cios większego liczy się częściowo w jego własnych wielkościach (D-40)', () => {
+  const { ownSize } = HITS;
+  assert.ok(ownSize > 0 && ownSize < 1);
+  const size = 1.5 * SIZE;
+  near(blowOf([{ size }, {}]).event.speed, 2 / (1 + 0.5 * ownSize), 'większy');
+  near(blowOf([{}, { size }]).event.speed, 2, 'wielkość trafionego się nie liczy');
+});
+
+test('korekta wstecz: dłuższe okno parowania zawodnika z dużą głową działa też po ciosie', () => {
+  const saved = (sight, before) => {
+    const { hits, attack, touch } = rules([{}, { traits: { sight } }]);
+    attack(0);
+    touch(ARM, SPINE, 2);
+    hits.step(10);
+    return hits.rewind(1, 10 - before, 10.1);
+  };
+  const between = (1 + 0.5 * SPREAD.parry) * parryS; // za wcześnie dla przeciętnego
+  assert.deepEqual([saved(0.5, between), saved(1, between)], [false, true]);
+  assert.deepEqual([saved(0.5, 0.9 * parryS), saved(0, 0.9 * parryS)], [true, false]);
 });
 
 test('zawodnicy oparci o siebie nie ranią się, a stuknięcia bez energii popychają przeciwnika, ale nie ranią', () => {

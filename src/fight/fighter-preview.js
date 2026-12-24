@@ -1,7 +1,8 @@
 // Podgląd zawodnika na kartce (E15-02, §1.5): co silnik już rozumie z niedokończonego rysunku i czego mu brakuje. Daje
-// szkielet z części połączonych z kręgosłupem, więc kości rosną razem z rysunkiem, i jedną wskazówkę naraz — kartka
-// mówi jednym zdaniem, co zrobić teraz, zamiast wyliczać wszystkie braki. Zdania zna widok (ui/ ze słownikiem), a tu
-// jest tylko rodzaj wskazówki; łączy ich modes/fight-mode.js. Bez DOM: rysuje na podanym kontekście.
+// szkielet z części połączonych z kręgosłupem, więc kości rosną razem z rysunkiem, cechy z jego proporcji (E18-01)
+// i jedną wskazówkę naraz — kartka mówi jednym zdaniem, co zrobić teraz, zamiast wyliczać wszystkie braki. Zdania zna
+// widok (ui/ ze słownikiem), a tu jest tylko rodzaj wskazówki; łączy ich modes/fight-mode.js. Bez DOM: rysuje na podanym
+// kontekście.
 
 import { applySheetTransform } from '../drawing/canvas.js';
 import { FIGHT_CONFIG } from './fight-config.js';
@@ -14,10 +15,12 @@ import { drawXray } from './fighter-xray.js';
  * @typedef {{
  *   advice: FighterAdvice | null,
  *   strokes: number[],
+ *   traits: import('./fighter-traits.js').Traits | null,
  *   draw: (ctx: CanvasRenderingContext2D, size: { width: number, height: number }, style: { paper: string }) => void,
  * }} FighterPreview
  *   advice — co zrobić teraz; null — z rysunku powstaje zawodnik; strokes — numery kresek, których dotyczy, do
- *   pokazania na kartce (przy braku części pusta lista); draw — szkielet na kartce wpisanej w obszar `size`
+ *   pokazania na kartce (przy braku części pusta lista); traits — cechy z tego, co już jest; null — nie ma kręgosłupa;
+ *   draw — szkielet na kartce wpisanej w obszar `size`
  *   (w pikselach CSS, jak drawStrokes), paper — kolor kartki, którym wypełnione są stawy; bez kręgosłupa nic nie rysuje
  */
 
@@ -47,6 +50,7 @@ export function previewFighter(snapshot, config = FIGHT_CONFIG) {
   return {
     advice: first && { type: first.type, part: first.part ?? null },
     strokes: same.flatMap(({ strokes = [] }) => strokes),
+    traits: fighter?.traits ?? null,
     draw(ctx, size, { paper }) {
       if (fighter === null) return;
       const { origin, scale } = fighter;

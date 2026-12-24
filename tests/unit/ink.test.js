@@ -5,6 +5,7 @@ import { createHistory } from '../../src/drawing/history.js';
 import { createInkPen, isInk, strokeInk } from '../../src/drawing/ink.js';
 import { createDrawing } from '../../src/drawing/strokes.js';
 import { FIGHTER_DRAWINGS, LONG_NECK } from '../../src/fight/fighter-drawings.js';
+import { BALANCE_DRAWINGS } from './balance-drawings.js';
 
 const { maxStrokes, penLineWidths } = APP_CONFIG.drawing;
 const LIMIT = 1000;
@@ -216,6 +217,10 @@ test('wspólny limit mieści każdy rysunek testowy, także powiększony na cał
       assert.ok(ink * scale < APP_CONFIG.fighterInkLimit, `${name}: ${Math.round(ink * scale)} na kartce ${sheetWidth}×${sheetHeight}`);
     }
   }
+});
+
+test('skrajne rysunki turnieju balansu gracz też zmieściłby w limicie (E18-02)', () => {
+  for (const [name, drawing] of Object.entries(BALANCE_DRAWINGS)) assert.ok(inkOf(drawing) < APP_CONFIG.fighterInkLimit, `${name}: ${Math.round(inkOf(drawing))}`);
 });
 
 test('tusz kończy się przed cichym limitem kresek (K-1), więc kartka zawsze mówi, dlaczego nie rysuje', () => {

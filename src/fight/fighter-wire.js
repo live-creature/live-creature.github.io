@@ -12,7 +12,8 @@
 import { APP_CONFIG } from '../config/app-config.js';
 import { createSkin } from '../creature/skin.js';
 import { FIGHT_CONFIG } from './fight-config.js';
-import { frameOf, STRIKING_ROLES } from './fighter-parser.js';
+import { frameOf } from './fighter-parser.js';
+import { strikingParts, withTraits } from './fighter-traits.js';
 import { rosterFighter } from './roster.js';
 
 // Dokładność: jednostki areny co 0,01 (na dużym ekranie jednostka to ok. 1 px), miejsce na łańcuchu co 0,00001, bo mnoży
@@ -25,8 +26,10 @@ const roundPins = (pins) => pins.map((value, i) => round(value, i % 2 === 0 ? PL
 
 const DRAWN_ROLES = Object.freeze(['spine', 'head', 'arm', 'leg']); // ogon i skrzydła ma tylko gotowy zawodnik
 const MIN_NODES = 3; // jak w K-5
-// Sito na liczby bez sensu: arena ma niecałe dwa tysiące jednostek, a masa węzła najwyżej body.maxMass.
+// Sito na liczby bez sensu: arena ma niecałe dwa tysiące jednostek, a cały zawodnik waży kilkadziesiąt jednostek masy.
+// Dolna granica to dokładność zapisu: masy bliższe zeru po przeliczeniu na wagę zawodnika (withTraits) dałyby nieskończone.
 const MAX_LENGTH = 1e5;
+const MIN_MASS = 1 / MASS;
 const MAX_MASS = 1e3;
 // Kreska podzielona między części ma w każdej własne końce, więc postać miewa trochę więcej punktów niż rysunek.
 const MAX_POINTS = 2 * APP_CONFIG.drawing.maxPoints;
@@ -87,7 +90,8 @@ export function unpackFighter(wire, config = FIGHT_CONFIG) {
   if (!isDrawn(wire, config)) return null;
 
   let id = 0;
-  const chains = wire.chains.map(({ role, parent, joint, nodes, masses, radii, strokes: lines, eyes: looks }) => {
+  const strikes = strikingParts(wire.chains, wire.facing);
+  const chains = wire.chains.map(({ role, parent, joint, nodes, masses, radii, strokes: lines, eyes: looks }, index) => {
     const axis = frameOf(nodes, looks);
     const pinned = lines.map(([lineWidth, ...pins]) => ({ id: (id += 1), lineWidth, points: pins, pins }));
     const skin = createSkin({ spine: nodes, axis, strokes: pinned });
@@ -96,7 +100,7 @@ export function unpackFighter(wire, config = FIGHT_CONFIG) {
       role,
       parent,
       joint: joint && { s: joint.s, d: joint.d },
-      strikes: STRIKING_ROLES.includes(role),
+      strikes: strikes[index],
       nodes: [...nodes],
       axis,
       strokes: pinned.map((stroke, i) => ({ ...stroke, points: Array.from(skin.strokes[i].points) })),
@@ -109,8 +113,8 @@ export function unpackFighter(wire, config = FIGHT_CONFIG) {
       }),
     };
   });
-  const mass = chains.reduce((sum, chain) => chain.masses.reduce((part, value) => part + value, sum), 0);
-  return { size: wire.size, mass, scale: 1, origin: { x: 0, y: 0 }, facing: wire.facing, chains };
+  // Cechy wynikają z proporcji, które już tu są, więc gość liczy je sam, tak jak host.
+  return withTraits({ size: wire.size, scale: 1, origin: { x: 0, y: 0 }, facing: wire.facing, chains }, config);
 }
 
 const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -144,7 +148,7 @@ function isChain(chain, index, maxNodes) {
   if (!isList(nodes, 2 * MIN_NODES, 2 * maxNodes, isLength) || nodes.length % 2 !== 0) return false;
   const count = nodes.length / 2;
   return (
-    isList(masses, count, count, (value) => isIn(value, Number.MIN_VALUE, MAX_MASS)) &&
+    isList(masses, count, count, (value) => isIn(value, MIN_MASS, MAX_MASS)) &&
     isList(radii, count, count, isSize) &&
     isList(strokes, 0, MAX_POINTS, isStroke) &&
     isList(eyes, 0, MAX_EYES, (eye) => isEye(eye, strokes.length))

@@ -109,7 +109,7 @@ function createActor(fighter, start, look, turnS) {
  *   w której widać to na obrazie; clock — zegar strony w ms, ten sam co klatek ekranu
  * @returns {{
  *   match: Pick<ReturnType<typeof import('./match.js').createMatch>,
- *     'arena' | 'fighters' | 'show' | 'time' | 'subscribe' | 'act' | 'update' | 'state' | 'timeLeft' | 'onChange' | 'onMove'>,
+ *     'arena' | 'fighters' | 'show' | 'time' | 'shownTime' | 'subscribe' | 'act' | 'update' | 'state' | 'timeLeft' | 'onChange' | 'onMove'>,
  *   state: (state: import('./match.js').MatchState, paused: boolean) => void,
  *   pose: (pose: unknown) => void,
  *   event: (event: import('./hits.js').FightEvent | ({ type: 'move' } & import('./match.js').Move)) => void,
@@ -188,6 +188,7 @@ export function createFightMirror(fighters, { send, onPaused = () => {}, config 
       fighters: Object.freeze(actors.map(({ entry }) => entry)),
       show: (index, skin) => actors[index].show(skin),
       time: () => world,
+      shownTime: () => world, // bufor wygładza czas świata razem z pozami
       timeLeft: () => left,
       state: () => state,
       subscribe: listen(events),

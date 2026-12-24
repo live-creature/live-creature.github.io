@@ -101,7 +101,8 @@ export const FIGHT_CONFIG = Object.freeze({
   // Masa i promień węzłów z tuszu (fighter-parser.js, E11-02); ruch z tymi wartościami sprawdzony w E12-04.
   body: Object.freeze({
     // Jednostka masy: tyle kreski (ułamek wielkości postaci), ile ma jeden odcinek łańcucha. Węzeł ręki narysowanej
-    // jedną kreską waży więc około 1, a węzeł tułowia z obrysu kilka razy więcej.
+    // jedną kreską dostaje więc około 1, a węzeł tułowia z obrysu kilka razy więcej. Na koniec wszystkie masy są
+    // przeliczane tak, żeby cały zawodnik ważył tyle, ile wynika z cech (figureMass), więc liczą się ich proporcje.
     massUnit: 0.1,
     // Widełki masy węzła: węzeł prawie bez tuszu nie może mieć masy bliskiej zeru (psułaby krok fizyki),
     // a zamazana część nie może ważyć tyle, żeby nic jej nie ruszyło.
@@ -109,6 +110,25 @@ export const FIGHT_CONFIG = Object.freeze({
     maxMass: 8,
     // Promień węzła obejmuje tyle tuszu wokół niego: pojedyncza odstająca kreska (palec, włos) go nie powiększa.
     radiusPercentile: 0.9,
+    // Masa całego przeciętnego zawodnika, w tych samych jednostkach (fighter-traits.js). Ruch jednego ciała od niej nie
+    // zależy — liczy się tylko stosunek mas dwóch ciał, które się zderzają.
+    figureMass: 30,
+  }),
+  // Cechy z proporcji rysunku (fighter-traits.js, E18-01, D-27).
+  traits: Object.freeze({
+    // Udział tuszu, przy którym pasek cechy jest pełny: dwa razy tyle, ile ma typowa postać. Tusz ponad to nic nie daje.
+    full: Object.freeze({ weight: 0.68, jump: 0.48, sight: 0.46 }),
+    // Zasięg pustego i pełnego paska: o ile części, które ranią, wyprzedzają głowę i tułów, w wielkościach postaci.
+    reach: Object.freeze([0, 0.3]),
+    // Siła ciosu ma trzy źródła, z podanym udziałem w pasku: krótki zasięg, środek masy wysoko nad stopami (height — od,
+    // do, w wielkościach postaci) i grube kończyny (thickness — ich udział tuszu na jedną wielkość postaci długości, przy
+    // którym to źródło jest pełne). Pierwsze dwa wyrównują to, co postać ma albo traci sama z siebie: kto sięga dalej,
+    // trafia pierwszy, a kto nosi ciężar wysoko, częściej się przewraca — leży albo wstaje przez 40% rundy, a niski przez
+    // 15% (pomiar E18-02). Udziały są z dopasowania siły 240 losowych postaci w 6400 rundach botów.
+    power: Object.freeze({ short: 0.5, tall: 0.3, thick: 0.2, height: Object.freeze([0.3, 0.6]), thickness: 0.84 }),
+    // O ile pusty pasek osłabia, a pełny wzmacnia (ujemne: odwrotnie): zadawane obrażenia, masę, przyjmowane obrażenia,
+    // siłę stuknięcia, powrót energii na platformie, okno parowania i to, o ile trafienie w głowę boli mocniej.
+    spread: Object.freeze({ damage: 0.34, mass: 0.25, hurt: -0.12, spring: 0.06, rest: 0.2, parry: 0.5, headache: -1.5 }),
   }),
   // Ciało zawodnika na wspólnym silniku (fighter-body.js, E12-01). Wartości wyjściowe — grawitacja, podłoże, tłumienie,
   // szturchnięcie — są wspólne z Zabawą (creature-config.js, grupa body); tu stoi tylko to, co zależy od części ciała.
@@ -142,8 +162,12 @@ export const FIGHT_CONFIG = Object.freeze({
     retryS: 0.05,
     // Mocniej przechylony (rad) najpierw wstaje: odbicie leżącego przerzuciłoby go na drugi bok.
     maxTilt: 0.5,
-    // Narysowana postać patrzy w lewo, gdy jej oczy są przesunięte od środka głowy w lewo o tyle szerokości głowy.
+    // Od jakiego przesunięcia wskazówka mówi, w którą stronę patrzy narysowana postać: oczu od środka głowy (w szerokościach
+    // głowy), a gdy patrzą na wprost — środka głowy i środka kończyn od środka tułowia (w wielkościach postaci). Krzywo
+    // narysowany patyczak ma głowę przesuniętą o najwyżej kilka setnych, a zwierzę na czterech nogach o jedną trzecią.
     eyeShift: 0.08,
+    headShift: 0.15,
+    limbShift: 0.1,
   }),
   // Zderzenia zawodników (contacts.js, E14-02). Długości i prędkości w wielkościach postaci.
   contacts: Object.freeze({
@@ -198,10 +222,11 @@ export const FIGHT_CONFIG = Object.freeze({
       chargeS: 0.6,
       // Koszt krótkiego i w pełni naładowanego stuknięcia (części pełnej energii). Prędkości stuknięć w krótkiej
       // serii się sumują, więc pełna energia ma dawać niewiele więcej ruchu niż jedno naładowane stuknięcie — kadr
-      // mieści właśnie taki skok. Przy 0,5 i 0,8 seria krótkich od dołu (20 na sekundę) wynosi na 1,03 wielkości
-      // postaci, a naładowane z krótkim zaraz po nim na 1,33; przy 0,4 i 0,6 było to 1,61 i 2,08, ponad kadr
-      // (pomiar E13-02). Naładowane daje o szóstą część więcej ruchu za tę samą energię: przytrzymanie ma się opłacać.
-      minCost: 0.5,
+      // mieści właśnie taki skok. Seria krótkich od dołu (20 na sekundę) wynosi na 0,8–0,95 wielkości postaci,
+      // a naładowane z krótkim zaraz po nim na 1,2–1,4; przy 0,4 i 0,6 było to 1,61 i 2,08 (pomiar E13-02, E18-02).
+      // Naładowane daje o prawie trzecią część więcej ruchu za tę samą energię: przytrzymanie ma się opłacać. Przy
+      // 0,5 samo krótkie stukanie wygrywało ze zwykłym botem 59% rund, a przy 0,55 — 52% (pomiar E18-02).
+      minCost: 0.55,
       maxCost: 0.8,
       // Tyle po stuknięciu ręce i nogi są „uderzające” (hits.js) — mniej więcej czas susa do przeciwnika.
       strikeS: 0.5,
@@ -224,10 +249,11 @@ export const FIGHT_CONFIG = Object.freeze({
       // Stojący zawodnik nie wbija się w platformę: leci co najmniej takim łukiem (jak przy stuknięciu, pokeLift),
       // a część wystrzału skierowana w dół przepada.
       lift: 0.3,
-      // Duży koszt (części pełnej energii) i przerwa, zanim szarży da się użyć znowu.
+      // Duży koszt (części pełnej energii) i przerwa, zanim szarży da się użyć znowu. Przy 1,5 s sama szarża wygrywała
+      // ze zwykłym botem 68% rund, a z trudnym 63%; przy 2 s — ok. 55% i 43% (pomiar E18-02).
       minCost: 0.6,
       maxCost: 0.9,
-      cooldownS: 1.5,
+      cooldownS: 2,
       // Tyle po wystrzale ręce i nogi są „uderzające”, a zawodnik „w szarży” (mocniejszy cios: dashFactor) — czas lotu
       // na pełnym naciągu.
       strikeS: 0.6,
@@ -251,7 +277,7 @@ export const FIGHT_CONFIG = Object.freeze({
     }),
   }),
   // Ciosy i życie (hits.js, E14-03). Życie i obrażenia są częściami pełnego życia, prędkości — w wielkościach postaci na
-  // sekundę. Wartości wstępne: wyważa je E18.
+  // sekundę. Wyważone w E18-02 turniejami botów; po zmianie uruchom część „balans” testów etapu walki.
   hits: Object.freeze({
     // Prędkość zbliżania, od której dotknięcie jest ciosem. Stuknięcie bez energii dochodzi do 0,26, a zwykłe krótkie
     // ma w medianie 1,0, pełne 2,0, szarża 2,3–2,9 (pomiar E14-03 na siedmiu postaciach).
@@ -260,10 +286,18 @@ export const FIGHT_CONFIG = Object.freeze({
     // runda to ok. 5 pełnych szarż albo 8 pełnych stuknięć.
     damagePerSpeed: 0.06,
     // Głowa boli bardziej, a szarża jest droga i ma przerwę, więc jej cios jest mocniejszy, niż wynika z prędkości.
+    // Głowa, która sama bije (D-31), wystaje najdalej i obrywa najczęściej, więc boli najwyżej tyle, co strikingHeadFactor:
+    // z tą granicą równą 1,5 gotowy smok wygrywał ze zwykłymi botami 34% rund, przy 1,25 — 35%, a z trudnymi 57% i 66%;
+    // bez premii za trafienie w nią byłoby to 59% i 69% (pomiar E18-02).
     headFactor: 1.5,
+    strikingHeadFactor: 1.25,
     dashFactor: 1.2,
     // Granica jednego ciosu: rozpędzony spadaniem albo cudzym ciosem nie nokautuje od razu.
     maxDamage: 0.4,
+    // Jaka część prędkości ciosu liczy się we własnych wielkościach atakującego, a reszta — w standardowych (D-40).
+    // Większy porusza się szybciej, bo jego prędkości też są w wielkościach postaci, ale łatwiej w niego trafić: przy 0
+    // hydra (330 jednostek) wygrywała 56–60% rund, przy 0,3 — 46–49%, a przy 1 — 23–28% (pomiar E18-02).
+    ownSize: 0.3,
     // Odrzut trafionego: dodatkowa prędkość na jednostkę prędkości ciosu i najniższy łuk stojącego (jak w szarży).
     // Samo zderzenie pełnej szarży przesuwa trafionego o pół wielkości postaci, z odrzutem 0,5 — o całą, ale wtedy
     // trzy czwarte rund kończyło się wypadnięciem; przy 0,25 — sześć na dziesięć (pomiar E14-03, skrypt pilnujący
@@ -293,6 +327,32 @@ export const FIGHT_CONFIG = Object.freeze({
     overtimeDrain: 0.05,
     // Tyle widać wynik rundy, zanim zacznie się następna albo skończy mecz.
     resultS: 2.5,
+  }),
+  // Koniec rundy (E18-03). Czasy w sekundach, długości i prędkości w wielkościach postaci.
+  finale: Object.freeze({
+    // Zwolnienie po ostatnim ciosie (slow-motion.js): tempo walki, jak długo trwa na zegarze gracza i przez ile wraca do
+    // zwykłego. Nokaut jest ogłaszany rewindS czasu walki po ciosie, czyli tu po ok. sekundzie: „K.O.” nie zasłania upadku.
+    slow: Object.freeze({ pace: 0.3, holdS: 0.8, returnS: 0.4 }),
+    // Taniec zwycięzcy (victory-dance.js).
+    dance: Object.freeze({
+      // Takt: tyle między podskokami; kołysanie (rad) i machanie rozkręcają się przez startS.
+      beatS: 0.5,
+      startS: 0.5,
+      sway: 0.1,
+      // Mocniej przechylony najpierw się prostuje: podskok zabrałby mu podłoże, od którego wstaje.
+      maxTilt: 0.4,
+      // Prędkość podskoku w górę i w bok, a co leapEvery uderzeń wysokiego skoku; home — najszybsze znoszenie do środka
+      // platformy, żeby zwycięzca nie zszedł tańcząc z krawędzi.
+      hop: 1,
+      side: 0.35,
+      leap: 1.7,
+      leapEvery: 4,
+      home: 0.3,
+      // Jak daleko macha koniec części. Nogi nie machają, bo trzymają ciało, a tułów, bo niesie resztę. Część, której
+      // koniec jest w bok dalej niż aside, macha na zewnątrz z całą siłą, a zwisająca pionowo — wcale.
+      wave: Object.freeze({ arm: 0.16, wing: 0.16, tail: 0.14, head: 0.04 }),
+      aside: 0.1,
+    }),
   }),
   // Bot (bot.js, E16-02, D-28). Długości w wielkościach postaci, czasy w sekundach.
   bot: Object.freeze({
@@ -373,6 +433,30 @@ export const FIGHT_CONFIG = Object.freeze({
     // a przy parowaniu obręcz w kolorze broniącego się. Zasięg w wielkościach postaci: najmniejszy i dodatek na całe
     // zabrane życie, więc mocny cios widać z daleka. Grubości w jednostkach areny.
     impact: Object.freeze({ lifeS: 0.3, rays: 8, reach: 0.18, perDamage: 0.8, line: 9, alpha: 0.95, parryReach: 0.4 }),
+    // Plamy tuszu po ciosie (ink-splash.js, E18-03). Ile kropel: podstawa, dodatek na całe zabrane życie i mnożnik ostatniego
+    // ciosu; więcej niż capacity naraz nie ma. Promień (jednostki areny) i prędkość (wielkości postaci na sekundę) są
+    // losowe z przedziału; fan — rozwarcie wachlarza (rad), lift — ile w górę na jednostkę w bok. W locie kropla wydłuża się
+    // o stretch na jednostkę prędkości, najwyżej maxStretch razy, a na platformie zostaje z niej plama szeroka i wysoka na
+    // tyle jej promieni (stain), która żyje stainS sekund i przez ostatnie dryS schnie.
+    splash: Object.freeze({
+      capacity: 64,
+      drops: 4,
+      perDamage: 50,
+      lastFactor: 1.6,
+      radius: Object.freeze([3, 9]),
+      speed: Object.freeze([1, 3.4]),
+      fan: 1.7,
+      lift: 0.7,
+      stretch: 0.3,
+      maxStretch: 2,
+      stain: Object.freeze([2, 0.6]),
+      stainS: 6,
+      dryS: 1.5,
+      alpha: 0.9,
+    }),
+    // Wstrząs po ostatnim ciosie (E18-03): odchylenie całego obrazu w częściach jego szerokości i wysokości, liczba drgań
+    // i czas (s). Rozmiar w częściach obrazu, bo na telefonie i na komputerze ma wyglądać tak samo.
+    shake: Object.freeze({ x: 0.012, y: 0.014, swings: 8, lifeS: 0.45 }),
     // Obręcz obrony wokół zawodnika (E13-05): promień w wielkościach postaci, grubości w jednostkach areny. W oknie
     // parowania jest gruba i mocna — trwa ułamek sekundy, więc ma być widać, że się otworzyło — a w bloku cieńsza.
     guard: Object.freeze({ radius: 0.6, parryLine: 14, parryAlpha: 0.9, blockLine: 8, blockAlpha: 0.55 }),
@@ -410,9 +494,9 @@ export const FIGHT_CONFIG = Object.freeze({
     // Wielkość standardowej postaci w jednostkach areny: przekątna ramki całego tuszu. To jedna piąta wysokości kadru,
     // więc na telefonie w poziomie postać ma ok. 75 pikseli (D-40).
     fighterSize: 230,
-    // Platforma (E12-02): cztery wielkości postaci. Przy tej szerokości krawędź kończy co czwartą rundę botów, a przy
-    // dawnej (1200 jednostek) mała postać prawie nie wypadała (D-26; pomiar E16-08 na 300 rundach). Zawodnicy stają po obu
-    // stronach środka: 440 jednostek od siebie i 240 od krawędzi. Wartości wstępne: wyważa je E18.
+    // Platforma (E12-02): cztery wielkości postaci. Przy tej szerokości krawędź kończy 20–33% rund botów (pomiar E18-02),
+    // więc życie i krawędź liczą się obie (D-26), a przy dawnej (1200 jednostek) mała postać prawie nie wypadała (E16-08).
+    // Zawodnicy stają po obu stronach środka: 440 jednostek od siebie i 240 od krawędzi.
     platformHalfWidth: 460,
     startOffset: 220,
     // Kadr kamery: dwie wielkości postaci za każdą krawędzią, u góry miejsce na skok największego zawodnika, na dole tyle,

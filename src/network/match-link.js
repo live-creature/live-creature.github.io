@@ -5,7 +5,8 @@
 // Mecz ma numer, a wiadomości innego numeru się nie liczą: spóźniony zamiar z poprzedniego meczu nie ruszy zawodnika
 // w następnym. „Jeszcze raz” zostaje pod tym samym numerem, bo na arenie stoją ci sami zawodnicy.
 //
-// Mecz stoi, gdy jednej strony nie ma: połączenie zerwane, gość milczy dłużej niż guestSilenceMs albo kartę hosta zakryto.
+// Mecz stoi, gdy jednej strony nie ma: połączenie zerwane, gość milczy dłużej niż guestSilenceMs albo zakryto kartę hosta
+// lub gościa — kartę gościa trzeba zgłosić, bo w tle połączenie działa dalej, więc sama cisza by nie przyszła.
 // Po powrocie gość jest obecny dopiero, gdy poda gotowość, a nie od powitania — odświeżona strona nie ma jeszcze ekranu,
 // a bez niego zbierałby ciosy, nic nie widząc.
 
@@ -70,6 +71,7 @@ export function createHostMatchLink({ number, arena, network, clock }) {
   const seen = createSeenLimit(fightSeenSlackMs);
   let sentPoseTime = null; // czas ostatniej wysłanej pozy: walka, która stoi, oddaje wciąż tę samą
   let isGuestHere = true; // mecz zaczyna się od jego gotowości
+  let isGuestAway = false; // karta gościa jest zakryta
   let isHidden = false;
   let paused = false;
 
@@ -78,7 +80,7 @@ export function createHostMatchLink({ number, arena, network, clock }) {
 
   /** Czy mecz ma stać; zwraca, czy to się zmieniło. */
   function updatePause() {
-    const next = isHidden || !isGuestHere || network()?.guestQuietMs() > guestSilenceMs;
+    const next = isHidden || !isGuestHere || isGuestAway || network()?.guestQuietMs() > guestSilenceMs;
     if (next === paused) return false;
     paused = next;
     arena.setPaused(paused);
@@ -122,6 +124,9 @@ export function createHostMatchLink({ number, arena, network, clock }) {
         isGuestHere = true;
         updatePause();
         sendAll();
+      } else if (message.type === 'fight-away' && message.number === number) {
+        isGuestAway = message.away;
+        if (updatePause()) sendState();
       } else if (message.type === 'intent' && message.number === number && passes(message.intent)) {
         const { intent, seenAt } = message;
         // Zmyślona chwila daje coś tylko obronie; stuknięciu i szarży zostaje dokładnie ta, którą gość widział.
@@ -130,6 +135,7 @@ export function createHostMatchLink({ number, arena, network, clock }) {
       }
     },
     loseGuest() {
+      isGuestAway = false; // nowe połączenie powie to od nowa
       if (!isGuestHere) return;
       isGuestHere = false;
       // Puszczony w przerwie drążek albo przycisk już nie dojdzie, więc zawodnik wróciłby w marszu albo w obronie.
@@ -180,9 +186,11 @@ export function createHostMatchLink({ number, arena, network, clock }) {
  *   open: () => void,
  *   hear: (message: object) => void,
  *   loseHost: () => void,
+ *   sendAway: (away: boolean) => void,
  *   stop: () => void,
  * }} wantsAgain — czy gość chce grać jeszcze raz, tak jak wie to host; open — arenę można już otworzyć; hear — wiadomość
- *   hosta o tym meczu; loseHost — połączenie zerwane: mecz stoi, aż host przyśle jego stan; stop — zamyka arenę
+ *   hosta o tym meczu; loseHost — połączenie zerwane: mecz stoi, aż host przyśle jego stan; sendAway — mówi hostowi, że
+ *   kartę gościa zakryto albo odsłonięto; stop — zamyka arenę
  */
 export function createGuestMatchLink({ number, openArena, network, onExit }) {
   const fighters = [null, null];
@@ -234,6 +242,7 @@ export function createGuestMatchLink({ number, openArena, network, onExit }) {
       paused = true;
       arena?.show(state, paused);
     },
+    sendAway: (away) => send({ type: 'fight-away', number, away }),
     stop() {
       arena?.destroy();
       arena = null;

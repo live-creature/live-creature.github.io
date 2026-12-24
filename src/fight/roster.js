@@ -2,13 +2,14 @@
 // tools/import-fighter.mjs) powstaje zwykły opis zawodnika K-5, więc silnik nie odróżnia ich od narysowanych.
 // W danych są tylko węzły, promienie i kreski; przypięcia, masy i układy części liczą się tutaj, tymi samymi funkcjami
 // co przy rysunku: tak dane są kilka razy mniejsze, a gość w sieci policzy je sam z nazwy zawodnika (E17).
-// Masa bierze się z obrysu części, a nie z ilości tuszu: gęsty rysunek ważyłby kilka razy więcej niż taka sama postać
-// narysowana przez gracza.
+// Masa i cechy biorą się z obrysu części, a nie z ilości tuszu: na obrazku jedna część bywa narysowana kilka razy gęściej niż
+// reszta i to ona, a nie proporcje, decydowałaby o tym, jak zawodnik walczy.
 // Moduł jest duży (dane), więc strona wczytuje go przez import() dopiero wtedy, gdy gracz ma wybrać zawodnika.
 // Czyste funkcje bez DOM; parametry w fight-config.js.
 
 import { FIGHT_CONFIG } from './fight-config.js';
 import { frameOf } from './fighter-parser.js';
+import { strikingParts, withTraits } from './fighter-traits.js';
 import { coverPoints, createPinner } from './ink-pins.js';
 import { ROSTER_DATA } from './roster-data.js';
 
@@ -91,8 +92,10 @@ export function buildFighter({ name, size, chains, eyes }, config = FIGHT_CONFIG
       eyes: looks,
     };
   });
-  // Narzędzie odbija obrazki tak, żeby każdy gotowy zawodnik patrzył w prawo.
-  return { name, size, mass, scale: 1, origin: { x: 0, y: 0 }, facing: 1, chains: centered(parts, mass) };
+  const facing = 1; // narzędzie odbija obrazki tak, żeby każdy gotowy zawodnik patrzył w prawo
+  const striking = strikingParts(parts, facing);
+  const armed = centered(parts, mass).map((chain, index) => ({ ...chain, strikes: striking[index] }));
+  return withTraits({ name, size, scale: 1, origin: { x: 0, y: 0 }, facing, chains: armed }, config);
 }
 
 /** Masa węzłów z obrysu części: dwa boki odcinków i półkola na końcach, w jednostkach masy z rysunku (fight-config.js). */

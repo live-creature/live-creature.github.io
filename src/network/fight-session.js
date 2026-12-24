@@ -275,6 +275,7 @@ export function createGuestFightSession({ show, onRefused, openArena }) {
   /** @type {ReturnType<typeof createGuestMatchLink> | null} */
   let match = null;
   let leftNumber = 0; // mecz, z którego gość wyszedł; 0 — z żadnego
+  let isHidden = false; // czy karta gościa jest zakryta (setHidden)
   let ownName = null; // gotowy zawodnik, którym gość jest gotowy; null — własny rysunek
 
   // W trakcie meczu gotowość znaczy „Jeszcze raz”: gość, który wrócił po zerwaniu, podaje to, co host już wie.
@@ -326,6 +327,7 @@ export function createGuestFightSession({ show, onRefused, openArena }) {
       closeMatch();
       lobby.update({ ready: false, opponent: 'drawing' });
       match = createGuestMatchLink({ number: message.number, openArena, network: () => network.current, onExit: leaveMatch });
+      if (isHidden) match.sendAway(true);
       if (isFree) match.open();
     }
     match.hear(message);
@@ -361,6 +363,8 @@ export function createGuestFightSession({ show, onRefused, openArena }) {
       else match?.loseHost();
     } else {
       lobby.update({ opponent: 'drawing' });
+      // Przed gotowością, bo to ona wznawia mecz: host ma już wiedzieć, że gość go nie widzi.
+      if (isHidden) match?.sendAway(true);
       sendReady();
     }
   }
@@ -396,6 +400,17 @@ export function createGuestFightSession({ show, onRefused, openArena }) {
     setFree(free) {
       isFree = free;
       if (free) match?.open();
+    },
+
+    /**
+     * Karta gościa zakryta albo odsłonięta. W tle połączenie działa dalej, więc bez tej wiadomości przeciwnik biłby
+     * kogoś, kto odebrał telefon.
+     * @param {boolean} hidden
+     */
+    setHidden(hidden) {
+      if (hidden === isHidden) return;
+      isHidden = hidden;
+      match?.sendAway(hidden);
     },
 
     // Jak u hosta: „Wstecz” w trakcie meczu to wyjście, a nie zerwanie, na którego koniec warto czekać.

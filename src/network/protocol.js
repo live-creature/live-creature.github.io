@@ -435,6 +435,8 @@ const MESSAGE_TYPES = Object.freeze({
   intent: { from: GUEST, fields: { number: fightNumberField, intent: intentField, seenAt: timeField } },
   // Gość wychodzi z meczu. Osobno, bo `ready: false` wysyła też jego odświeżona strona, a ona meczu nie kończy.
   'fight-leave': { from: GUEST, fields: { number: fightNumberField } },
+  // Karta gościa zakryta albo znowu widoczna (E18-04): kto nie widzi areny, nie ma zbierać ciosów.
+  'fight-away': { from: GUEST, fields: { number: fightNumberField, away: flagField } },
 });
 
 const typeSpec = (type) => (typeof type === 'string' && Object.hasOwn(MESSAGE_TYPES, type) ? MESSAGE_TYPES[type] : null);

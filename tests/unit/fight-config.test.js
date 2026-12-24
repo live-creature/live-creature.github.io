@@ -48,12 +48,25 @@ test('kolory graczy: po jednym na miejsce startu, czytelne na papierze i na ciem
 test('ciosy: próg powyżej słabego stuknięcia, a poniżej zwykłego; runda to kilka ciosów, nie jeden i nie dwadzieścia', () => {
   const { hits, controls } = FIGHT_CONFIG;
   assert.ok(hits.minSpeed > 0.3 && hits.minSpeed < 0.8);
-  assert.ok(hits.headFactor >= 1 && hits.dashFactor >= 1);
+  assert.ok(hits.headFactor >= hits.strikingHeadFactor && hits.strikingHeadFactor >= 1 && hits.dashFactor >= 1);
   assert.ok(hits.maxDamage > 0 && hits.maxDamage <= 0.5, 'żaden cios nie zabiera więcej niż pół życia');
   const dash = hits.damagePerSpeed * controls.dash.maxSpeed * hits.dashFactor;
   assert.ok(dash > 0.1 && dash < 0.35, `pełna szarża zabiera ${dash}`);
   assert.ok(dash * hits.headFactor <= hits.maxDamage, 'zwykła szarża w głowę nie dochodzi do granicy');
   assert.ok(controls.strikeShare > controls.energy.weakPush && controls.strikeShare <= 1, 'stuknięcie bez energii nie jest uderzeniem');
+});
+
+test('cechy: pasek ma zakres, a żadna z nich nie robi z zawodnika innej postaci niż przeciętna', () => {
+  const { full, reach, power, spread } = FIGHT_CONFIG.traits;
+  assert.deepEqual(Object.keys(full).sort(), ['jump', 'sight', 'weight']);
+  assert.ok(Object.values(full).every((share) => share > 0 && share < 1) && reach[0] < reach[1]);
+  assert.ok(Math.abs(power.short + power.tall + power.thick - 1) < 1e-9, 'trzy źródła siły składają się na cały pasek');
+  assert.ok(power.height[0] < power.height[1] && power.thickness > 0);
+  for (const effect of ['damage', 'mass', 'hurt', 'spring', 'rest', 'parry']) assert.ok(Math.abs(spread[effect]) <= 0.5, effect);
+  // Najdłuższe okno parowania ma dalej być krótsze niż jego przerwa. Mocniejszych ciosów niż maxDamage nie ma przy żadnych cechach.
+  const { parryS, recoverS } = FIGHT_CONFIG.controls.guard;
+  assert.ok(parryS * (1 + spread.parry) < recoverS);
+  assert.ok(parryS * (1 - spread.parry) >= 0.1, 'najkrótsze okno da się jeszcze trafić');
 });
 
 test('mecz: runda dłuższa niż kilka szarż, a odliczanie i wynik dłuższe niż klatka i okno korekty', () => {

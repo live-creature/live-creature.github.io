@@ -60,6 +60,18 @@ function openOverLobby(root, view, onExit, open) {
 }
 
 /**
+ * Mówi sesji, czy kartę tej strony widać: zakryta wstrzymuje mecz u obu (§1.2).
+ * @param {{ setHidden: (hidden: boolean) => void }} session
+ * @returns {() => void} koniec
+ */
+function followVisibility(session) {
+  const follow = () => session.setHidden(document.visibilityState === 'hidden');
+  document.addEventListener('visibilitychange', follow);
+  follow();
+  return () => document.removeEventListener('visibilitychange', follow);
+}
+
+/**
  * Okno „kim gram” (fighter-pick.js), wczytywane dopiero po pierwszym „Gotowy”.
  * @param {HTMLElement} root
  * @param {{ drawing: object, ink: string, onFailed: (error: Error) => void }} options ink — kolor gracza na arenie
@@ -175,9 +187,7 @@ export function openHost(root, { storage, sound }) {
     },
     clock: pageClock(),
   });
-  const followVisibility = () => session.setHidden(document.visibilityState === 'hidden');
-  document.addEventListener('visibilitychange', followVisibility);
-  followVisibility();
+  const stopFollowing = followVisibility(session);
   return {
     drawing: guestFighter,
     attach: session.attach,
@@ -190,7 +200,7 @@ export function openHost(root, { storage, sound }) {
     stop: session.destroy,
     destroy() {
       isClosed = true;
-      document.removeEventListener('visibilitychange', followVisibility);
+      stopFollowing();
       botFight?.destroy();
       pick.destroy();
       kept.destroy();
@@ -257,6 +267,7 @@ export function openGuest(root, { roomCode, storage, sound }) {
     })
     .catch((error) => logger.error('fight', error))
     .finally(() => session.setFree(true));
+  const stopFollowing = followVisibility(session);
   return {
     drawing,
     attach: session.attach,
@@ -266,6 +277,7 @@ export function openGuest(root, { roomCode, storage, sound }) {
     stop: session.destroy,
     destroy() {
       isClosed = true;
+      stopFollowing();
       pick.destroy();
       kept.destroy();
       view.destroy();

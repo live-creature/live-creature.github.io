@@ -80,6 +80,8 @@ export function createFightPoseCapture(match) {
 export function packFightEvent(event) {
   const packed = { ...event };
   for (const [key, scale] of Object.entries(EVENT_SCALES)) if (key in packed) packed[key] = round(packed[key], scale);
+  // Zero znaczy ostatni cios (K-6), więc resztka życia nie może się do niego zaokrąglić.
+  if (event.life > 0) packed.life = Math.max(packed.life, 1 / EVENT_SCALES.life);
   return packed;
 }
 

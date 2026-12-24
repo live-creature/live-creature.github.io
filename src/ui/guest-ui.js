@@ -5,7 +5,9 @@
 // „Rysuj dalej”, który wraca do kartki. Lustrem zarządza play-mode.js — widok daje mu kontener i mówi, kiedy
 // lustro widać. Gdy host odda stery (E6-07, D-21), przy lustrze pojawiają się przyciski zachowań
 // i szturchnięcia (na telefonie w panelu wysuwanym z lewej, E8-03), a widok zgłasza stuknięcia i palec
-// na lustrze — co z nich idzie do hosta, decyduje play-mode.js.
+// na lustrze — co z nich idzie do hosta, decyduje play-mode.js. Lustro jest na telefonie zawsze w poziomie (E18-05, D-38):
+// w pionie stoi w jego miejscu prośba o obrót, a w poziomie lustro ma cały ekran (klasa guest--live, guest.css). Kartka
+// działa w obu orientacjach.
 
 import { APP_CONFIG } from '../config/app-config.js';
 import { hasEyes } from '../drawing/eye-marks.js';
@@ -13,9 +15,11 @@ import { isInk } from '../drawing/ink.js';
 import { t } from '../i18n/i18n.js';
 import { logger } from '../utils/logger.js';
 import { createDrawer } from './drawer.js';
+import { createLandscape } from './landscape.js';
 import { behaviorLabel, createModeButton, POKE_MODES, pressMode } from './mode-buttons.js';
 import { createMuteButton } from './mute-button.js';
 import { createPartPalette } from './part-palette.js';
+import { createRotatePrompt } from './rotate-prompt.js';
 import { createSheet } from './sheet-ui.js';
 import { createNotice, createStatusIndicator } from './status-ui.js';
 
@@ -217,11 +221,15 @@ export function createGuestView(
   const setCreatureShown = (shown) => {
     if (shown === creatureShown) return;
     creatureShown = shown;
+    // Kartka działa w obu orientacjach, więc „Rysuj dalej” oddaje telefonowi obrót i pełny ekran z prośby o obrót.
+    if (!shown) landscape.release();
     const focused = document.activeElement;
     sheet.setVisible(!shown);
     palette.element.hidden = shown;
     view.classList.toggle('guest--sheet', !shown);
+    view.classList.toggle('guest--live', shown);
     creatureMount.hidden = !shown;
+    rotatePrompt.hidden = !shown;
     drawButton.hidden = !shown;
     showSteer();
     keepFocus(focused);
@@ -266,6 +274,11 @@ export function createGuestView(
     choices: '.mode-button',
   });
   stage.after(drawer.handle);
+  // Prośba o obrót telefonu (E18-05) leży na lustrze i jego uchwycie; „Rysuj dalej” zostaje pod ręką.
+  const landscape = createLandscape();
+  const rotatePrompt = createRotatePrompt({ className: 'rotate--creature', text: t('rotate.creature'), landscape });
+  rotatePrompt.hidden = true;
+  drawer.handle.after(rotatePrompt);
   let steerGranted = false;
   function showSteer() {
     const visible = steerGranted && creatureShown;
@@ -342,8 +355,8 @@ export function createGuestView(
       creatureMount.removeEventListener('touchstart', preventDefault);
       document.removeEventListener('fullscreenchange', showFullscreen);
       mute?.destroy();
-      // Pełny ekran należy do widoku gościa — następny ekran zaczyna w zwykłym oknie.
-      if (document.fullscreenElement) document.exitFullscreen().catch(fullscreenFailed);
+      // Pełny ekran — z prośby o obrót albo z przycisku — należy do widoku gościa: następny ekran zaczyna w zwykłym oknie.
+      if (!landscape.release() && document.fullscreenElement) document.exitFullscreen().catch(fullscreenFailed);
       clearTimeout(eyesTimer);
       unsubscribe();
       sheet.destroy();

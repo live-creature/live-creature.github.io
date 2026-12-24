@@ -70,7 +70,7 @@ export const APP_CONFIG = Object.freeze({
   // Tusz na całego zawodnika (D-27, E15-03), wspólny dla obu graczy: suma długości kresek w jednostkach rysunku
   // (drawing/ink.js). Mieszczą się w nim wszystkie rysunki testowe walki, także powiększone na całą kartkę telefonu
   // (najwięcej, 5900, bierze postać o czterech rękach i czterech nogach), a na zamalowanie dużej postaci nie starcza —
-  // trzeba wybrać, co ma być duże. Wyważenie z cechami: E18.
+  // trzeba wybrać, co ma być duże.
   fighterInkLimit: 6000,
   // Rola kreski, która nie jest tuszem, tylko wskazuje miejsce gotowego oka (D-34): stuknięcie — miejsce, kółko —
   // także wielkość. Własne oko gracza to zwykła kreska z rolą `eye`.

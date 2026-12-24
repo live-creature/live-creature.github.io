@@ -36,6 +36,7 @@
 import { createEnergy } from '../creature/creature.js';
 import { logger } from '../utils/logger.js';
 import { FIGHT_CONFIG } from './fight-config.js';
+import { factorOf } from './fighter-traits.js';
 
 // Naciąg krótszy od minPull najwyżej o tyle (część minPull) liczy się jak najkrótszy. Gość mierzy go od środka zawodnika
 // na swoim obrazie, a host od tego samego środka ze śladu póz (pose-trail.js), i te miejsca różnią się o ułamek procenta:
@@ -116,7 +117,7 @@ export function tapPower(heldS, config = FIGHT_CONFIG) {
  *   seen — ciało, które gość widział, gdy stukał albo celował (null — bieżące); step — upływ jednego kroku symulacji,
  *   przed krokiem ciała; foeSide — po której stronie jest przeciwnik dotknięty w poprzednim kroku (−1 albo 1), 0 — bez
  *   dotknięcia; striking — czy część o tym numerze (K-5) jest teraz uderzająca: przez chwilę po stuknięciu
- *   i szarży każda ręka i noga, chyba że zabrakło na nie energii (strikeShare); attack — numer ostatniego uderzenia od
+ *   i szarży każda, która zadaje ciosy (strikes w K-5), chyba że zabrakło na nie energii (strikeShare); attack — numer ostatniego uderzenia od
  *   resetu (0 — jeszcze żadnego): jedno działanie zadaje najwyżej jeden cios; dashing — czy zawodnik jest w szarży; dashWait — ile przerwy po szarży zostało: 1 tuż po wystrzale,
  *   0 — szarża gotowa; guard — stan obrony: okno parowania, blok albo nic; guardReady — czy naciśnięcie zostałoby teraz przyjęte (po
  *   przerwie, z energią), nie licząc ogłuszenia; guardWait — ile przerwy po nietrafionej
@@ -127,9 +128,12 @@ export function tapPower(heldS, config = FIGHT_CONFIG) {
 export function createControls(fighter, body, config = FIGHT_CONFIG) {
   const { tap, dash, guard, walk, strikeShare } = config.controls;
   // Koszty działań są częściami pełnej energii, więc zwykłe pchnięcie mechanizmu to cała energia.
-  const energy = createEnergy({ ...config.controls.energy, pushCost: 1 });
+  const { groundRate, ...energyRules } = config.controls.energy;
+  const energy = createEnergy({ ...energyRules, groundRate: groundRate * factorOf(fighter.traits, 'rest', config), pushCost: 1 });
   const stepS = body.stepMs / 1000;
   const reach = tap.reach * fighter.size;
+  const spring = factorOf(fighter.traits, 'spring', config);
+  const parryS = guard.parryS * factorOf(fighter.traits, 'parry', config);
   const aim = { x: 0, y: -1 };
   const shot = { x: 0, y: 0, power: 0, cost: 0 };
   let time = 0;
@@ -185,7 +189,7 @@ export function createControls(fighter, body, config = FIGHT_CONFIG) {
     energy.spend(true, guard.parryCost);
     guardHeld = true;
     parriedNow = hasParried;
-    parryUntil = Math.min(time, seenAt) + guard.parryS; // naciśnięcie nie jest z przyszłości, choćby zegar gościa się mylił
+    parryUntil = Math.min(time, seenAt) + parryS; // naciśnięcie nie jest z przyszłości, choćby zegar gościa się mylił
     dropStrikes(); // obrona w locie kończy szarżę jako atak: lot zostaje, cios nie
     return true;
   }
@@ -217,7 +221,7 @@ export function createControls(fighter, body, config = FIGHT_CONFIG) {
     const distance = Math.hypot(dx, dy);
     aim.x = distance > 1e-6 * fighter.size ? dx / distance : 0;
     aim.y = distance > 1e-6 * fighter.size ? dy / distance : -1;
-    const strength = tap.minStrength + (tap.maxStrength - tap.minStrength) * power;
+    const strength = spring * (tap.minStrength + (tap.maxStrength - tap.minStrength) * power);
     const cost = tap.minCost + (tap.maxCost - tap.minCost) * power;
     // Chybione stuknięcie nic nie kosztuje, więc płaci się dopiero po trafieniu.
     const grounded = body.grounded();

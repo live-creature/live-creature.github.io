@@ -4,12 +4,14 @@
 
 import { createPortrait } from '../fight/fighter-portrait.js';
 import { ROSTER_NAMES } from '../fight/roster-names.js';
+import { rosterFighter } from '../fight/roster.js';
 import { openFighterPick } from '../ui/fighter-pick-ui.js';
 import { DRAWN, drawnFighter, readyCards, readyPortrait } from './fighter-cards.js';
 
 /**
- * @typedef {{ name: string | null, draw: import('../ui/fighter-pick-ui.js').Draw | null }} Picked name, draw — gotowy
- *   zawodnik i jego obrazek; null — własny rysunek, który i tak jest na kartce
+ * @typedef {{ name: string | null, draw: import('../ui/fighter-pick-ui.js').Draw | null,
+ *   traits: import('../fight/fighter-traits.js').Traits | null }} Picked name, draw, traits — gotowy zawodnik, jego obrazek
+ *   i cechy; null — własny rysunek, który i tak jest na kartce
  */
 
 /**
@@ -42,9 +44,9 @@ export function createFighterPick(root, { drawing, ink }) {
       dialog = null;
       if (answer === null) return null;
       prefersReady = answer.own !== DRAWN;
-      if (!prefersReady) return { name: null, draw: null };
+      if (!prefersReady) return { name: null, draw: null, traits: null };
       lastReady = answer.own;
-      return { name: lastReady, draw: readyPortrait(lastReady, ink) };
+      return { name: lastReady, draw: readyPortrait(lastReady, ink), traits: rosterFighter(lastReady).traits };
     },
     destroy() {
       unsubscribe();

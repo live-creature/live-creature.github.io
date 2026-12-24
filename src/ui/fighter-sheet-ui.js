@@ -1,8 +1,8 @@
 // Kartka zawodnika (E15-02): wspólna kartka z narzędziami (sheet-ui.js), paleta części, manekin na pustej kartce,
-// limit tuszu z miernikiem (E15-03), podgląd — szkielet, który silnik widzi w rysunku, oraz jedno zdanie, co dorysować
-// albo połączyć — i „Gotowy” (E15-05), który pyta, kim gram — rysunkiem czy gotowym zawodnikiem (E17-05) — i kartkę
-// blokuje. Podgląd i okno wyboru dają funkcje z zewnątrz, bo ui/ nie zna fight/ (§3.3); tu jest tylko to, kiedy je wołać
-// i jak pokazać wynik.
+// limit tuszu z miernikiem (E15-03), podgląd — szkielet, który silnik widzi w rysunku, paski cech z jego proporcji
+// (E18-01) oraz jedno zdanie, co dorysować albo połączyć — i „Gotowy” (E15-05), który pyta, kim gram — rysunkiem czy
+// gotowym zawodnikiem (E17-05) — i kartkę blokuje. Podgląd i okno wyboru dają funkcje z zewnątrz, bo ui/ nie zna fight/
+// (§3.3); tu jest tylko to, kiedy je wołać i jak pokazać wynik.
 
 import { APP_CONFIG } from '../config/app-config.js';
 import { applySheetTransform, drawStroke } from '../drawing/canvas.js';
@@ -13,6 +13,7 @@ import { drawFighterGuide } from './fighter-guide.js';
 import { createInkMeter } from './ink-meter.js';
 import { createPartPalette } from './part-palette.js';
 import { createSheet } from './sheet-ui.js';
+import { createTraitBars } from './trait-bars.js';
 
 const { eyeSpotRole, fighterPartColors } = APP_CONFIG;
 // Część (rola kreski K-1) → nazwa w palecie, w kolejności przycisków.
@@ -68,12 +69,13 @@ const drawBelowMessage = (draw) => (ctx, { width, height }) => {
 };
 
 /**
- * Wybór gracza: name i draw — gotowy zawodnik i jego obrazek na kartkę; null — własny rysunek.
- * @typedef {{ name: string | null, draw: ((ctx: CanvasRenderingContext2D, size: { width: number, height: number }) => void) | null }} Picked
+ * Wybór gracza: name, draw i traits — gotowy zawodnik, jego obrazek na kartkę i cechy; null — własny rysunek.
+ * @typedef {{ name: string | null, draw: ((ctx: CanvasRenderingContext2D, size: { width: number, height: number }) => void) | null,
+ *   traits: Readonly<Record<string, number>> | null }} Picked
  */
 
 /**
- * Wstawia kartkę z paletą i miernikiem tuszu do widoku, który jest już na stronie. Bez wybranej części kartka nie rysuje:
+ * Wstawia kartkę z paletą, miernikiem tuszu i paskami cech do widoku, który jest już na stronie. Bez wybranej części kartka nie rysuje:
  * mówi, że trzeba ją wybrać, i zwraca uwagę na paletę; bez tuszu mówi, jak go odzyskać. Wybór części w trakcie ścierania
  * wraca do pióra — kto wybiera część, chce ją rysować. „Gotowy” działa zawsze, bo gotowym zawodnikiem da się grać bez
  * rysunku, a wyróżnia się dopiero wtedy, gdy z rysunku powstaje zawodnik.
@@ -85,13 +87,14 @@ const drawBelowMessage = (draw) => (ctx, { width, height }) => {
  *   preview: (snapshot: object) => {
  *     advice: { type: string, part: string | null } | null,
  *     strokes: number[],
+ *     traits: Readonly<Record<string, number>> | null,
  *     draw: (ctx: CanvasRenderingContext2D, size: { width: number, height: number }, style: { paper: string }) => void,
  *   },
  *   loadPick: () => Promise<((missing: string) => Promise<Picked | null>) | null>,
  *   onReady: (ready: boolean, name: string | null) => void,
- * }} options stage, tools — scena i pasek narzędzi widoku (createSheet); miernik i paleta stają w widoku zaraz za sceną,
- *   a „Gotowy” na końcu paska; preview — co silnik rozumie z migawki rysunku (K-1): wskazówka albo null, numery kresek,
- *   których dotyczy, i rysowanie szkieletu; loadPick — wczytuje okno wyboru zawodnika (null — nie da się go otworzyć):
+ * }} options stage, tools — scena i pasek narzędzi widoku (createSheet); miernik, cechy i paleta stają w widoku zaraz za
+ *   sceną, a „Gotowy” na końcu paska; preview — co silnik rozumie z migawki rysunku (K-1): wskazówka albo null, numery
+ *   kresek, których dotyczy, cechy (null — nie ma kręgosłupa) i rysowanie szkieletu; loadPick — wczytuje okno wyboru zawodnika (null — nie da się go otworzyć):
  *   missing to zdanie, czego brakuje rysunkowi, gdyby nie dało się nim walczyć, a null w odpowiedzi — rezygnacja;
  *   onReady — gracz potwierdził gotowość (name — gotowy zawodnik, null — rysunek) albo ją cofnął: kartka zmieni się
  *   dopiero po showLobby
@@ -113,7 +116,7 @@ export function createFighterSheet({ view, stage, tools, drawing, preview, loadP
     return t(ADVICE[part === null ? type : `${type} ${part}`]);
   };
   let lobby = { ready: false, opponent: 'absent' };
-  let picked = { name: null, draw: null }; // ostatni potwierdzony wybór
+  let picked = { name: null, draw: null, traits: null }; // ostatni potwierdzony wybór
 
   // Tusz przerwał kreskę albo nie pozwolił jej zacząć. Mówi o tym zdanie zamiast wskazówki, dopóki gracz czegoś nie
   // zetrze ani nie cofnie: bez tego żadnej wskazówki i tak nie da się wykonać.
@@ -131,6 +134,7 @@ export function createFighterSheet({ view, stage, tools, drawing, preview, loadP
   };
 
   const meter = createInkMeter();
+  const bars = createTraitBars({ colors: fighterPartColors });
   const pen = createInkPen(drawing, {
     limit: APP_CONFIG.fighterInkLimit,
     onLevel: meter.show,
@@ -152,10 +156,10 @@ export function createFighterSheet({ view, stage, tools, drawing, preview, loadP
     },
   });
   // Za sceną, a przed piórami — w takiej kolejności gracz z niej korzysta i czyta ją czytnik ekranu. Przed kartką,
-  // bo miernik z paletą zmniejszają scenę, a kartka mierzy ją od razu.
+  // bo miernik, cechy i paleta zmniejszają scenę, a kartka mierzy ją od razu.
   const supplies = document.createElement('div');
   supplies.className = 'supplies';
-  supplies.append(meter.element, palette.element);
+  supplies.append(meter.element, bars.element, palette.element);
   stage.after(supplies);
   // Kto nie chce rysować, nie domyśli się, że gotowi zawodnicy są pod „Ready”, więc pusta kartka mówi o nich sama.
   const pickButton = document.createElement('button');
@@ -214,6 +218,7 @@ export function createFighterSheet({ view, stage, tools, drawing, preview, loadP
   // zmiana gotowości go nie powtarza.
   const showPreview = () => {
     readyButton.classList.toggle('button--primary', !lobby.ready && shown !== null && shown.advice === null);
+    bars.show((lobby.ready ? picked.traits : null) ?? shown?.traits ?? null);
     showMessage();
     sheet.requestRedraw();
   };

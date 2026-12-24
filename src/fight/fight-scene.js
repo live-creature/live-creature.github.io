@@ -9,7 +9,7 @@
 // ładowania stuknięcia przy palcu (E13-05): wejście podaje miejsce i chwilę naciśnięcia, a siłę liczy krzywa
 // sterowania. Obręcz obrony wokół zawodnika scena bierze wprost ze stanu jego sterowania, a ślad ciosu i parowania — ze
 // zdarzeń świata (K-6). Ślad gaśnie na zegarze ekranu, a nie gry: po ciosie walka na chwilę staje i właśnie wtedy ma
-// być widać, gdzie trafił.
+// być widać, gdzie trafił. Z ciosu lecą też krople tuszu (ink-splash.js, E18-03), a ostatni cios wstrząsa całym obrazem.
 // Postacie rysuje skóra zawodnika (fighter-skin.js) rendererem stworka, więc kreski i oczy wyglądają jak w Zabawie.
 // Na arenie każdy zawodnik ma kolor swojego gracza (E14-01), a w tym kolorze także obręcz obrony i linię celowania.
 // Oczy śledzą przeciwnika (D-39) tym samym wzrokiem co w Zabawie (gaze.js); ogłuszony i sam na arenie rozgląda się bez celu.
@@ -27,6 +27,7 @@ import { dashVelocity, tapPower } from './controls.js';
 import { FIGHT_CONFIG } from './fight-config.js';
 import { createFighterSkin } from './fighter-skin.js';
 import { drawXray } from './fighter-xray.js';
+import { createInkSplash } from './ink-splash.js';
 
 /**
  * Tworzy scenę w kontenerze (rozmiar z CSS strony). Etykietę dla czytnika ekranu daje kontener widoku.
@@ -61,6 +62,8 @@ export function createFightScene(container, { config = FIGHT_CONFIG, onFrame = (
   };
   // Kolory graczy jako gotowe style dla renderera — raz, nie w klatce.
   const inks = config.scene.fighterInks.map((color) => ({ color }));
+  // Wstrząs przesuwa samo płótno, a nie rysunek: przeglądarka robi to bez przerysowania, więc nic nie kosztuje klatki.
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   /**
    * @type {Array<{ fighter: object, skin: object, renderer: object, ink: { color: string }, holes: boolean, gaze: object }>}
    *   postacie na scenie; ink — styl atramentu tej postaci, holes — ma gotowe oczy, czyli otwory w tuszu, gaze — wzrok
@@ -87,12 +90,16 @@ export function createFightScene(container, { config = FIGHT_CONFIG, onFrame = (
   // Ślady ciosów: stała pula, najstarszy ustępuje nowemu. Obaj trafiają się naraz, więc bywa ich kilka.
   const impacts = Array.from({ length: 4 }, () => ({ x: 0, y: 0, reach: 0, since: -Infinity, color: '', isParry: false }));
   let nextImpact = 0;
+  let splash = null; // krople i plamy tuszu na arenie
   let stopListening = null; // wypisanie się ze zdarzeń oglądanego świata
 
   const canvas = createCanvas(container, {
     draw(ctx, size) {
       if (frame === null) return;
-      if (world !== null) drawPlatform(ctx, size);
+      if (world !== null) {
+        drawPlatform(ctx, size);
+        drawInk(ctx, size, splash.drawStains);
+      }
       const inkAlpha = xray ? config.scene.inkUnderXray : 1;
       for (let i = 0; i < actors.length; i += 1) {
         const { fighter, skin, renderer, holes } = actors[i];
@@ -109,6 +116,7 @@ export function createFightScene(container, { config = FIGHT_CONFIG, onFrame = (
         ctx.restore();
       }
       if (world === null) return;
+      drawInk(ctx, size, splash.drawDrops);
       drawGuards(ctx, size);
       drawImpacts(ctx, size);
       if (aiming) drawAim(ctx, size);
@@ -238,10 +246,34 @@ export function createFightScene(container, { config = FIGHT_CONFIG, onFrame = (
     }
   }
 
-  /** Zapamiętuje ślad ciosu albo parowania do pokazania od bieżącej klatki. */
+  /** Tusz wybity ciosami: plamy pod zawodnikami albo krople nad nimi, w kolorach graczy. */
+  function drawInk(ctx, size, paint) {
+    enterArena(ctx, size);
+    paint(ctx, config.scene.fighterInks);
+    ctx.restore();
+  }
+
+  /** Wstrząs obrazu od uderzenia: drgania gasną, pierwsze odchylenie jest w stronę ciosu. */
+  function shake(side) {
+    if (reducedMotion.matches) return;
+    const { x, y, swings, lifeS } = config.scene.shake;
+    const frames = Array.from({ length: swings + 1 }, (_, i) => {
+      const reach = 100 * (1 - i / swings) ** 2 * (i % 2 === 0 ? 1 : -1);
+      return { transform: `translate(${side * x * reach}%, ${y * reach}%)` };
+    });
+    canvas.canvas.animate(frames, { duration: 1000 * lifeS });
+  }
+
+  /** Skutki zdarzenia na ekranie od bieżącej klatki: ślad ciosu albo parowania, tusz i wstrząs. */
   function markImpact(event) {
     if (event.type !== 'hit' && event.type !== 'parry') return;
     const isParry = event.type === 'parry';
+    if (!isParry) {
+      const [from, to] = [event.attacker, event.victim].map((index) => world.fighters[index].body.centerX());
+      const side = to >= from ? 1 : -1;
+      splash.burst(event, side);
+      if (event.life === 0) shake(side);
+    }
     const { reach, perDamage, parryReach } = config.scene.impact;
     const { fighter } = actors[event.attacker];
     const mark = impacts[nextImpact];
@@ -326,6 +358,7 @@ export function createFightScene(container, { config = FIGHT_CONFIG, onFrame = (
     const current = world;
     current.update(elapsed);
     if (world !== current) return; // słuchacz zdarzenia przełączył widok albo zniszczył scenę
+    splash.step(world.shownTime());
     for (let i = 0; i < actors.length; i += 1) {
       world.show(i, actors[i].skin);
       actors[i].skin.pose();
@@ -343,6 +376,7 @@ export function createFightScene(container, { config = FIGHT_CONFIG, onFrame = (
     stopListening?.();
     stopListening = null;
     for (const mark of impacts) mark.since = -Infinity;
+    splash = null;
     world = null;
     actors = [];
     frame = null;
@@ -366,6 +400,7 @@ export function createFightScene(container, { config = FIGHT_CONFIG, onFrame = (
       clear();
       world = next;
       frame = world.arena.view;
+      splash = createInkSplash(world.arena, { config });
       actors = world.fighters.map(({ fighter }, i) => actorOf(fighter, createFighterSkin(fighter, { minLine: fighter.name === undefined ? config.scene.minLine : 0 }), inks[i % inks.length]));
       stopListening = world.subscribe(markImpact);
       frameRequest = requestAnimationFrame(runFrame);

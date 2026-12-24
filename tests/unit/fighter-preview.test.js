@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { APP_CONFIG } from '../../src/config/app-config.js';
 import { FIGHT_CONFIG } from '../../src/fight/fight-config.js';
+import { parseFighter } from '../../src/fight/fighter-parser.js';
 import { previewFighter } from '../../src/fight/fighter-preview.js';
 import { drawingOf, FIGHTER_DRAWINGS, line, oval } from '../../src/fight/fighter-drawings.js';
 
@@ -30,6 +31,14 @@ test('kreski do pokazania: obie luźne ręce przy jednym zdaniu, ale nie kreski 
   const eye = ['eye', [150, 200]];
   assert.deepEqual(adviceOf(SPINE, HEAD, LEG, ...LOOSE_ARMS, eye), ['detached arm', [3, 4]]);
   assert.deepEqual(adviceOf(SPINE, HEAD, LEG, eye), ['detached eye', [3]]);
+});
+
+test('cechy (E18-01): od kręgosłupa, z tego, co już jest narysowane; całej postaci — te same, z którymi walczy', () => {
+  const traitsOf = (drawing) => previewFighter(drawing).traits;
+  assert.equal(traitsOf(drawingOf(HEAD)), null, 'bez kręgosłupa nie ma z czego');
+  assert.deepEqual({ ...traitsOf(drawingOf(SPINE)) }, { reach: 0, power: 0, weight: 1, jump: 0, sight: 0 });
+  assert.ok(traitsOf(drawingOf(SPINE, HEAD)).sight > 0);
+  assert.deepEqual(traitsOf(FIGHTER_DRAWINGS.squat), parseFighter(FIGHTER_DRAWINGS.squat).fighter.traits);
 });
 
 /** Atrapa kontekstu: koła i łamane we współrzędnych obszaru, po przesunięciach i skalach. */

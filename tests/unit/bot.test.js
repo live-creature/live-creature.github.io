@@ -220,10 +220,14 @@ test('zepchnięty za krawędź wraca: po czasie reakcji szarżuje do góry i do 
 });
 
 test('kto leży na przeciwniku, sam z niego schodzi', () => {
-  const { me, other, run } = setup({ level: 'easy', config: tuned('easy', { thinkS: [0.2, 0.4] }) });
-  me.body.place(other.body.centerX(), -1.1 * SIZE);
-  run(8);
-  assert.equal(me.body.grounded(), true);
+  for (let seed = 1; seed <= 4; seed += 1) {
+    const { me, other, run } = setup({ level: 'easy', seed, config: tuned('easy', { thinkS: [0.2, 0.4] }) });
+    me.body.place(other.body.centerX(), -1.1 * SIZE);
+    run(0.5);
+    assert.equal(me.body.grounded(), false, 'leży na przeciwniku');
+    run(3.5, () => me.body.grounded());
+    assert.equal(me.body.grounded(), true, `ziarno ${seed}`);
+  }
 });
 
 test('w meczu: pierwszy ruch rundy idzie na przeciwnika, bo ruchy odrzucone w odliczaniu nie liczą się jako chybione', () => {
