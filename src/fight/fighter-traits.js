@@ -64,9 +64,10 @@ export function strikingParts(chains, facing) {
  *   radii: number[], masses: number[], axis: { length: number } }> }} Figure
  * @param {Figure} figure opis K-5 z masami prosto z tuszu
  * @param {typeof FIGHT_CONFIG} [config]
+ * @param {Partial<Traits>} [boost] dodatek do cech gotowego zawodnika (roster.js); narysowany go nie ma
  * @returns {Figure & { mass: number, traits: Traits }} ten sam opis z masami przeliczonymi na wagę zawodnika
  */
-export function withTraits(figure, config = FIGHT_CONFIG) {
+export function withTraits(figure, config = FIGHT_CONFIG, boost = {}) {
   const { chains, size, facing } = figure;
   const { full, reach: reaches, power: sources } = config.traits;
   const bodily = chains.filter(({ role }) => role !== 'wing');
@@ -85,7 +86,9 @@ export function withTraits(figure, config = FIGHT_CONFIG) {
   const height = sum(bodily.flatMap(({ masses, nodes }) => masses.map((mass, i) => -mass * nodes[2 * i + 1]))) / all / size;
   const tall = clamp01((height - sources.height[0]) / (sources.height[1] - sources.height[0]));
   const power = strikers.length === 0 ? 0 : sources.thick * clamp01(thickness / sources.thickness) + sources.short * (1 - reach) + sources.tall * tall;
-  const traits = Object.freeze({ reach, power, ...Object.fromEntries(Object.entries(SOURCES).map(share)) });
+  const drawn = { reach, power, ...Object.fromEntries(Object.entries(SOURCES).map(share)) };
+  const boosted = Object.entries(drawn).map(([name, value]) => [name, clamp01(value + (boost[name] ?? 0))]);
+  const traits = Object.freeze(Object.fromEntries(boosted));
 
   const mass = config.body.figureMass * factorOf(traits, 'mass', config);
   const scale = mass / inkOf(chains);

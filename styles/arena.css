@@ -24,7 +24,8 @@
   touch-action: none;
 }
 
-/* Górny pas: wyjście, własne życie i energia, miejsce na podpisy z nakładki, życie przeciwnika, wyciszenie. */
+/* Górny pas: wyjście, własne życie i energia, miejsce na podpisy z nakładki, życie przeciwnika, wyciszenie, a pod nim na
+   komputerze pełny ekran. */
 .fight__hud {
   position: absolute;
   top: calc(var(--space-2) + var(--safe-top));
@@ -140,6 +141,12 @@
   display: none;
 }
 
+.fight__tools {
+  grid-column: 5;
+  display: grid;
+  gap: var(--space-2);
+}
+
 /* Małe przyciski na jasnym tle areny: 40 px, bo to najmniejszy wygodny cel dla palca (D-41). */
 .fight__tool {
   display: grid;
@@ -194,12 +201,7 @@
   color: var(--text);
 }
 
-/* Komputer: szarża i obrona na dole, pośrodku; pad telefonu stoi niżej, w tych samych klasach przycisków. */
-.pad--mouse .pad__stick,
-.pad--mouse .pad__button--jump {
-  display: none;
-}
-
+/* Komputer: szarża i obrona na dole, pośrodku, w kolejności klawiszy; pad telefonu stoi niżej, w tych samych klasach. */
 .pad--mouse .pad__buttons {
   right: 50%;
   bottom: calc(var(--space-3) + var(--safe-bottom));
@@ -209,11 +211,40 @@
 }
 
 .pad--mouse .pad__button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
   width: auto;
-  height: 48px;
+  height: 52px;
   min-width: 132px;
-  padding: 0 16px;
+  padding: 0 18px 0 10px;
   border-radius: 12px;
+  font-size: 15px;
+  text-align: left;
+}
+
+.pad--mouse :is(.pad__stick, .pad__button--jump) {
+  display: none;
+}
+
+.pad__button small {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* Znak klawisza jak na klawiaturze: grubszy dół to jego bok. Wciśnięty przycisk jest ciemny, a klawisz z nim. */
+.pad__key {
+  display: grid;
+  place-items: center;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 6px;
+  border: 2px solid currentColor;
+  border-bottom-width: 4px;
+  border-radius: 7px;
+  font: 800 16px/1 system-ui, sans-serif;
 }
 
 /* Prośba o obrót (D-36, wygląd w base.css): telefon trzymany pionowo nie pokazuje areny, bo byłaby paskiem na środku
@@ -239,6 +270,7 @@
   position: absolute;
   inset: 0;
   pointer-events: none; /* między drążkiem a przyciskami dotyk trafia w arenę */
+  touch-action: none; /* jak arena pod spodem: przez warstwę bez tej zasady Chrome bierze palec za przewijanie (E20-09) */
 }
 
 .pad__stick,

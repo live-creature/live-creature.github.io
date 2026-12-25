@@ -1,6 +1,6 @@
 {
   "signaling": true,
-  "prelude": "/* Oczy w Zabawie (E15-06, D-34): host to strona, a gość — ramka <iframe> na niej, jak w live-drawing.json. Oczy sprawdza się na obrazie: wzór otworów w tuszu to liczba zamkniętych pustych miejsc (wnętrze ciała, wnętrze własnego oka, otwór gotowego oka wokół źrenicy) — ta sama na kartce, w podglądzie hosta, u stworka i w lustrze, a przy mrugnięciu otwór gotowego oka znika na chwilę. */ window.GUEST_ID_KEY = 'live-creature.guestId'; window.q = (s) => document.querySelector(s); window.waitUntil = (check, what, ms = 12000) => new Promise((done, fail) => { const start = Date.now(); const tick = () => { let ok = false; try { ok = check(); } catch {} if (ok) done(Date.now() - start); else if (Date.now() - start > ms) fail(new Error('nie doczekałem się: ' + what)); else setTimeout(tick, 50); }; tick(); }); window.hostState = () => q('.host__status [role=status]')?.dataset.state; window.guestFrame = () => q('iframe[name=g1]'); window.guestDoc = () => guestFrame()?.contentDocument; window.guestState = () => guestDoc()?.querySelector('.guest__status [role=status]')?.dataset.state; window.openGuest = (code) => { sessionStorage.removeItem(GUEST_ID_KEY); sessionStorage.removeItem('live-creature.guestDrawing'); const f = document.createElement('iframe'); f.name = 'g1'; f.src = './?room=' + code + '&mode=play'; f.style.cssText = 'position:fixed;top:16px;right:16px;width:360px;height:620px;border:0;z-index:10;box-shadow:0 0 0 2px #556'; document.body.append(f); }; /* Porównanie kartek: obie zmniejszone do tej samej siatki (proporcje kartki hosta). Komórka wyraźnie z tuszem po jednej stronie i wyraźnie pusta po drugiej to różnica; krawędzie kresek (wygładzanie) się nie liczą. */ window.hostCanvas = () => q('.host__sheet canvas'); window.hostCanvas = () => q('.host__sheet canvas'); window.guestCanvas = () => guestDoc().querySelector('.guest__sheet canvas'); window.gq = (s) => guestDoc().querySelector(s); window.expect = (what, got, want) => { if (got !== want) throw new Error(what + ': ' + got + ' zamiast ' + want); }; window.pause = (ms) => new Promise((done) => setTimeout(done, ms)); window.creatureCanvas = () => q('.host__creature canvas'); window.mirrorCanvas = () => gq('.guest__creature canvas'); window.copyOf = (canvas) => { const t = document.createElement('canvas'); t.width = canvas.width; t.height = canvas.height; const g = t.getContext('2d', { willReadFrequently: true }); g.drawImage(canvas, 0, 0); return g.getImageData(0, 0, t.width, t.height); }; /* Kolor w punkcie kartki (ułamki) albo null, gdy widać papier. */ window.colorAt = (canvas, fx, fy) => { const { width, height, data } = copyOf(canvas); const i = 4 * (Math.round(fy * height) * width + Math.round(fx * width)); return data[i + 3] < 128 ? null : '#' + [0, 1, 2].map((k) => data[i + k].toString(16).padStart(2, '0')).join(''); }; /* Zamknięte puste miejsca w tuszu: spójne obszary bez tuszu, które nie dochodzą do brzegu płótna; najmniejsze (kilka pikseli) to szczeliny wygładzania. */ window.holeSizes = (canvas) => { const { width: w, height: h, data } = copyOf(canvas); const seen = new Uint8Array(w * h); const stack = []; const sizes = []; for (let start = 0; start < w * h; start += 1) { if (seen[start] || data[start * 4 + 3] > 100) continue; let size = 0, edge = false; seen[start] = 1; stack.push(start); while (stack.length) { const i = stack.pop(); size += 1; const x = i % w, y = (i - x) / w; if (x === 0 || y === 0 || x === w - 1 || y === h - 1) edge = true; for (const [n, ok] of [[i - 1, x > 0], [i + 1, x < w - 1], [i - w, y > 0], [i + w, y < h - 1]]) if (ok && !seen[n] && data[n * 4 + 3] <= 100) { seen[n] = 1; stack.push(n); } } if (!edge && size > 12) sizes.push(size); } return sizes.sort((a, b) => b - a); }; window.holes = (canvas) => holeSizes(canvas).length; /* Ile pikseli mają razem otwory oczu: wszystkie poza największym, czyli wnętrzem ciała. */ window.eyeOpening = (canvas) => holeSizes(canvas).slice(1).reduce((sum, size) => sum + size, 0); window.bothHoles = () => holes(guestCanvas()) + '/' + holes(hostCanvas()); window.expectHoles = async (count, what) => { await waitUntil(() => bothHoles() === count + '/' + count, what + ' (otwory gość/host: ' + count + '/' + count + ')', 4000).catch((error) => { throw new Error(error.message + ', jest ' + bothHoles()); }); return bothHoles(); }; window.chosen = () => [...guestDoc().querySelectorAll('.palette__part[aria-pressed=true]')].map((b) => b.dataset.part).join(','); window.message = () => gq('.sheet__message').textContent; window.NO_EYES = 'No eyes yet. Want to add some?'; window.hostHint = () => q('.host__hint').textContent;",
+  "prelude": "/* Oczy w Zabawie (E15-06, D-34): host to strona, a gość — ramka <iframe> na niej, jak w live-drawing.json. Oczy sprawdza się na obrazie: wzór otworów w tuszu to liczba zamkniętych pustych miejsc (wnętrze ciała, wnętrze własnego oka, otwór gotowego oka wokół źrenicy) — ta sama na kartce, w podglądzie hosta, u stworka i w lustrze, a przy mrugnięciu otwór gotowego oka znika na chwilę. */ window.GUEST_ID_KEY = 'live-creature.guestId'; window.q = (s) => document.querySelector(s); window.waitUntil = (check, what, ms = 12000) => new Promise((done, fail) => { const start = Date.now(); const tick = () => { let ok = false; try { ok = check(); } catch {} if (ok) done(Date.now() - start); else if (Date.now() - start > ms) fail(new Error('nie doczekałem się: ' + what)); else setTimeout(tick, 50); }; tick(); }); window.hostState = () => q('.host__status [role=status]')?.dataset.state; window.guestFrame = () => q('iframe[name=g1]'); window.guestDoc = () => guestFrame()?.contentDocument; window.guestState = () => guestDoc()?.querySelector('.guest__status [role=status]')?.dataset.state; window.openGuest = (code) => { sessionStorage.removeItem(GUEST_ID_KEY); sessionStorage.removeItem('live-creature.guestDrawing'); const f = document.createElement('iframe'); f.name = 'g1'; f.src = './?room=' + code + '&mode=play'; f.style.cssText = 'position:fixed;top:16px;right:16px;width:360px;height:620px;border:0;z-index:10;box-shadow:0 0 0 2px #556'; document.body.append(f); }; /* Porównanie kartek: obie zmniejszone do tej samej siatki (proporcje kartki hosta). Komórka wyraźnie z tuszem po jednej stronie i wyraźnie pusta po drugiej to różnica; krawędzie kresek (wygładzanie) się nie liczą. */ window.hostCanvas = () => q('.host__sheet canvas'); window.hostCanvas = () => q('.host__sheet canvas'); window.guestCanvas = () => guestDoc().querySelector('.guest__sheet canvas'); window.gq = (s) => guestDoc().querySelector(s); window.expect = (what, got, want) => { if (got !== want) throw new Error(what + ': ' + got + ' zamiast ' + want); }; window.pause = (ms) => new Promise((done) => setTimeout(done, ms)); window.creatureCanvas = () => q('.host__creature canvas'); window.mirrorCanvas = () => gq('.guest__creature canvas'); window.copyOf = (canvas) => { const t = document.createElement('canvas'); t.width = canvas.width; t.height = canvas.height; const g = t.getContext('2d', { willReadFrequently: true }); g.drawImage(canvas, 0, 0); return g.getImageData(0, 0, t.width, t.height); }; /* Kolor w punkcie kartki (ułamki) albo null, gdy widać papier. */ window.colorAt = (canvas, fx, fy) => { const { width, height, data } = copyOf(canvas); const i = 4 * (Math.round(fy * height) * width + Math.round(fx * width)); return data[i + 3] < 128 ? null : '#' + [0, 1, 2].map((k) => data[i + k].toString(16).padStart(2, '0')).join(''); }; /* Zamknięte puste miejsca w tuszu: spójne obszary bez tuszu, które nie dochodzą do brzegu płótna; najmniejsze (kilka pikseli) to szczeliny wygładzania. */ window.holeSizes = (canvas) => { const { width: w, height: h, data } = copyOf(canvas); const seen = new Uint8Array(w * h); const stack = []; const sizes = []; for (let start = 0; start < w * h; start += 1) { if (seen[start] || data[start * 4 + 3] > 100) continue; let size = 0, edge = false; seen[start] = 1; stack.push(start); while (stack.length) { const i = stack.pop(); size += 1; const x = i % w, y = (i - x) / w; if (x === 0 || y === 0 || x === w - 1 || y === h - 1) edge = true; for (const [n, ok] of [[i - 1, x > 0], [i + 1, x < w - 1], [i - w, y > 0], [i + w, y < h - 1]]) if (ok && !seen[n] && data[n * 4 + 3] <= 100) { seen[n] = 1; stack.push(n); } } if (!edge && size > 12) sizes.push(size); } return sizes.sort((a, b) => b - a); }; window.holes = (canvas) => holeSizes(canvas).length; /* Ile pikseli mają razem otwory oczu: wszystkie poza największym, czyli wnętrzem ciała. */ window.eyeOpening = (canvas) => holeSizes(canvas).slice(1).reduce((sum, size) => sum + size, 0); /* Promień oka w jednostkach rysunku (K-1: krótszy bok to 1000): od środka w prawo do ostatniego piksela tuszu, najdalej 45. */ window.eyeSize = (canvas, fx, fy) => { const { width, height, data } = copyOf(canvas); const unit = Math.min(width, height) / 1000; const x = Math.round(fx * width), row = Math.round(fy * height) * width; let last = 0; for (let i = 0; i <= 45 * unit; i += 1) if (data[4 * (row + x + i) + 3] > 127) last = i; return last / unit; }; window.expectEye = (what, canvas, fx, fy, radius) => { const size = eyeSize(canvas, fx, fy); if (Math.abs(size - radius) > 3.5) throw new Error('promień oka, ' + what + ': ' + size.toFixed(1) + ' zamiast ok. ' + radius); return Math.round(size); }; window.bothHoles = () => holes(guestCanvas()) + '/' + holes(hostCanvas()); window.expectHoles = async (count, what) => { await waitUntil(() => bothHoles() === count + '/' + count, what + ' (otwory gość/host: ' + count + '/' + count + ')', 4000).catch((error) => { throw new Error(error.message + ', jest ' + bothHoles()); }); return bothHoles(); }; window.chosen = () => [...guestDoc().querySelectorAll('.palette__part[aria-pressed=true]')].map((b) => b.dataset.part).join(','); window.message = () => gq('.sheet__message').textContent; window.NO_EYES = 'No eyes yet. Want to add some?'; window.hostHint = () => q('.host__hint').textContent;",
   "steps": [
     {
       "label": "host tworzy pokój",
@@ -60,7 +60,71 @@
           ]
         ]
       },
-      "eval": "(async () => { await expectHoles(1, 'jednego oka na obu kartkach'); expect('zdanie po pierwszym oku', message(), ''); for (const [name, c] of [['gość', guestCanvas()], ['host', hostCanvas()]]) { expect('źrenica: ' + name, colorAt(c, 0.42, 0.3), '#1b1d22'); expect('papier wokół źrenicy: ' + name, colorAt(c, 0.42 + 0.018, 0.3), null); expect('obwódka: ' + name, colorAt(c, 0.42 + 0.0267, 0.3), '#1b1d22'); } if (!q('.host__animate').disabled) throw new Error('OŻYW czynny bez ciała'); return 'oko 1/1, OŻYW nieczynny'; })()"
+      "eval": "(async () => { await expectHoles(1, 'jednego oka na obu kartkach'); expect('zdanie po pierwszym oku', message(), ''); for (const [name, c] of [['gość', guestCanvas()], ['host', hostCanvas()]]) { expect('źrenica: ' + name, colorAt(c, 0.42, 0.3), '#1b1d22'); expect('papier wokół źrenicy: ' + name, colorAt(c, 0.42 + 0.009, 0.3), null); expectEye('stuknięcie, ' + name, c, 0.42, 0.3, 15); } if (!q('.host__animate').disabled) throw new Error('OŻYW czynny bez ciała'); return 'oko 1/1, OŻYW nieczynny'; })()"
+    },
+    {
+      "label": "małe kółko od razu powiększa oko: większe niż po stuknięciu, a mniejsze niż dawne najmniejsze 30 (E20-08)",
+      "pointer": {
+        "type": "mouse",
+        "frame": "iframe[name=g1]",
+        "target": ".guest__sheet canvas",
+        "path": [
+          [
+            0.638,
+            0.3
+          ],
+          [
+            0.6356,
+            0.3087
+          ],
+          [
+            0.629,
+            0.3152
+          ],
+          [
+            0.62,
+            0.3175
+          ],
+          [
+            0.611,
+            0.3152
+          ],
+          [
+            0.6044,
+            0.3087
+          ],
+          [
+            0.602,
+            0.3
+          ],
+          [
+            0.6044,
+            0.2913
+          ],
+          [
+            0.611,
+            0.2848
+          ],
+          [
+            0.62,
+            0.2825
+          ],
+          [
+            0.629,
+            0.2848
+          ],
+          [
+            0.6356,
+            0.2913
+          ],
+          [
+            0.638,
+            0.3
+          ]
+        ]
+      },
+      "eval": "(async () => { await expectHoles(2, 'drugiego oka na obu kartkach'); return [['gość', guestCanvas()], ['host', hostCanvas()]].map(([name, c]) => name + ': stuknięcie ' + expectEye('stuknięcie, ' + name, c, 0.42, 0.3, 15) + ', kółko ' + expectEye('kółko, ' + name, c, 0.62, 0.3, 22.75)).join('; '); })()",
+      "shot": "eyes-small"
     },
     {
       "label": "„Wyczyść”: nowy stworek zaczyna od ciała",

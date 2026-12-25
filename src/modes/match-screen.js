@@ -6,6 +6,7 @@
 import { playFight } from '../audio/sounds.js';
 import { arenaLook } from '../fight/arena-picture.js';
 import { tapPower } from '../fight/controls.js';
+import { createEarlyDash } from '../fight/early-dash.js';
 import { FIGHT_CONFIG } from '../fight/fight-config.js';
 import { createFightScene } from '../fight/fight-scene.js';
 import { isAction } from '../network/intent-gate.js';
@@ -43,23 +44,28 @@ function buildScreen(root, { match, player, foe, sound, update = match.update, o
   onDestroy(view.destroy);
   view.setMuted(audio.muted());
 
-  // Gdy areny nie widać, gracz nie wie, w co trafia, więc jego nowe ruchy przepadają, a przechodzi tylko to, co coś
-  // kończy: puszczona obrona i marsz, bo drążek puszczony w tym czasie ma zatrzymać zawodnika.
-  const send = (intent) => (view.isCovered() && isAction(intent) ? false : match.act(player, intent));
-
   const lives = [1, 1];
   const mine = match.fighters[player];
   const other = match.fighters[1 - player];
   const scene = createFightScene(view.sceneMount, {
     onFrame() {
       pad?.update(performance.now());
+      early.update();
       for (let i = 0; i < 2; i += 1) lives[i] = match.fighters[i].life();
       view.showFrame(lives, mine.controls.energy(), mine.controls.dashWait(), mine.controls.guardWait(), match.timeLeft());
     },
   });
   onDestroy(scene.destroy);
   const { stick, base, jumpButton, dashButton, guardButton } = view.controls;
-  const onAim = (point) => scene.setAim(player, point);
+  // Gdy areny nie widać, gracz nie wie, w co trafia, więc jego nowe ruchy przepadają, a przechodzi tylko to, co coś
+  // kończy: puszczona obrona i marsz, bo drążek puszczony w tym czasie ma zatrzymać zawodnika.
+  let isPaused = false;
+  const early = createEarlyDash(mine, {
+    act: (intent) => (view.isCovered() && isAction(intent) ? false : match.act(player, intent)),
+    aim: (point) => scene.setAim(player, point),
+    // Po powrocie na arenę, po przerwie w meczu i po odliczaniu zawodnik nie może ruszyć sam.
+    isLive: () => !isPaused && !view.isCovered() && match.state().phase === 'round' && match.state().count === 0,
+  });
   const { minPull, maxPull } = FIGHT_CONFIG.controls.dash;
   const pad = touch
     ? attachFightPad(
@@ -71,10 +77,10 @@ function buildScreen(root, { match, player, foe, sound, update = match.update, o
             size: mine.body.size,
             foeSide: other.body.centerX() >= mine.body.centerX() ? 1 : -1,
           }),
-          send,
+          send: early.act,
           tapPower,
           pull: { min: minPull, max: maxPull },
-          onAim,
+          onAim: early.aim,
         },
       )
     : null;
@@ -82,10 +88,10 @@ function buildScreen(root, { match, player, foe, sound, update = match.update, o
     ? null
     : attachFightInput(view.sceneMount, {
         toArena: scene.pokeTarget,
-        send,
+        send: early.act,
         tapPower,
         onCharge: (point, since) => scene.setCharge(point, since),
-        onAim,
+        onAim: early.aim,
         dashButton,
         guardButton,
       });
@@ -111,7 +117,13 @@ function buildScreen(root, { match, player, foe, sound, update = match.update, o
   scene.watch({ ...match, update });
   view.focus();
 
-  return { isCovered: view.isCovered, setPaused: view.setPaused };
+  return {
+    isCovered: view.isCovered,
+    setPaused(paused) {
+      isPaused = paused;
+      view.setPaused(paused);
+    },
+  };
 }
 
 /**

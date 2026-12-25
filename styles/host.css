@@ -32,23 +32,14 @@
     var(--bg);
 }
 
-/* Scena-tło jest pozycjonowana, więc bez własnej warstwy przykryłaby panele, kartkę, stworka, uchwyt trybów i OŻYW. */
+/* Scena-tło jest pozycjonowana, więc bez własnej warstwy przykryłaby panele, kartkę, stworka i OŻYW. Przyciski w rogu pola
+   stworka i dymek mają swoją w speech.css. */
 .host__side,
 .host__stage,
 .host__creature,
-.host__drawer-handle,
 .host__actions {
   position: relative;
   z-index: 1;
-}
-
-/* Uchwyt panelu trybów (E8-03, tylko na telefonie — base.css): w lewym górnym rogu pola stworka, nad stworkiem (stoi
-   po nim w kolejności strony). Stworek stoi zwykle na środku pola, więc róg rzadko go zasłania. */
-.host__drawer-handle {
-  grid-area: stage;
-  align-self: start;
-  justify-self: start;
-  margin: var(--space-2);
 }
 
 /* Pole stworka (E4-06): ta sama komórka siatki co kartka gościa — po OŻYW kartka się chowa,
@@ -99,24 +90,39 @@
   gap: var(--space-4);
 }
 
-/* Nagłówek panelu: tytuł po lewej, a po prawej wyciszenie (E8-03) i stan połączenia. Odstęp mniejszy niż w panelu,
-   jak w pasku gościa, a przycisk mniejszy niż tam (32 px, wciąż wygodny dla palca): w panelu 360 px obok tytułu
-   mieści się cały najdłuższy stan, „Przygotowuję pokój”. */
+/* Nagłówek panelu: tytuł po lewej, a po prawej pełny ekran (E20-05), wyciszenie (E8-03) i stan połączenia. Odstępy mniejsze
+   niż w panelu, jak w pasku gościa, a przyciski i tytuł mniejsze niż tam: w 360 px mieści się cały najdłuższy stan. */
 .host__panel-header {
   display: flex;
   align-items: center;
   gap: var(--space-2);
 }
 
+.host__fullscreen,
 .host__mute {
   width: 32px;
   min-height: 32px;
 }
 
+/* Przyciski są niskie, a cel dla palca ma dalej co najmniej 40 px (D-41): sięga do połowy odstępu między nimi. */
+.host__fullscreen,
+.host__mute,
+.room__fold {
+  position: relative;
+}
+
+.host__fullscreen::after,
+.host__mute::after,
+.room__fold::after {
+  content: '';
+  position: absolute;
+  inset: -5px;
+}
+
 .host__title {
   flex: none;
   margin-right: auto;
-  font: 700 1.125rem/1.2 var(--font-display);
+  font: 700 1rem/1.2 var(--font-display);
   letter-spacing: -0.01em;
 }
 
@@ -126,6 +132,10 @@
 
 .host__status {
   min-width: 0; /* długi opis stanu kurczy się z wielokropkiem zamiast wypychać tytuł */
+}
+
+.host__status .status {
+  padding: var(--space-1) var(--space-2);
 }
 
 /* Panel pokoju (room-ui.js) */
@@ -161,6 +171,40 @@
 
 .room__code--empty {
   color: var(--text-faint);
+}
+
+/* Zwijanie QR i linku (E20-05): przycisk stoi pod kodem, obok QR, więc nie podnosi panelu. Zwinięty pokój to jeden rząd
+   z samym kodem — kto przyjdzie później, dalej może go przepisać. */
+.room__fold {
+  margin-top: var(--space-2);
+  padding: 0 var(--space-3) 0 var(--space-2);
+  white-space: nowrap;
+}
+
+.room__chevron {
+  flex: none;
+}
+
+.room--folded .room__chevron {
+  transform: rotate(180deg);
+}
+
+.room--folded :is(.room__qr, .room__link-row, .room__note) {
+  display: none;
+}
+
+.room--folded .room__code-block {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.room--folded .room__code {
+  font-size: 1.25rem;
+}
+
+.room--folded .room__fold {
+  margin: 0 0 0 auto;
 }
 
 /* QR na komputerze: link pokoju to ok. 40 pól z marginesem, więc 160 px daje ok. 4 px na pole —
@@ -388,6 +432,11 @@
     height: 88px;
   }
 
+  .room__fold {
+    min-height: 32px; /* razem z kodem ma wysokość QR */
+    margin-top: 0;
+  }
+
   /* Panel trybów wysuwa się z lewej (E8-03, base.css): ma całą wysokość ekranu, więc przyciski zostają pełnej
      wielkości także w poziomie. Kolumna paneli idzie nad pole stworka i OŻYW, bo w niej stoją panel i tło pod nim —
      inaczej przykryłyby je elementy dalej w siatce. Panel od krawędzi ekranu: wcięcia ekranu w odstępach,
@@ -425,11 +474,19 @@
     justify-self: stretch;
     width: auto;
   }
+}
 
-  /* Panel na całą szerokość telefonu jest węższy niż 360 px: mniejszy tytuł zostawia miejsce na wyciszenie
-     i cały stan połączenia w jednym wierszu nagłówka (E8-03). */
-  .host__title {
-    font-size: 1rem;
+/* Panel na całą szerokość telefonu jest węższy niż 360 px: obok pełnego ekranu, wyciszenia i całego stanu połączenia
+   nazwa aplikacji się nie mieści, więc zostaje tylko dla czytnika ekranu. Tytuł Pojedynku jest krótki. */
+@media (max-width: 420px) {
+  .host:not(.host--lobby) .host__title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
   }
 }
 
@@ -456,8 +513,10 @@
     width: auto;
   }
 
+  /* Odstęp, którego nie widać: mieszczą się w nim cele dotyku większe od przycisków, więc panelu nie da się przesunąć. */
   .host--live .host__panel {
-    padding: 0;
+    margin: -4px;
+    padding: 4px;
     border: 0;
     background: none;
     backdrop-filter: none;
@@ -495,7 +554,22 @@
     letter-spacing: 0.1em;
   }
 
+  /* Zwijanie w tak wąskiej kolumnie się nie mieści, a z gościem pokoju i tak nie widać. Bez gościa jest więc rozwinięty
+     zawsze, także gdy host zwinął go wcześniej: następny gość musi mieć co zeskanować. */
+  .host--live .room__fold {
+    display: none;
+  }
+
+  .host--live :is(.room__code-block, .room__note) {
+    display: block;
+  }
+
+  .host--live .room__qr {
+    display: grid;
+  }
+
   .host--live .room__link-row {
+    display: flex;
     flex-direction: column;
     align-items: stretch;
   }

@@ -31,6 +31,8 @@ export const EN = Object.freeze({
   'room.copied': 'Copied',
   'room.selected': 'Selected',
   'room.copiedNews': 'Link copied.',
+  'room.hideQr': 'Hide QR',
+  'room.showQr': 'Show QR',
   'room.copyHint': 'The link is selected — copy it manually (Ctrl+C).',
   'room.localNote':
     "A phone can't open this computer's address. Open this page using the local network address (192.168…) shown by the server.",
@@ -66,10 +68,15 @@ export const EN = Object.freeze({
   'poke.push': 'push',
   'poke.spring': 'spring',
 
+  // Wiadomość w dymku stworka (message-box.js, D-47) — pisze ją ten, kto ma stery
+  'message.open': 'Message',
+  'message.placeholder': 'Say something…',
+  'message.hint': 'Each new line is a new bubble',
+  'message.send': 'Send',
+
   // Widok gościa
   'guest.view': 'Guest view',
   'guest.room': 'Room',
-  'guest.fullscreen': 'Full screen',
   'guest.sheetHint': 'Draw a creature here',
   'guest.sheetLabel': 'Drawing sheet',
   'guest.creatureLabel': "Host's creature",
@@ -115,7 +122,9 @@ export const EN = Object.freeze({
   'duel.part.leg': 'Leg',
   'duel.part.eye': 'Eyes',
   'duel.part.readyEyes': 'Googly',
+  'duel.part.detail': 'Details',
   'duel.pickPart': 'Pick a body part first',
+  'duel.detailsHint': 'Hair, spikes, a hat: just for looks',
   'duel.ink': 'Ink',
   'duel.inkLeft': 'Ink left',
   'duel.inkOut': 'Out of ink. Erase or undo to get more',
@@ -181,6 +190,8 @@ export const EN = Object.freeze({
   'fight.jump': 'Jump',
   'fight.dash': 'Dash',
   'fight.guard': 'Guard',
+  'fight.dashHint': 'hold, pull back',
+  'fight.guardHint': 'hold',
   'fight.round': 'Round {number}',
   'fight.go': 'Fight!',
   'fight.paused': 'Paused',
@@ -207,6 +218,7 @@ export const EN = Object.freeze({
   'dialog.cancel': 'Cancel',
   'drawer.close': 'Close',
   'sound.mute': 'Mute sound',
+  'fullscreen.toggle': 'Full screen',
 
   // Stan połączenia
   'status.host.idle': 'Preparing room',

@@ -16,6 +16,7 @@ import { logger } from '../utils/logger.js';
 import { inkHeight, sceneGround } from './camera.js';
 import { CREATURE_CONFIG } from './creature-config.js';
 import { describeWithSkeleton } from './creature-parser.js';
+import { createHeadFollow } from './head.js';
 import { createSkin } from './skin.js';
 import { isPose } from './pose.js';
 import { createEyeLayout } from './animation/blinking.js';
@@ -34,8 +35,10 @@ import { createSceneGround } from './render/scene-ground.js';
  *   strokes: ReturnType<typeof createSkin>['strokes'],
  *   eyes: ReturnType<typeof createEyeLayout>['eyes'],
  *   show: (sample: { nodes: ArrayLike<number>, widths: ArrayLike<number>, open: number, lookX: number, lookY: number }) => void,
+ *   description: ReturnType<typeof describeWithSkeleton>,
+ *   locate: ReturnType<typeof createSkin>['locate'],
  * }} count — liczba węzłów kręgosłupa (długość pozy); strokes i eyes — stan dla renderera; show — ciało
- *   w pozie: węzły, grubość, powieki i spojrzenie (próbka bufora)
+ *   w pozie: węzły, grubość, powieki i spojrzenie (próbka bufora); description i locate — dla głowy (head.js)
  */
 export function createMirrorBody(snapshot, skeleton, config = CREATURE_CONFIG) {
   const description = describeWithSkeleton(snapshot, skeleton);
@@ -54,6 +57,8 @@ export function createMirrorBody(snapshot, skeleton, config = CREATURE_CONFIG) {
       layout.place(skin.locate, sample.open);
       layout.look(sample.lookX, sample.lookY);
     },
+    description,
+    locate: skin.locate,
   };
 }
 
@@ -95,13 +100,14 @@ export function sceneToFrame(frame, size, x, y) {
  *   clientToDrawing: (clientX: number, clientY: number) => ({ x: number, y: number } | null),
  *   drawingToClient: (x: number, y: number) => ({ x: number, y: number } | null),
  *   pokeTarget: (clientX: number, clientY: number) => ({ x: number, y: number, reach: number, seenAt: number } | null),
+ *   followHead: (listener: (head: import('./head.js').HeadView) => void) => () => void,
  * }} push — poza z silnika hosta (creature.pose()); false — błędna (wpis w dzienniku) albo nie nowsza
  *   niż ostatnia; start/stop — pętla odtwarzania (zatrzymane lustro zamiera na ostatniej klatce, a pozy
  *   dalej trafiają do bufora); clientToDrawing i drawingToClient (K-3 wersja 6) — jak u stworka hosta,
  *   ale przez pokazany kadr; null także do pierwszej pozy (pusta scena, kadru hosta jeszcze nie ma);
  *   pokeTarget — stuknięcie w punkcie ekranu jako opcje poke hosta: punkt rysunku, zasięg trafienia
- *   (config.poke.hitSlopPx w skali tego lustra) i czas hosta pokazanej pozy; po destroy każda metoda
- *   to pusta operacja (przeliczenia — null)
+ *   (config.poke.hitSlopPx w skali tego lustra) i czas hosta pokazanej pozy; followHead (K-3 wersja 15) — głowa na scenie
+ *   w każdej klatce, jak u stworka hosta, od pierwszej pozy; po destroy każda metoda to pusta operacja (przeliczenia — null)
  */
 export function createMirror(snapshot, { container, skeleton, config = CREATURE_CONFIG } = {}) {
   if (!Array.isArray(snapshot?.strokes) || !snapshot.strokes.some(isInk)) {
@@ -123,6 +129,7 @@ export function createMirror(snapshot, { container, skeleton, config = CREATURE_
     eyes: body.eyes,
     frame,
   });
+  const head = createHeadFollow({ description: body.description, strokes: body.strokes, locate: body.locate, frame });
   // Czas hosta pokazanej pozy (próbka bufora) — null, dopóki lustro nie ma pozy z hosta.
   let shownAt = null;
   // Rozmiar sceny z ostatniego rysowania (piksele CSS) — według niego przeliczamy punkty ekranu, jak
@@ -147,6 +154,7 @@ export function createMirror(snapshot, { container, skeleton, config = CREATURE_
       if (shownAt === null) return;
       placeGround(size);
       renderer.draw(ctx, size);
+      head.show(size);
     },
   });
 
@@ -207,6 +215,7 @@ export function createMirror(snapshot, { container, skeleton, config = CREATURE_
       const reach = config.poke.hitSlopPx / sheetScale(frame, sceneSize);
       return Number.isFinite(reach) ? { x: point.x, y: point.y, reach, seenAt: shownAt } : null;
     },
+    followHead: (listener) => (destroyed ? () => {} : head.follow(listener)),
     push(pose) {
       if (destroyed) return false;
       if (!isPose(pose, body.count)) {
@@ -232,6 +241,7 @@ export function createMirror(snapshot, { container, skeleton, config = CREATURE_
       running = false;
       cancelAnimationFrame(frameRequest);
       frameRequest = 0;
+      head.clear();
       groundView.clear();
       scene.destroy();
     },

@@ -1,6 +1,6 @@
 /* Pojedynek. Poczekalnia (E10-05, ui/fight-lobby-ui.js): kartka zawodnika (sheet.css) z miernikiem tuszu, cechami i paletą
-   części — u gościa pod paskiem, u hosta obok panelu pokoju. Reszta widoku to klasy Zabawy, więc pasek, panel, stan i komunikat
-   wyglądają w obu trybach tak samo. */
+   części — u gościa pod paskiem, u hosta obok panelu pokoju (na komputerze paleta stoi pod nim). Reszta widoku to klasy
+   Zabawy, więc pasek, panel, stan i komunikat wyglądają w obu trybach tak samo. */
 
 /* Podpowiedź pod manekinem (ui/fighter-guide.js), który zostawia na nią dolny pas kartki — mniejsza niż w Zabawie, żeby
    zmieściła się w nim w jednym wierszu. */
@@ -92,14 +92,14 @@
   transition: width 200ms ease-out;
 }
 
-/* Siedem części w jednym rzędzie: mniejsze napisy (D-41), a cele dotyku dalej ok. 40 px. */
+/* Osiem pozycji w jednym rzędzie: mniejsze napisy i odstępy (D-41), a cele dotyku dalej mają 40 px. */
 .supplies .palette {
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: var(--space-1);
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 2px;
 }
 
 .supplies .palette__part {
-  font-size: clamp(0.6875rem, 3vw, 0.8125rem);
+  font-size: clamp(0.625rem, 2.9vw, 0.8125rem);
 }
 
 /* „Gotowy” (ui/fighter-sheet-ui.js, E15-05) na końcu paska narzędzi: w pionie we własnym rzędzie pod piórami, bo obok
@@ -154,7 +154,7 @@
 }
 
 /* W poziomie wysokość jest najcenniejsza (jak w guest.css): paleta staje z lewej, obok kartki, w dwóch kolumnach —
-   siedem przycisków jeden pod drugim byłoby na telefonie za niskich dla palca. Rzędy kurczą się, gdy komunikat zabierze
+   osiem przycisków jeden pod drugim byłoby na telefonie za niskich dla palca. Rzędy kurczą się, gdy komunikat zabierze
    wysokość — wszystkie części zostają widoczne bez przewijania. */
 @media (orientation: landscape) {
   .guest--lobby {
@@ -201,11 +201,6 @@
     min-height: 0;
     font-size: 0.8125rem;
   }
-
-  /* Gotowe oczy same w ostatnim rzędzie: na całą szerokość palety. */
-  .supplies .palette__part:last-child {
-    grid-column: 1 / -1;
-  }
 }
 
 /* Bardzo niski ekran (telefon w poziomie z paskiem adresu): cztery rzędy byłyby niższe niż 40 px, więc paleta ma trzy
@@ -214,6 +209,10 @@
   .supplies .palette {
     grid-template-columns: repeat(3, 3.5rem);
     grid-template-rows: repeat(3, minmax(0, 60px));
+  }
+
+  .supplies .palette__part:last-child {
+    grid-column: span 2; /* bez dziury po dziewiątej */
   }
 }
 
@@ -303,6 +302,46 @@
   }
 }
 
+/* Okno komputera (E20-05, uwaga użytkownika 2026-12-24): miernik, cechy i paleta stoją pod panelem pokoju, w jego
+   szerokości, a całą resztę okna ma kartka z narzędziami nad nią. Rząd narzędzi ma stałą wysokość, bo panel zajmuje dwa
+   rzędy, a siatka rozłożyłaby jego wysokość po równo na oba. Za niskie okno przewija panel, a nie paletę. */
+@media (orientation: landscape) and (min-height: 501px) {
+  .host--lobby {
+    grid-template-rows: 40px minmax(0, auto) minmax(min-content, 1fr);
+    grid-template-areas: 'panel tools' 'panel sheet' 'supplies sheet';
+    row-gap: var(--space-2);
+  }
+
+  .lobby {
+    display: contents;
+  }
+
+  .lobby > * {
+    position: relative;
+    z-index: 1; /* nad sceną-tłem, jak panel */
+  }
+
+  .lobby .supplies {
+    align-content: start;
+    max-width: none;
+    margin-top: var(--space-2);
+  }
+
+  .lobby .traits {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+
+  .lobby .supplies .palette {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-rows: none;
+    grid-auto-rows: 52px;
+  }
+
+  .host--lobby:has(.room--folded) .host__side {
+    width: 20rem; /* najdłuższy stan obok tytułu i kod obok przycisku */
+  }
+}
+
 /* Host na telefonie. W pionie panel nad kartką — za wysoki przewija się, żeby kartka z paletą i piórami dostała resztę
    ekranu, a na niskim ekranie kod pokoju dalej widać; w poziomie jest węższy, bo szerokość zabrałby kartce. */
 @media (orientation: portrait) and (max-width: 600px) {
@@ -318,9 +357,39 @@
   }
 }
 
+/* Tablet w pionie: paleta hosta stoi obok panelu pokoju, a nie na całej szerokości okna. */
+@media (orientation: portrait) and (min-width: 601px) {
+  .lobby .palette__part {
+    font-size: 0.6875rem;
+  }
+}
+
+/* Najwęższe telefony w pionie: osiem w rzędzie byłoby węższych niż 40 px, więc stoją w dwóch niskich rzędach. */
+@media (orientation: portrait) and (max-width: 359px) {
+  .supplies .palette {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .supplies .palette__part {
+    min-height: 40px;
+    font-size: 0.75rem;
+  }
+}
+
 @media (orientation: landscape) and (max-height: 500px) {
   .host--lobby .host__side {
     width: clamp(200px, 36vw, 260px);
+  }
+
+  /* Obok pełnego ekranu (E20-05) i całego stanu przeciwnika tytuł się nie mieści: zostaje dla czytnika ekranu. */
+  .host--lobby .host__title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
   }
 }
 
@@ -337,9 +406,26 @@
   }
 }
 
-/* Telefon w poziomie: obok kodu, stanu przeciwnika i piór z „Gotowym” słowo „Room” już się nie mieści, więc zostaje
-   tylko dla czytnika ekranu — jak na wąskim telefonie w pionie (guest.css). */
+/* Na wąskich telefonach obok pełnego ekranu (E20-05), a w zwiniętym pokoju także obok kodu i narzędzi, stan przeciwnika
+   mieści się cały dopiero mniejszym napisem (D-41). */
+@media (orientation: landscape) and (max-width: 740px), (max-width: 340px) {
+  .host--lobby .status {
+    font-size: 0.6875rem;
+  }
+
+  .host--lobby .room--folded .room__code {
+    font-size: 1rem;
+  }
+}
+
+/* Telefon w poziomie: obok kodu, stanu przeciwnika i piór z „Gotowym” pełny ekran i słowo „Room” już się nie mieszczą.
+   Słowo zostaje dla czytnika ekranu — jak na wąskim telefonie w pionie (guest.css), a w walkę telefon i tak wchodzi na
+   pełnym ekranie. */
 @media (orientation: landscape) and (max-width: 760px) {
+  .guest--lobby .guest__fullscreen {
+    display: none;
+  }
+
   .guest--lobby .guest__room-label {
     position: absolute;
     width: 1px;
@@ -369,6 +455,133 @@
 
   .guest--lobby .pen {
     width: 32px;
+  }
+}
+
+/* Zwinięty pokój (E20-05) na telefonie i na każdym ekranie w pionie to pasek jak u gościa: pełny ekran, stan, kod
+   i przycisk, który go rozwija. W pionie stoi nad kartką, a w poziomie w jednym rzędzie z narzędziami, więc kartka ma całą
+   szerokość. */
+@media (orientation: portrait), (max-height: 500px) {
+  .host--lobby:has(.room--folded) .host__side {
+    justify-self: stretch;
+    width: auto;
+  }
+
+  .host--lobby:has(.room--folded) .host__panel {
+    flex-flow: row wrap;
+    align-items: center;
+    gap: var(--space-2);
+    margin: -4px; /* niewidoczny odstęp na cele dotyku większe od przycisków (host.css) */
+    padding: 4px;
+    border: 0;
+    background: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    box-shadow: none;
+  }
+
+  .host--lobby:has(.room--folded) .host__panel-header {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .host--lobby:has(.room--folded) .notice {
+    order: 1;
+    flex: 1 0 100%;
+  }
+
+  .host--lobby:has(.room--folded) :is(.host__title, .room__label, .room__fold-text) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .host--lobby:has(.room--folded) .room__fold {
+    min-height: 40px;
+    width: 40px;
+    padding: 0;
+  }
+
+  .host--lobby:has(.room--folded) .room__fold::after {
+    content: none; /* sam przycisk ma już 40 px */
+  }
+}
+
+@media (orientation: portrait) {
+  .host--lobby:has(.room--folded) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas: 'panel' 'stage';
+    row-gap: var(--space-2);
+  }
+
+  .host--lobby:has(.room--folded) .lobby__bot--panel {
+    flex: none;
+    width: auto;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 500px) {
+  .host--lobby:has(.room--folded) {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas: 'panel panel tools' 'supplies sheet sheet';
+    row-gap: var(--space-2);
+  }
+
+  .host--lobby:has(.room--folded) .lobby {
+    display: contents;
+  }
+
+  .host--lobby:has(.room--folded) .lobby > * {
+    position: relative;
+    z-index: 1;
+  }
+
+  .host--lobby:has(.room--folded) .lobby__bot--panel {
+    display: none;
+  }
+}
+
+/* Najwęższe telefony w poziomie: na „Hide QR” obok QR nie ma miejsca, więc zostaje sama strzałka, a zwinięty pokój staje nad
+   paletą, w jej szerokości i w dwóch rzędach — obok narzędzi stan przeciwnika byłby ucięty. */
+@media (orientation: landscape) and (max-width: 639px) and (max-height: 500px) {
+  .host--lobby .host__panel {
+    padding: var(--space-2);
+  }
+
+  .host--lobby .room__fold {
+    width: 40px;
+    padding: 0;
+  }
+
+  .host--lobby .room__fold-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .host--lobby:has(.room--folded) {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: 40px minmax(0, auto) minmax(0, 1fr);
+    grid-template-areas: 'panel tools' 'panel sheet' 'supplies sheet';
+  }
+
+  .host--lobby:has(.room--folded) .host__side {
+    width: 0; /* szerokość kolumny daje paleta */
+    min-width: 100%;
+  }
+
+  .host--lobby:has(.room--folded) .host__panel-header {
+    flex-basis: 100%;
   }
 }
 

@@ -8,19 +8,23 @@
 // na lustrze — co z nich idzie do hosta, decyduje play-mode.js. Lustro jest na telefonie zawsze w poziomie (E18-05, D-38):
 // w pionie stoi w jego miejscu prośba o obrót, a w poziomie lustro ma cały ekran (klasa guest--live, guest.css). Kartka
 // działa w obu orientacjach.
+// Wiadomość od hosta (E20-09, D-47) stoi w dymku przy głowie stworka, a gdy gość rysuje — u góry kartki. Ze sterami gość
+// pisze sam: przycisk w rogu lustra (message-box.js, speech-bubble.js).
 
 import { APP_CONFIG } from '../config/app-config.js';
 import { hasEyes } from '../drawing/eye-marks.js';
 import { isInk } from '../drawing/ink.js';
 import { t } from '../i18n/i18n.js';
-import { logger } from '../utils/logger.js';
 import { createDrawer } from './drawer.js';
+import { createFullscreenButton } from './fullscreen-button.js';
 import { createLandscape } from './landscape.js';
+import { createMessageBox } from './message-box.js';
 import { behaviorLabel, createModeButton, POKE_MODES, pressMode } from './mode-buttons.js';
 import { createMuteButton } from './mute-button.js';
 import { createPartPalette } from './part-palette.js';
 import { createRotatePrompt } from './rotate-prompt.js';
 import { createSheet } from './sheet-ui.js';
+import { createSpeechBubble } from './speech-bubble.js';
 import { createNotice, createStatusIndicator } from './status-ui.js';
 
 // Ciało stworka to kreski bez roli (D-03): silnik sam rozpoznaje w nich postać, a rolę mają tylko oczy.
@@ -37,6 +41,8 @@ const BODY = 'body';
  *   onPoke?: (clientX: number, clientY: number, mode: 'push' | 'spring') => void,
  *   onPoint?: (clientX: number, clientY: number) => void,
  *   onPointGone?: () => void,
+ *   onSay?: (text: string) => boolean,
+ *   followHead?: Parameters<typeof createSpeechBubble>[0]['followHead'],
  *   canMute?: boolean,
  *   onMute?: (muted: boolean) => void,
  * }} options
@@ -45,7 +51,9 @@ const BODY = 'body';
  *   uruchamia wtedy albo zatrzymuje jego pętlę); onBehavior — kliknięcie przycisku zachowania w sterach;
  *   onPoke — stuknięcie w lustro (piksele CSS okna i tryb szturchnięcia wybrany w sterach); onPoint — punkt
  *   wskazany palcem lub kursorem nad lustrem; onPointGone — wskazanego punktu już nie ma. Stuknięcia i punkt
- *   widok zgłasza zawsze — play-mode.js wysyła je hostowi tylko przy sterach; canMute — przeglądarka ma dźwięk,
+ *   widok zgłasza zawsze — play-mode.js wysyła je hostowi tylko przy sterach; onSay — wiadomość napisana do hosta (E20-09):
+ *   play-mode.js wysyła ją i mówi, czy poszła; followHead — położenie głowy stworka w lustrze, za którym idzie dymek;
+ *   canMute — przeglądarka ma dźwięk,
  *   więc pasek ma przycisk wyciszenia (E8-03); onMute — jego kliknięcie: true — wycisz, false — przywróć dźwięk
  *   (play-mode.js zmienia dźwięk i pokazuje go przez setMuted)
  * @returns {{
@@ -58,6 +66,7 @@ const BODY = 'body';
  *   setCreatureBehavior: (name: string) => void,
  *   setControl: (granted: boolean) => void,
  *   setMuted: (muted: boolean) => void,
+ *   showSpeech: (text: string) => void,
  *   destroy: () => void,
  * }} komunikat o połączeniu stoi nad kartką i nie blokuje rysowania — rysunek czeka na połączenie;
  *   w trakcie kreski zmiana komunikatu czeka na jej koniec. creatureMount — kontener sceny lustra (K-3);
@@ -65,7 +74,7 @@ const BODY = 'body';
  *   kartka od razu (odwołuje czekające lustro); setCreatureBehavior — tryb stworka hosta (atrybut
  *   data-behavior pola lustra i wciśnięty przycisk sterów); setControl — stery od hosta (E6-07): przyciski
  *   sterów (na telefonie uchwyt ich panelu) widać przy sterach i przy stworku; setMuted — dźwięk ekranu
- *   wyciszony albo nie (wciśnięty przycisk wyciszenia)
+ *   wyciszony albo nie (wciśnięty przycisk wyciszenia); showSpeech — wiadomość do pokazania w dymku
  */
 export function createGuestView(
   container,
@@ -78,6 +87,8 @@ export function createGuestView(
     onPoke,
     onPoint,
     onPointGone,
+    onSay = () => false,
+    followHead = () => () => {},
     canMute = false,
     onMute,
   },
@@ -85,19 +96,10 @@ export function createGuestView(
   const view = document.createElement('section');
   view.className = 'guest';
   view.setAttribute('aria-label', t('guest.view'));
-  // Napisy ze słownika (D-33): czysty tekst bez znaczników, więc wolno je wpisać w szablon. Przełącznik pełnego
-  // ekranu ma stałą nazwę, a stan podaje aria-pressed — ikona pokazuje, co zrobi kliknięcie.
+  // Napisy ze słownika (D-33): czysty tekst bez znaczników, więc wolno je wpisać w szablon.
   view.innerHTML = `
     <header class="guest__bar">
       <p class="guest__room"><span class="guest__room-label">${t('guest.room')} </span><strong class="guest__code"></strong></p>
-      <button type="button" class="button button--small guest__fullscreen" aria-pressed="false"
-        aria-label="${t('guest.fullscreen')}" title="${t('guest.fullscreen')}" hidden>
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"
-          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path class="fullscreen-enter" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" />
-          <path class="fullscreen-exit" d="M9 4v5H4M15 4v5h5M20 15h-5v5M4 15h5v5" />
-        </svg>
-      </button>
       <div class="guest__status"></div>
     </header>
     <div class="guest__stage">
@@ -126,30 +128,14 @@ export function createGuestView(
   view.querySelector('.guest__bar').after(notice.element);
   container.append(view);
 
-  // Pełny ekran (E3-11, decyzja użytkownika): chowa pasek adresu i paski systemu, więc kartka ma więcej
-  // miejsca — głównie na telefonie (pusta kartka sama się do niego dopasuje, D-14). Cała strona, a nie sam
-  // widok, żeby okno potwierdzenia też było widać. Stan przycisku idzie za przeglądarką, bo pełny ekran
-  // kończy też gest „wstecz” i klawisz Esc. Gdzie strona nie dostanie pełnego ekranu (Safari na iPhonie,
-  // ramka bez zgody), przycisku nie ma.
-  const fullscreenButton = view.querySelector('.guest__fullscreen');
-  fullscreenButton.hidden = !document.fullscreenEnabled;
-  const showFullscreen = () =>
-    fullscreenButton.setAttribute('aria-pressed', String(Boolean(document.fullscreenElement)));
-  // Odmowa przeglądarki zostawia zwykły widok — rysowaniu to nie szkodzi, wystarczy ślad w logu.
-  const fullscreenFailed = (error) => logger.warn('fullscreen', error);
-  fullscreenButton.addEventListener('click', () => {
-    const change = document.fullscreenElement
-      ? document.exitFullscreen()
-      : document.documentElement.requestFullscreen({ navigationUI: 'hide' });
-    change.catch(fullscreenFailed);
-  });
-  document.addEventListener('fullscreenchange', showFullscreen);
-  showFullscreen();
+  // Pełny ekran (E3-11, decyzja użytkownika) tuż za kodem pokoju.
+  const fullscreen = createFullscreenButton({ className: 'guest__fullscreen' });
+  view.querySelector('.guest__room').after(fullscreen.element);
 
   // Wyciszenie (E8-03, decyzja użytkownika): tuż za pełnym ekranem — dwa kwadratowe przełączniki obok kodu pokoju.
   // Na iPhonie, gdzie pełnego ekranu nie ma, zostaje samo wyciszenie.
   const mute = canMute ? createMuteButton({ className: 'guest__mute', onToggle: (muted) => onMute?.(muted) }) : null;
-  if (mute) fullscreenButton.after(mute.element);
+  if (mute) fullscreen.element.after(mute.element);
 
   // Paleta stoi między kartką a piórami (w poziomie z lewej), w miejscu, które przy stworku zajmują stery. Wybór
   // w trakcie ścierania wraca do pióra — jak na kartce zawodnika.
@@ -212,10 +198,10 @@ export function createGuestView(
   const creatureMount = view.querySelector('.guest__creature');
   const drawButton = view.querySelector('.guest__draw');
   let creatureShown = false;
-  // Fokus na schowanym przycisku spadłby na <body>, a czytnik ekranu zgubiłby miejsce — przechodzi
+  // Fokus na schowanym przycisku albo w zamkniętym okienku spadłby na <body>, a czytnik ekranu zgubiłby miejsce — przechodzi
   // na główny przycisk widoku: „Rysuj dalej” przy stworku albo wybrane pióro przy kartce.
   const keepFocus = (focused) => {
-    if (!view.contains(focused) || !focused.closest('[hidden]')) return;
+    if (!view.contains(focused) || !focused.closest('[hidden], dialog:not([open])')) return;
     (creatureShown ? drawButton : sheet).focus();
   };
   const setCreatureShown = (shown) => {
@@ -232,6 +218,7 @@ export function createGuestView(
     rotatePrompt.hidden = !shown;
     drawButton.hidden = !shown;
     showSteer();
+    speech.refresh();
     keepFocus(focused);
     onCreatureShown?.(shown);
   };
@@ -273,16 +260,23 @@ export function createGuestView(
     className: 'guest__drawer-handle',
     choices: '.mode-button',
   });
-  stage.after(drawer.handle);
+  // Wiadomość do hosta (E20-09): pod uchwytem, bo to też sterowanie stworkiem.
+  const messageBox = createMessageBox(view, { onSend: onSay });
+  const corner = document.createElement('div');
+  corner.className = 'creature-corner';
+  corner.append(drawer.handle, messageBox.button);
+  stage.after(corner);
   // Prośba o obrót telefonu (E18-05) leży na lustrze i jego uchwycie; „Rysuj dalej” zostaje pod ręką.
   const landscape = createLandscape();
   const rotatePrompt = createRotatePrompt({ className: 'rotate--creature', text: t('rotate.creature'), landscape });
   rotatePrompt.hidden = true;
-  drawer.handle.after(rotatePrompt);
+  const speech = createSpeechBubble({ className: 'guest__speech', scene: creatureMount, followHead });
+  corner.after(rotatePrompt, speech.element);
   let steerGranted = false;
   function showSteer() {
     const visible = steerGranted && creatureShown;
     drawer.setAvailable(visible);
+    messageBox.setAvailable({ visible, enabled: true }); // stery trwają tyle co połączenie, więc jest do kogo pisać
     view.classList.toggle('guest--steer', visible);
   }
 
@@ -345,18 +339,21 @@ export function createGuestView(
       steerNews.textContent = t(granted ? 'controls.granted' : 'controls.returned');
     },
     setMuted: (muted) => mute?.set(muted),
+    showSpeech: speech.say,
     destroy() {
       drawButton.removeEventListener('click', showSheetAgain);
       for (const button of behaviorButtons) button.removeEventListener('click', onBehaviorClick);
       for (const button of pokeButtons) button.removeEventListener('click', onPokeMode);
       drawer.destroy();
+      messageBox.destroy();
+      speech.destroy();
       for (const [type, listener] of mirrorEvents) creatureMount.removeEventListener(type, listener);
       creatureMount.removeEventListener('contextmenu', preventDefault);
       creatureMount.removeEventListener('touchstart', preventDefault);
-      document.removeEventListener('fullscreenchange', showFullscreen);
       mute?.destroy();
       // Pełny ekran — z prośby o obrót albo z przycisku — należy do widoku gościa: następny ekran zaczyna w zwykłym oknie.
-      if (!landscape.release() && document.fullscreenElement) document.exitFullscreen().catch(fullscreenFailed);
+      if (!landscape.release()) fullscreen.leave();
+      fullscreen.destroy();
       clearTimeout(eyesTimer);
       unsubscribe();
       sheet.destroy();

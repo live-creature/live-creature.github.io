@@ -17,15 +17,17 @@ const SIZE = FIGHT_CONFIG.arena.fighterSize;
 const fighters = ROSTER_NAMES.map(rosterFighter);
 
 test('lista nazw do wyboru; nieznana nazwa, np. z sieci, daje null, a ta sama — ten sam opis', () => {
-  assert.deepEqual([...ROSTER_NAMES].sort(), ['dragon', 'hydra', 'panda']);
   assert.deepEqual([...ROSTER_NAMES].sort(), ROSTER_DATA.map(({ name }) => name).sort(), 'lista w roster-names.js zna każdego z danych');
   for (const wrong of ['', 'toString', 'HYDRA', undefined, null, 3, {}]) assert.equal(rosterFighter(wrong), null);
   assert.equal(rosterFighter('hydra'), rosterFighter('hydra'));
 });
 
-test('opis ma kształt K-5: te same pola co narysowany, a do tego nazwa; głowami bije tylko smok', () => {
+test('opis ma kształt K-5: te same pola co narysowany, a do tego nazwa; pyskami biją smok i hydra, bo nie mają rąk', () => {
   const drawn = parseFighter(FIGHTER_DRAWINGS.stickman).fighter;
   for (const fighter of fighters) {
+    const { chains: given } = ROSTER_DATA.find(({ name }) => name === fighter.name);
+    const front = (matches) => Math.max(...fighter.chains.filter(matches).flatMap(({ nodes, radii }) => radii.map((radius, k) => nodes[2 * k] + radius)));
+    const hasFrontHead = front(({ role }) => role === 'head') > front((_, i) => given[i].strikes); // przeciwnik dotyka jej pierwszej
     assert.deepEqual(Object.keys(fighter).filter((key) => key !== 'name').sort(), Object.keys(drawn).sort());
     assert.equal(fighter.facing, 1, 'każdy patrzy w prawo');
     assert.equal(fighter.chains[0].role, 'spine');
@@ -36,12 +38,16 @@ test('opis ma kształt K-5: te same pola co narysowany, a do tego nazwa; głowam
       assert.ok(chain.parent === null ? i === 0 : chain.parent < i);
       assert.deepEqual(Object.keys(drawn.chains[0]).filter((key) => !(key in chain)), []);
       for (const { points, pins } of chain.strokes) assert.equal(points.length, pins.length);
-      const bites = chain.role === 'head' && fighter.name === 'dragon'; // jego paszcza wystaje przed łapy
-      const { strikes } = ROSTER_DATA.find(({ name }) => name === fighter.name).chains[i];
-      assert.equal(chain.strikes, bites || strikes, `${fighter.name}, ${chain.role}`);
+      assert.equal(chain.strikes, given[i].strikes || (hasFrontHead && chain.role === 'head'), `${fighter.name}, ${chain.role}`);
       if (chain.role === 'wing' || chain.role === 'spine') assert.equal(chain.strikes, false, chain.role);
     });
     assert.equal(fighter.chains.flatMap(({ eyes }) => eyes).length > 0, true, 'ma oczy');
+    // Ogon jest za ciałem, a nie od strony przeciwnika: hydra stała kiedyś tyłem i pyskami nie sięgała.
+    const middle = ({ nodes }) => nodes.reduce((sum, value, i) => sum + (i % 2 === 0 ? value : 0), 0) / (nodes.length / 2);
+    for (const tail of fighter.chains.filter(({ role, strikes }) => role === 'tail' && strikes)) assert.ok(middle(tail) < middle(fighter.chains[0]), fighter.name);
+  }
+  for (const name of ['dragon', 'hydra']) {
+    for (const { role, strikes } of rosterFighter(name).chains) assert.ok(role !== 'head' || strikes, name);
   }
 });
 
@@ -84,6 +90,15 @@ test('masa i cechy z obrysu części, a nie z ilości tuszu: gęściej narysowan
       assert.deepEqual(chains.map(({ masses }) => masses), plain.chains.map(({ masses }) => masses), `${data.name}: ${role}`);
     });
   }
+});
+
+test('dodatek z mapy (boost) podnosi wskazane cechy najwyżej do pełnego paska, a reszty nie rusza', () => {
+  const { boost, ...bare } = ROSTER_DATA.find(({ name }) => name === 'hydra');
+  const plain = buildFighter(bare);
+  assert.ok(boost.power > 0 && Object.keys(boost).every((name) => name in plain.traits), 'nazwy cech z fighter-traits.js');
+  assert.deepEqual(rosterFighter('hydra').traits, { ...plain.traits, power: plain.traits.power + boost.power });
+  assert.equal(rosterFighter('hydra').mass, plain.mass);
+  assert.equal(buildFighter({ ...bare, boost: { power: 5 } }).traits.power, 1);
 });
 
 test('skrzydła: słabsza grawitacja, podparcie końcami błony, a przeciwnik przez nie przechodzi', () => {

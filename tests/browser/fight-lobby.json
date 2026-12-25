@@ -1,12 +1,12 @@
 {
   "signaling": true,
-  "prelude": "/* Poczekalnia Pojedynku z dwiema kartkami (E15-04): host rysuje własnego zawodnika, gość własnego, a żaden nie widzi cudzego (D-37). Najpierw sam host na całej stronie w trzech rozmiarach, potem host (h1) i gość (g1) w ramkach jednej karty, jak w modes.json — wspólne sessionStorage, osobne klucze rysunków. Prawdziwy serwer sygnalizacji: wynik zależy od internetu. */ window.q = (s) => document.querySelector(s); window.waitUntil = (check, what, ms = 12000) => new Promise((done, fail) => { const start = Date.now(); const tick = () => { let ok = false; try { ok = check(); } catch {} if (ok) done(Date.now() - start); else if (Date.now() - start > ms) fail(new Error('nie doczekałem się: ' + what)); else setTimeout(tick, 50); }; tick(); }); window.expect = (name, got, want) => { if (got !== want) throw new Error(name + ': ' + JSON.stringify(got) + ' zamiast ' + JSON.stringify(want)); }; window.frame = (name) => q('iframe[name=' + name + ']'); window.docOf = (name) => (name ? frame(name)?.contentDocument : document); window.state = (name) => docOf(name)?.querySelector('.host__status [role=status], .guest__status [role=status]')?.dataset.state; window.roomCodeOf = (name) => { const el = docOf(name)?.querySelector('.room__code'); return el && !el.classList.contains('room__code--empty') ? el.textContent : null; }; window.linkOf = (name) => docOf(name)?.querySelector('.room__link')?.value; window.addFrame = (name, src, place) => { const f = document.createElement('iframe'); f.name = name; f.src = src; f.style.cssText = 'position:fixed;top:16px;border:0;z-index:10;box-shadow:0 0 0 2px #556;' + place; document.body.append(f); }; window.KEYS = { room: 'live-creature.hostRoom', guestId: 'live-creature.guestId', play: 'live-creature.guestDrawing', host: 'live-creature.hostFighter', guest: 'live-creature.guestFighter' }; window.forgetTab = () => { for (const key of Object.values(KEYS)) sessionStorage.removeItem(key); }; window.saved = (which) => JSON.parse(sessionStorage.getItem(KEYS[which]) ?? 'null'); window.roles = (which) => (saved(which)?.drawing.strokes ?? []).map((s) => s.role).join(' '); window.sheetOf = (name) => docOf(name).querySelector('.fighter__sheet canvas'); window.message = (name) => docOf(name).querySelector('.sheet__message').textContent; window.ink = (name) => Number(docOf(name).querySelector('.ink-meter').getAttribute('aria-valuenow')); window.frames2 = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))); window.advice = async (name, text) => { await waitUntil(() => message(name) === text, 'zdania „' + text + '” (było „' + message(name) + '”)', 4000); await frames2(); }; /* Obraz kartki co do piksela: dwa odczyty są równe tylko wtedy, gdy nic się na niej nie zmieniło. */ window.picture = async (name) => { await frames2(); return sheetOf(name).toDataURL(); }; window.PART_COLORS = { joint: '#f4efe6', head: '#d55e00', spine: '#1b1d22', arm: '#1f77d0', leg: '#00875f' }; window.inkColor = (name, fx, fy) => { const c = sheetOf(name), t = document.createElement('canvas'), n = 9; t.width = n; t.height = n; const g = t.getContext('2d'); g.drawImage(c, Math.min(c.width - n, Math.max(0, Math.round(fx * c.width) - 4)), Math.min(c.height - n, Math.max(0, Math.round(fy * c.height) - 4)), n, n, 0, 0, n, n); const d = g.getImageData(0, 0, n, n).data; let best = null, far = Infinity; for (let i = 0; i < n * n; i += 1) { const r = Math.hypot((i % n) - 4, Math.floor(i / n) - 4); if (d[i * 4 + 3] === 255 && r < far) { far = r; best = '#' + [0, 1, 2].map((k) => d[i * 4 + k].toString(16).padStart(2, '0')).join(''); } } return best; }; window.expectInk = (name, want) => { const wrong = Object.entries(want).filter(([, [fx, fy, part]]) => inkColor(name, fx, fy) !== (part && PART_COLORS[part])).map(([what, [fx, fy, part]]) => what + ': ' + inkColor(name, fx, fy) + ' zamiast ' + (part ? PART_COLORS[part] : 'pustego miejsca')); if (wrong.length) throw new Error('zły tusz — ' + wrong.join('; ')); }; window.reload = async (name) => { const old = docOf(name); frame(name).contentWindow.location.reload(); await waitUntil(() => docOf(name) !== old && docOf(name)?.readyState === 'complete' && sheetOf(name), 'kartki po odświeżeniu ' + name, 15000); }; /* Ramki K-2, które strona wysłała kanałem danych. */ window.sent = []; (() => { const send = RTCDataChannel.prototype.send; RTCDataChannel.prototype.send = function (data) { window.channel = this; if (typeof data === 'string') window.sent.push(data); return send.call(this, data); }; })(); /* Gotowość (E15-05): napis przycisku, blokada kartki, stan przeciwnika i ramki „ready” wysłane przez stronę. */ window.statusText = (name) => docOf(name).querySelector('.status__text').textContent; window.opponent = (name, text) => waitUntil(() => statusText(name) === text, name + ': stanu „' + text + '” (było „' + statusText(name) + '”)', 5000); window.locked = (name, want) => { const d = docOf(name), b = d.querySelector('.fighter__ready'); expect(name + ': napis przycisku', b.textContent, want ? 'Keep drawing' : 'Ready'); expect(name + ': blokada kartki', d.querySelector('.fighter__sheet').classList.contains('sheet--locked'), want); for (const s of ['.supplies', '.pens', '.fighter__undo', '.fighter__clear']) expect(name + ': blokada ' + s, d.querySelector(s).inert, want); }; /* Okno „kim gram” po „Ready” (E17-05). */ window.pick = (name) => docOf(name).querySelector('.fighter-pick'); window.pickOpen = (name) => waitUntil(() => pick(name)?.open, 'okna wyboru u ' + name, 5000); window.getReady = async (name) => { docOf(name).querySelector('.fighter__ready').click(); await pickOpen(name); pick(name).querySelector('.button--primary').click(); await waitUntil(() => !pick(name), 'zamknięcia okna u ' + name, 2000); }; window.lit = (name) => docOf(name).querySelector('.fighter__ready').classList.contains('button--primary'); window.readyFrames = (name) => frame(name).contentWindow.sent.map((data) => JSON.parse(data)).filter((m) => m.type === 'ready' || m.type === 'ready-refused').map((m) => (m.type === 'ready' ? String(m.ready) : 'odmowa')).join(' '); window.connected = () => waitUntil(() => state('h1') === 'connected' && state('g1') === 'connected', 'połączenia hosta z gościem', 20000); /* Kartka hosta na całej stronie: rozmiar i cele dotyku. */ window.hostLayout = (minSheet) => { const s = q('.fighter__sheet').getBoundingClientRect(); if (Math.min(s.width, s.height) < minSheet) throw new Error('za mała kartka hosta: ' + Math.round(s.width) + '×' + Math.round(s.height) + ' px'); for (const b of document.querySelectorAll('.palette__part')) { const r = b.getBoundingClientRect(); if (r.width < 44 || r.height < 40) throw new Error('za mały przycisk części: ' + Math.round(r.width) + '×' + Math.round(r.height) + ' px'); if (b.scrollWidth > b.clientWidth || b.scrollHeight > b.clientHeight) throw new Error('ucięta nazwa: ' + b.dataset.part); } const p = q('.host__panel'); return 'kartka ' + Math.round(s.width) + '×' + Math.round(s.height) + ' px, panel ' + Math.round(p.getBoundingClientRect().height) + ' px' + (p.scrollHeight > p.clientHeight + 1 ? ' (przewija się: treść ' + p.scrollHeight + ' px)' : ''); };",
+  "prelude": "/* Poczekalnia Pojedynku z dwiema kartkami (E15-04): host rysuje własnego zawodnika, gość własnego, a żaden nie widzi cudzego (D-37). Najpierw sam host na całej stronie w trzech rozmiarach, potem host (h1) i gość (g1) w ramkach jednej karty, jak w modes.json — wspólne sessionStorage, osobne klucze rysunków. Prawdziwy serwer sygnalizacji: wynik zależy od internetu. */ window.q = (s) => document.querySelector(s); window.waitUntil = (check, what, ms = 12000) => new Promise((done, fail) => { const start = Date.now(); const tick = () => { let ok = false; try { ok = check(); } catch {} if (ok) done(Date.now() - start); else if (Date.now() - start > ms) fail(new Error('nie doczekałem się: ' + what)); else setTimeout(tick, 50); }; tick(); }); window.expect = (name, got, want) => { if (got !== want) throw new Error(name + ': ' + JSON.stringify(got) + ' zamiast ' + JSON.stringify(want)); }; window.frame = (name) => q('iframe[name=' + name + ']'); window.docOf = (name) => (name ? frame(name)?.contentDocument : document); window.state = (name) => docOf(name)?.querySelector('.host__status [role=status], .guest__status [role=status]')?.dataset.state; window.roomCodeOf = (name) => { const el = docOf(name)?.querySelector('.room__code'); return el && !el.classList.contains('room__code--empty') ? el.textContent : null; }; window.linkOf = (name) => docOf(name)?.querySelector('.room__link')?.value; window.addFrame = (name, src, place) => { const f = document.createElement('iframe'); f.name = name; f.src = src; f.style.cssText = 'position:fixed;top:16px;border:0;z-index:10;box-shadow:0 0 0 2px #556;' + place; document.body.append(f); }; window.KEYS = { room: 'live-creature.hostRoom', guestId: 'live-creature.guestId', play: 'live-creature.guestDrawing', host: 'live-creature.hostFighter', guest: 'live-creature.guestFighter' }; window.forgetTab = () => { for (const key of Object.values(KEYS)) sessionStorage.removeItem(key); }; window.saved = (which) => JSON.parse(sessionStorage.getItem(KEYS[which]) ?? 'null'); window.roles = (which) => (saved(which)?.drawing.strokes ?? []).map((s) => s.role).join(' '); window.sheetOf = (name) => docOf(name).querySelector('.fighter__sheet canvas'); window.message = (name) => docOf(name).querySelector('.sheet__message').textContent; window.ink = (name) => Number(docOf(name).querySelector('.ink-meter').getAttribute('aria-valuenow')); window.frames2 = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))); window.advice = async (name, text) => { await waitUntil(() => message(name) === text, 'zdania „' + text + '” (było „' + message(name) + '”)', 4000); await frames2(); }; /* Obraz kartki co do piksela: dwa odczyty są równe tylko wtedy, gdy nic się na niej nie zmieniło. */ window.picture = async (name) => { await frames2(); return sheetOf(name).toDataURL(); }; window.PART_COLORS = { joint: '#f4efe6', head: '#d55e00', spine: '#1b1d22', arm: '#1f77d0', leg: '#00875f' }; window.inkColor = (name, fx, fy) => { const c = sheetOf(name), t = document.createElement('canvas'), n = 9; t.width = n; t.height = n; const g = t.getContext('2d'); g.drawImage(c, Math.min(c.width - n, Math.max(0, Math.round(fx * c.width) - 4)), Math.min(c.height - n, Math.max(0, Math.round(fy * c.height) - 4)), n, n, 0, 0, n, n); const d = g.getImageData(0, 0, n, n).data; let best = null, far = Infinity; for (let i = 0; i < n * n; i += 1) { const r = Math.hypot((i % n) - 4, Math.floor(i / n) - 4); if (d[i * 4 + 3] === 255 && r < far) { far = r; best = '#' + [0, 1, 2].map((k) => d[i * 4 + k].toString(16).padStart(2, '0')).join(''); } } return best; }; window.expectInk = (name, want) => { const wrong = Object.entries(want).filter(([, [fx, fy, part]]) => inkColor(name, fx, fy) !== (part && PART_COLORS[part])).map(([what, [fx, fy, part]]) => what + ': ' + inkColor(name, fx, fy) + ' zamiast ' + (part ? PART_COLORS[part] : 'pustego miejsca')); if (wrong.length) throw new Error('zły tusz — ' + wrong.join('; ')); }; window.reload = async (name) => { const old = docOf(name); frame(name).contentWindow.location.reload(); await waitUntil(() => docOf(name) !== old && docOf(name)?.readyState === 'complete' && sheetOf(name), 'kartki po odświeżeniu ' + name, 15000); }; /* Ramki K-2, które strona wysłała kanałem danych. */ window.sent = []; (() => { const send = RTCDataChannel.prototype.send; RTCDataChannel.prototype.send = function (data) { window.channel = this; if (typeof data === 'string') window.sent.push(data); return send.call(this, data); }; })(); /* Gotowość (E15-05): napis przycisku, blokada kartki, stan przeciwnika i ramki „ready” wysłane przez stronę. */ window.statusText = (name) => docOf(name).querySelector('.status__text').textContent; window.opponent = (name, text) => waitUntil(() => statusText(name) === text, name + ': stanu „' + text + '” (było „' + statusText(name) + '”)', 5000); window.locked = (name, want) => { const d = docOf(name), b = d.querySelector('.fighter__ready'); expect(name + ': napis przycisku', b.textContent, want ? 'Keep drawing' : 'Ready'); expect(name + ': blokada kartki', d.querySelector('.fighter__sheet').classList.contains('sheet--locked'), want); for (const s of ['.supplies', '.pens', '.fighter__undo', '.fighter__clear']) expect(name + ': blokada ' + s, d.querySelector(s).inert, want); }; /* Okno „kim gram” po „Ready” (E17-05). */ window.pick = (name) => docOf(name).querySelector('.fighter-pick'); window.pickOpen = (name) => waitUntil(() => pick(name)?.open, 'okna wyboru u ' + name, 5000); window.getReady = async (name) => { docOf(name).querySelector('.fighter__ready').click(); await pickOpen(name); pick(name).querySelector('.button--primary').click(); await waitUntil(() => !pick(name), 'zamknięcia okna u ' + name, 2000); }; window.lit = (name) => docOf(name).querySelector('.fighter__ready').classList.contains('button--primary'); window.readyFrames = (name) => frame(name).contentWindow.sent.map((data) => JSON.parse(data)).filter((m) => m.type === 'ready' || m.type === 'ready-refused').map((m) => (m.type === 'ready' ? String(m.ready) : 'odmowa')).join(' '); window.connected = () => waitUntil(() => state('h1') === 'connected' && state('g1') === 'connected', 'połączenia hosta z gościem', 20000); /* Cel dla palca ma co najmniej 40 px (D-41), także wtedy, gdy sam przycisk jest mniejszy. */ window.finger = (selector) => { const b = q(selector), r = b.getBoundingClientRect(); for (const [dx, dy] of [[0, 0], [-19, 0], [19, 0], [0, -19], [0, 19]]) { const hit = document.elementFromPoint(r.left + r.width / 2 + dx, r.top + r.height / 2 + dy); if (!b.contains(hit)) throw new Error('za mały cel dotyku ' + selector + ' w ' + dx + ', ' + dy); } }; /* Kartka hosta na całej stronie: rozmiar i cele dotyku. */ window.hostLayout = (minSheet) => { for (const s of ['.host__fullscreen', '.room__fold']) finger(s); const s = q('.fighter__sheet').getBoundingClientRect(); if (Math.min(s.width, s.height) < minSheet) throw new Error('za mała kartka hosta: ' + Math.round(s.width) + '×' + Math.round(s.height) + ' px'); for (const b of document.querySelectorAll('.palette__part')) { const r = b.getBoundingClientRect(); if (r.width < 40 || r.height < 40) throw new Error('za mały przycisk części: ' + Math.round(r.width) + '×' + Math.round(r.height) + ' px'); if (b.scrollWidth > b.clientWidth || b.scrollHeight > b.clientHeight) throw new Error('ucięta nazwa: ' + b.dataset.part); } const p = q('.host__panel'); return 'kartka ' + Math.round(s.width) + '×' + Math.round(s.height) + ' px, panel ' + Math.round(p.getBoundingClientRect().height) + ' px' + (p.scrollHeight > p.clientHeight + 1 ? ' (przewija się: treść ' + p.scrollHeight + ' px)' : ''); }; /* Zwinięty pokój (E20-05): zostaje kod i przycisk, a na komputerze paleta stoi pod panelem. */ window.folded = (want) => { expect('pokój zwinięty', q('.room').classList.contains('room--folded'), want); expect('przycisk zwijania', q('.room__fold').textContent.trim(), want ? 'Show QR' : 'Hide QR'); expect('kod widać', q('.room__code').getClientRects().length > 0, true); for (const s of ['.room__qr', '.room__link', '.room__copy']) expect('widać ' + s, q(s).getClientRects().length > 0, !want); const p = q('.host__panel'); if (want && (p.scrollHeight > p.clientHeight || p.scrollWidth > p.clientWidth)) throw new Error('zwinięty panel się przewija: ' + p.scrollWidth + '×' + p.scrollHeight + ' w ' + p.clientWidth + '×' + p.clientHeight); }; window.sheetArea = () => { const r = q('.fighter__sheet').getBoundingClientRect(); return Math.round(r.width) * Math.round(r.height); }; window.underPanel = () => { const [p, s, c] = ['.host__panel', '.supplies', '.fighter__sheet'].map((one) => q(one).getBoundingClientRect()); if (s.top < p.bottom || Math.abs(s.left - p.left) > 1 || s.right > c.left) throw new Error('paleta nie stoi pod panelem: ' + [p.left, p.bottom, s.left, s.top, s.right, c.left].map(Math.round)); }; /* Pełny ekran: Edge bez okna zawsze go odmawia, więc krok podstawia przeglądarkę, jak w drawing.json. */ window.fakeFullscreen = () => { const calls = []; let element = null; const change = (next) => setTimeout(() => { element = next; document.dispatchEvent(new Event('fullscreenchange')); }); Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => element }); Element.prototype.requestFullscreen = function (options) { calls.push('wejście ' + this.localName + ' ' + (options?.navigationUI ?? '-')); change(this); return Promise.resolve(); }; document.exitFullscreen = () => { calls.push('wyjście'); change(null); return Promise.resolve(); }; return calls; };",
   "steps": [
     {
       "label": "host otwiera pokój Pojedynku: obok kodu i QR stoi pusta kartka z paletą @ desktop",
       "viewport": "desktop",
       "goto": "./",
-      "eval": "(async () => { forgetTab(); q('.start__mode--duel').click(); await waitUntil(() => state() === 'waiting' && roomCodeOf() && q('.room__qr svg'), 'pokoju hosta', 15000); expect('zdanie', message(), ''); expect('tusz', ink(), 100); expect('podpowiedź', q('.fighter__hint').hidden, false); expect('fokus', document.activeElement, q('.host__title')); return hostLayout(400); })()",
+      "eval": "(async () => { const layout = await (async () => { forgetTab(); q('.start__mode--duel').click(); await waitUntil(() => state() === 'waiting' && roomCodeOf() && q('.room__qr svg'), 'pokoju hosta', 15000); expect('zdanie', message(), ''); expect('tusz', ink(), 100); expect('podpowiedź', q('.fighter__hint').hidden, false); expect('fokus', document.activeElement, q('.host__title')); return hostLayout(400); })(); folded(false); underPanel(); window.areas = { ...window.areas, desktop: sheetArea() }; return layout; })()",
       "checkOverflow": true,
       "separate": [
         ".host__panel",
@@ -24,7 +24,7 @@
     {
       "label": "ten sam pokój na telefonie w pionie @ phone",
       "viewport": "phone",
-      "eval": "(() => hostLayout(230))()",
+      "eval": "(async () => { const layout = await (() => hostLayout(230))(); folded(false); window.areas = { ...window.areas, phone: sheetArea() }; return layout; })()",
       "checkOverflow": true,
       "separate": [
         ".host__panel",
@@ -42,7 +42,7 @@
     {
       "label": "i w poziomie @ phone-landscape",
       "viewport": "phone-landscape",
-      "eval": "(() => hostLayout(180))()",
+      "eval": "(async () => { const layout = await (() => hostLayout(180))(); folded(false); window.areas = { ...window.areas, landscape: sheetArea() }; return layout; })()",
       "checkOverflow": true,
       "separate": [
         ".host__panel",
@@ -56,6 +56,102 @@
         ".fighter__ready"
       ],
       "shot": "lobby-host-phone-landscape"
+    },
+    {
+      "label": "zwinięty pokój (E20-05): kod zostaje, a kartka dostaje miejsce po QR i linku @ phone-landscape",
+      "pointer": {
+        "type": "touch",
+        "target": ".room__fold",
+        "path": [
+          [
+            0.5,
+            0.5
+          ]
+        ]
+      },
+      "eval": "(() => { folded(true); const more = sheetArea() / areas.landscape; if (more < 1.4) throw new Error('kartka po zwinięciu większa tylko ' + more.toFixed(2) + '×'); return hostLayout(200) + ', kartka większa ' + more.toFixed(2) + '×'; })()",
+      "checkOverflow": true,
+      "separate": [
+        ".host__panel",
+        ".fighter__sheet",
+        ".ink-meter",
+        ".traits",
+        ".palette__part",
+        ".pens",
+        ".fighter__undo",
+        ".fighter__clear",
+        ".fighter__ready"
+      ],
+      "shot": "lobby-host-folded-landscape"
+    },
+    {
+      "label": "zwinięty na telefonie w pionie @ phone",
+      "viewport": "phone",
+      "eval": "(() => { folded(true); const more = sheetArea() / areas.phone; if (more < 1.2) throw new Error('kartka po zwinięciu większa tylko ' + more.toFixed(2) + '×'); return hostLayout(300) + ', kartka większa ' + more.toFixed(2) + '×'; })()",
+      "checkOverflow": true,
+      "separate": [
+        ".host__panel",
+        ".fighter__sheet",
+        ".ink-meter",
+        ".traits",
+        ".palette__part",
+        ".pens",
+        ".fighter__undo",
+        ".fighter__clear",
+        ".fighter__ready"
+      ],
+      "shot": "lobby-host-folded-phone"
+    },
+    {
+      "label": "zwinięty na komputerze: paleta dalej pod panelem @ desktop",
+      "viewport": "desktop",
+      "eval": "(() => { folded(true); underPanel(); const more = sheetArea() / areas.desktop; if (more < 1) throw new Error('kartka po zwinięciu większa tylko ' + more.toFixed(2) + '×'); q('.palette__part[data-part=spine]').click(); window.order = []; window.addEventListener('pointerdown', () => order.push('palec'), true); window.addEventListener('pointerup', () => order.push('puszczenie'), true); new MutationObserver(() => order.push('rozwinięcie')).observe(q('.room'), { attributes: true, attributeFilter: ['class'] }); setTimeout(() => { order.push('przycisk'); q('.room__fold').click(); }, 1000); return hostLayout(400); })()",
+      "checkOverflow": true,
+      "separate": [
+        ".host__panel",
+        ".fighter__sheet",
+        ".ink-meter",
+        ".traits",
+        ".palette__part",
+        ".pens",
+        ".fighter__undo",
+        ".fighter__clear",
+        ".fighter__ready"
+      ],
+      "shot": "lobby-host-folded-desktop"
+    },
+    {
+      "label": "rozwinięcie w trakcie kreski czeka na jej koniec — kartka nie ucieka spod palca @ desktop",
+      "pointer": {
+        "type": "touch",
+        "target": ".fighter__sheet canvas",
+        "path": [
+          [
+            0.5,
+            0.2
+          ],
+          [
+            0.5,
+            0.8
+          ]
+        ],
+        "holdMs": 2000
+      },
+      "eval": "(async () => { await waitUntil(() => order.includes('rozwinięcie'), 'rozwinięcia', 3000); expect('kolejność', order.join(', '), 'palec, przycisk, puszczenie, rozwinięcie'); folded(false); await frames2(); expectInk('', { 'początek kreski': [0.5, 0.25, 'spine'], 'koniec kreski': [0.5, 0.75, 'spine'] }); window.fullscreenCalls = fakeFullscreen(); return order.join(', '); })()"
+    },
+    {
+      "label": "pełny ekran hosta (E20-05): przycisk w panelu włącza go dla całej strony, a wyjście z poczekalni kończy @ desktop",
+      "pointer": {
+        "type": "mouse",
+        "target": ".host__fullscreen",
+        "path": [
+          [
+            0.5,
+            0.5
+          ]
+        ]
+      },
+      "eval": "(async () => { await waitUntil(() => q('.host__fullscreen').getAttribute('aria-pressed') === 'true', 'włączenia', 2000); expect('wywołania', fullscreenCalls.join(', '), 'wejście html hide'); expect('nazwa', q('.host__fullscreen').getAttribute('aria-label'), 'Full screen'); history.back(); await waitUntil(() => q('.start__mode--duel'), 'ekranu startowego', 5000); expect('po wyjściu', fullscreenCalls.join(', '), 'wejście html hide, wyjście'); return fullscreenCalls.join(', '); })()"
     },
     {
       "label": "próba błędu pokoju w trakcie kreski: serwer milczy, a potem zrywa @ phone",

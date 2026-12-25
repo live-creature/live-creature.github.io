@@ -3,11 +3,13 @@
 // na arenę, krzywą ładowania i odbiorcę zamiarów dostaje z zewnątrz, a sam niczego nie rysuje.
 //   - Arena: przytrzymanie i puszczenie to stuknięcie z siłą z czasu przytrzymania, w miejscu, w którym palec puścił.
 //     Po uzbrojeniu szarży to samo przeciągnięcie jest procą: puszczenie wysyła szarżę i rozbraja ją.
-//   - Szarża: przycisk albo klawisz uzbraja procę na jedno przeciągnięcie; drugie naciśnięcie rozbraja.
+//   - Szarża jednym ruchem (E20-07): trzymany klawisz celuje samą myszą, bez jej przycisku, a jego puszczenie strzela.
+//   - Szarża w dwóch krokach: przycisk albo krótko naciśnięty klawisz uzbraja procę na jedno przeciągnięcie; drugie
+//     naciśnięcie rozbraja.
 //   - Obrona: działa, póki przycisk albo klawisz jest wciśnięty — zamiar idzie przy naciśnięciu i przy puszczeniu.
 // Na arenie liczy się jeden wskaźnik naraz (drugi palec nie zaczyna drugiego stuknięcia), a przycisk obrony ma własny
-// — kciuk drugiej ręki (hold-button.js). Na telefonie zamiast tych gestów jest pad (fight-pad.js, D-39). Przerwany gest (przeglądarka przejęła wskaźnik)
-// niczego nie wysyła.
+// — kciuk drugiej ręki (hold-button.js). Na telefonie zamiast tych gestów jest pad (fight-pad.js, D-39). Przerwany gest
+// (przeglądarka przejęła wskaźnik) niczego nie wysyła.
 
 import { APP_CONFIG } from '../config/app-config.js';
 import { attachHoldButton } from './hold-button.js';
@@ -36,6 +38,7 @@ const TYPING_TAGS = Object.freeze(['INPUT', 'TEXTAREA', 'SELECT']);
  *   dashButton?: HTMLElement | null,
  *   guardButton?: HTMLElement | null,
  *   keys?: { dash: string, guard: string } | null,
+ *   keyHoldMs?: number,
  *   keyTarget?: EventTarget | null,
  * }} options
  *   toArena — punkt zdarzenia wskaźnika w jednostkach areny (scena: pokeTarget) albo null, gdy areny nie ma;
@@ -44,7 +47,8 @@ const TYPING_TAGS = Object.freeze(['INPUT', 'TEXTAREA', 'SELECT']);
  *   naciśnięcia na zegarze zdarzeń (ten sam co klatek ekranu), null — koniec; onAim — celowanie szarżą: miejsce
  *   palca, null — koniec; dashButton — przycisk szarży: kliknięcie uzbraja i rozbraja, stan w aria-pressed;
  *   guardButton — przycisk obrony, trzymany: stan w aria-pressed; keys — kody klawiszy (event.code), domyślnie
- *   z ustawień aplikacji, null — bez klawiszy; keyTarget — skąd słuchać klawiszy, domyślnie okno
+ *   z ustawień aplikacji, null — bez klawiszy; keyHoldMs — od tylu milisekund klawisz szarży jest trzymany, a nie krótko
+ *   naciśnięty; keyTarget — skąd słuchać klawiszy i ruchu myszy, domyślnie okno
  * @returns {{ armDash: (on?: boolean) => void, dashArmed: () => boolean, destroy: () => void }}
  *   armDash — uzbraja albo rozbraja szarżę (bez argumentu przełącza); destroy — odpina wszystko, kończy gest w toku
  *   bez zamiaru i puszcza obronę
@@ -60,6 +64,7 @@ export function attachFightInput(
     dashButton = null,
     guardButton = null,
     keys = APP_CONFIG.fightKeys,
+    keyHoldMs = APP_CONFIG.fightKeyHoldMs,
     keyTarget = typeof window === 'undefined' ? null : window,
   },
 ) {
@@ -69,6 +74,9 @@ export function attachFightInput(
   let pressedAt = 0; // chwila naciśnięcia na zegarze zdarzeń, ms
   let last = null; // ostatnie znane miejsce palca na arenie
   let armed = false; // szarża uzbrojona na następne przeciągnięcie
+  let dashKeyAt = null; // od kiedy klawisz szarży celuje myszą (ms), null — nie celuje
+  let wasArmed = false; // czy szarża była uzbrojona już przed jego naciśnięciem
+  const mouse = { x: 0, y: 0, isSeen: false }; // ostatnie miejsce myszy na ekranie
   let guardKey = false; // klawisz obrony wciśnięty
   let guardDown = false; // ostatnio wysłany stan obrony
 
@@ -76,8 +84,12 @@ export function attachFightInput(
     if (on === armed) return;
     armed = on;
     dashButton?.setAttribute('aria-pressed', String(armed));
+    if (armed) return;
     // Rozbrojenie w trakcie naciągania (klawiszem) kończy celowanie; palec dokończy ruch już bez skutku.
-    if (!armed && pointerId !== null && aiming) cancelGesture();
+    if (pointerId !== null && aiming) cancelGesture();
+    if (dashKeyAt === null) return;
+    dashKeyAt = null;
+    onAim(null);
   }
 
   /** Koniec gestu na arenie bez zamiaru: przerwanie, zgubione puszczenie, odpięcie. */
@@ -102,6 +114,7 @@ export function attachFightInput(
     pointerId = event.pointerId;
     pointerType = event.pointerType;
     aiming = armed;
+    dashKeyAt = null; // przeciągnięcie przejmuje procę od trzymanego klawisza: puszczenie go nie strzeli drugi raz
     pressedAt = event.timeStamp;
     last = point;
     if (aiming) onAim(point);
@@ -157,10 +170,52 @@ export function attachFightInput(
 
   const typing = (target) => TYPING_TAGS.includes(target?.tagName) || target?.isContentEditable === true;
 
+  /** Miejsce myszy na arenie; null, gdy jeszcze się nie ruszyła albo areny nie ma. */
+  const mousePoint = () => (mouse.isSeen ? toArena(mouse.x, mouse.y) : null);
+
+  function showKeyAim() {
+    const point = mousePoint();
+    if (point !== null) onAim(point);
+  }
+
+  // Mysz słyszana w całym oknie: gdy klawisz idzie w dół, trzeba już wiedzieć, gdzie ona jest. Palec nie wisi nad ekranem.
+  function onMouse(event) {
+    if (event.pointerType === 'touch') return;
+    mouse.x = event.clientX;
+    mouse.y = event.clientY;
+    mouse.isSeen = true;
+    if (dashKeyAt !== null) showKeyAim();
+  }
+
+  function pressDashKey(atMs) {
+    if (pointerId !== null && aiming) {
+      setArmed(false); // naciągana właśnie proca: klawisz z niej rezygnuje
+      return;
+    }
+    wasArmed = armed;
+    dashKeyAt = atMs;
+    setArmed(true);
+    showKeyAim();
+  }
+
+  function releaseDashKey(atMs) {
+    if (dashKeyAt === null) return;
+    const point = atMs - dashKeyAt < keyHoldMs ? null : mousePoint();
+    dashKeyAt = null;
+    onAim(null);
+    // Krótkie naciśnięcie przełącza uzbrojenie: proca czeka na przeciągnięcie myszą.
+    if (point === null) {
+      if (wasArmed) setArmed(false);
+      return;
+    }
+    setArmed(false);
+    send({ type: 'dash', x: point.x, y: point.y });
+  }
+
   function onKeyDown(event) {
     // Powtórzenia trzymanego klawisza i skróty przeglądarki (Ctrl+S) to nie polecenia gry.
     if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || typing(event.target)) return;
-    if (event.code === keys.dash) setArmed(!armed);
+    if (event.code === keys.dash) pressDashKey(event.timeStamp);
     else if (event.code === keys.guard) {
       guardKey = true;
       updateGuard();
@@ -168,13 +223,16 @@ export function attachFightInput(
   }
 
   function onKeyUp(event) {
+    if (event.code === keys.dash) releaseDashKey(event.timeStamp);
     if (event.code !== keys.guard) return;
     guardKey = false;
     updateGuard();
   }
 
-  // Okno straciło klawiaturę: puszczenia klawisza już nie zobaczymy, więc obrona nie może zostać wciśnięta.
+  // Okno straciło klawiaturę: puszczenia klawisza już nie zobaczymy, więc obrona nie może zostać wciśnięta, a proca
+  // naciągnięta.
   function onBlur() {
+    if (dashKeyAt !== null) setArmed(false);
     guardKey = false;
     updateGuard();
   }
@@ -200,7 +258,14 @@ export function attachFightInput(
     [surface, 'contextmenu', onContextMenu],
     [surface, 'touchstart', onTouchStart, { passive: false }],
     [dashButton, 'click', dashClick],
-    ...(keys === null ? [] : [[keyTarget, 'keydown', onKeyDown], [keyTarget, 'keyup', onKeyUp], [keyTarget, 'blur', onBlur]]),
+    ...(keys === null
+      ? []
+      : [
+          [keyTarget, 'keydown', onKeyDown],
+          [keyTarget, 'keyup', onKeyUp],
+          [keyTarget, 'blur', onBlur],
+          [keyTarget, 'pointermove', onMouse],
+        ]),
   ].filter(([target]) => target !== null);
   for (const [target, type, listener, options] of listeners) target.addEventListener(type, listener, options);
   dashButton?.setAttribute('aria-pressed', 'false');

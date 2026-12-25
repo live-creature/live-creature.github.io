@@ -33,14 +33,16 @@ export function rosterFighter(name) {
  *   chains: Array<{ role: string, parent: number | null, strikes: boolean, nodes: number[], radii: number[],
  *     tips?: number[], strokes: number[][] }>,
  *   eyes: Array<{ chain: number, at: [number, number], radius: number }>,
+ *   boost?: Partial<import('./fighter-traits.js').Traits>,
  * }} RosterEntry
  *   size — wielkość na arenie (D-40), liczona bez skrzydeł; nodes, radii — węzły od zaczepienia do końca i promienie
  *   kolizji; tips — końce błony skrzydła, którymi opiera się ono o podłoże obok samych kości; strokes — kreski [grubość, x0, y0, …]; wszystko
- *   w jednostkach areny, y = 0 to podłoże pod stopami; eyes — gotowe oczy aplikacji: numer części, środek i promień
+ *   w jednostkach areny, y = 0 to podłoże pod stopami; eyes — gotowe oczy aplikacji: numer części, środek i promień;
+ *   boost — dodatek do cech z rysunku: wyrównuje zawodnika, którego sam kształt jest słaby (hydra)
  */
 
 /** @param {RosterEntry} data @param {typeof FIGHT_CONFIG} [config] */
-export function buildFighter({ name, size, chains, eyes }, config = FIGHT_CONFIG) {
+export function buildFighter({ name, size, chains, eyes, boost }, config = FIGHT_CONFIG) {
   // Łańcuch obejmuje swój tusz i początki części, które z niego wyrastają: za końcem nie ma gdzie ich przypiąć.
   const nodes = [];
   const cover = (index) => {
@@ -86,6 +88,7 @@ export function buildFighter({ name, size, chains, eyes }, config = FIGHT_CONFIG
       nodes: own,
       axis: frameOf(own, looks),
       strokes: strokes.map(([lineWidth, ...points]) => ({ id: (id += 1), lineWidth, points, pins: pinsOf(points) })),
+      details: [], // ozdoby gotowego zawodnika to zwykłe kreski jego części
       masses,
       radii: reaches,
       ...(tips && { supports: supportsOf(tips, pinsOf(tips), thinnest) }),
@@ -95,7 +98,7 @@ export function buildFighter({ name, size, chains, eyes }, config = FIGHT_CONFIG
   const facing = 1; // narzędzie odbija obrazki tak, żeby każdy gotowy zawodnik patrzył w prawo
   const striking = strikingParts(parts, facing);
   const armed = centered(parts, mass).map((chain, index) => ({ ...chain, strikes: striking[index] }));
-  return withTraits({ name, size, scale: 1, origin: { x: 0, y: 0 }, facing, chains: armed }, config);
+  return withTraits({ name, size, scale: 1, origin: { x: 0, y: 0 }, facing, chains: armed }, config, boost);
 }
 
 /** Masa węzłów z obrysu części: dwa boki odcinków i półkola na końcach, w jednostkach masy z rysunku (fight-config.js). */

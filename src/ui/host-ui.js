@@ -1,5 +1,5 @@
-// Widok hosta: scena-tło na całe okno, panel pokoju (w nagłówku stan i wyciszenie), panel trybów, kartka gościa,
-// pole stworka i OŻYW.
+// Widok hosta: scena-tło na całe okno, panel pokoju (w nagłówku stan, pełny ekran i wyciszenie), panel trybów, kartka
+// gościa, pole stworka i OŻYW.
 // Kartka gościa stoi w wolnej części ekranu obok panelu i pojawia się z pierwszym rysunkiem od gościa
 // (migawka po połączeniu) — wcześniej nie wiadomo, jakie ma proporcje (D-14). Po OŻYW kartka się chowa,
 // a stworek staje w jej polu siatki (decyzja E4-06): dostaje całą wolną przestrzeń i nic na niego nie
@@ -15,6 +15,8 @@
 // wielkości (E8-05), pokazuje tryb, stery i wielkość, które podaje play-mode.js, oraz przełącza pola (§3.3: ui bez
 // fizyki). O tym, czyje polecenia dochodzą do stworka, decyduje play-mode.js — widok przy sterach u gościa tylko
 // wyłącza swoje przyciski trybów.
+// Kto ma stery, może też napisać do drugiej osoby (E20-09, D-47): przycisk stoi w rogu pola stworka, a dymek z wiadomością
+// — przy głowie stworka u obu (message-box.js, speech-bubble.js).
 
 import { APP_CONFIG } from '../config/app-config.js';
 import { createCanvas, drawStrokes } from '../drawing/canvas.js';
@@ -22,11 +24,14 @@ import { hasEyes } from '../drawing/eye-marks.js';
 import { isInk } from '../drawing/ink.js';
 import { t } from '../i18n/i18n.js';
 import { createDrawer } from './drawer.js';
+import { createFullscreenButton } from './fullscreen-button.js';
 import { createLandscape } from './landscape.js';
+import { createMessageBox } from './message-box.js';
 import { behaviorLabel, createModeButton, POKE_MODES, pressMode } from './mode-buttons.js';
 import { createMuteButton } from './mute-button.js';
 import { createRoomPanel } from './room-ui.js';
 import { createRotatePrompt } from './rotate-prompt.js';
+import { createSpeechBubble } from './speech-bubble.js';
 import { createNotice, createStatusIndicator } from './status-ui.js';
 
 /**
@@ -41,6 +46,8 @@ import { createNotice, createStatusIndicator } from './status-ui.js';
  *   onPointGone?: () => void,
  *   onControl?: (granted: boolean) => void,
  *   onScale?: (value: number) => void,
+ *   onSay?: (text: string) => boolean,
+ *   followHead?: Parameters<typeof createSpeechBubble>[0]['followHead'],
  *   canMute?: boolean,
  *   onMute?: (muted: boolean) => void,
  * }} options
@@ -56,6 +63,8 @@ import { createNotice, createStatusIndicator } from './status-ui.js';
  *   (play-mode.js zmienia stery i pokazuje je przez setControl);
  *   onScale — przesunięcie suwaka wielkości (E8-05): wielkość względem rysunku, 1 to 100% (play-mode.js zmienia
  *   wtedy stworka, K-3, a suwak pokazuje wielkość z silnika przez setScale);
+ *   onSay — wiadomość napisana do gościa (E20-09): play-mode.js wysyła ją i mówi, czy poszła; followHead — położenie głowy
+ *   stworka w jego polu, za którym idzie dymek;
  *   canMute — przeglądarka ma dźwięk, więc nagłówek panelu ma przycisk wyciszenia (E8-03); onMute — jego
  *   kliknięcie: true — wycisz, false — przywróć dźwięk (play-mode.js zmienia dźwięk i pokazuje go przez setMuted)
  * @returns {{
@@ -67,6 +76,7 @@ import { createNotice, createStatusIndicator } from './status-ui.js';
  *   setControl: (control: { available: boolean, granted: boolean }) => void,
  *   setScale: (scale: { value: number, min: number, max: number }) => void,
  *   setMuted: (muted: boolean) => void,
+ *   showSpeech: (text: string) => void,
  *   creatureMount: HTMLElement,
  *   showNotice: ReturnType<typeof createNotice>['show'],
  *   hideNotice: () => void,
@@ -79,7 +89,7 @@ import { createNotice, createStatusIndicator } from './status-ui.js';
  *   setControl — stery (E6-07): available — jest połączony gość, któremu można je oddać, granted — steruje
  *   gość (przyciski zachowań i szturchnięcia wyłączone, wciśnięty zostaje bieżący tryb); setScale — wielkość
  *   stworka z silnika i jej zakres dla tego rysunku i sceny (suwak i podpis w procentach); setMuted — dźwięk
- *   ekranu wyciszony albo nie (wciśnięty przycisk wyciszenia)
+ *   ekranu wyciszony albo nie (wciśnięty przycisk wyciszenia); showSpeech — wiadomość do pokazania w dymku
  */
 export function createHostView(
   container,
@@ -93,6 +103,8 @@ export function createHostView(
     onPointGone,
     onControl,
     onScale,
+    onSay = () => false,
+    followHead = () => () => {},
     canMute = false,
     onMute,
   },
@@ -153,10 +165,10 @@ export function createHostView(
   panel.append(notice.element, roomPanel.element);
   const status = createStatusIndicator('host');
   view.querySelector('.host__status').append(status.element);
-  // Wyciszenie (E8-03) tuż przed stanem połączenia: host nie ma przycisku pełnego ekranu, przy którym stoi ono
-  // u gościa, a nagłówek panelu to jego odpowiednik — oba przyciski i stan w jednym pasku u góry.
+  // Pełny ekran (E20-05) i wyciszenie (E8-03) tuż przed stanem połączenia: nagłówek panelu to odpowiednik paska gościa.
+  const fullscreen = createFullscreenButton({ className: 'host__fullscreen' });
   const mute = canMute ? createMuteButton({ className: 'host__mute', onToggle: (muted) => onMute?.(muted) }) : null;
-  if (mute) view.querySelector('.host__status').before(mute.element);
+  view.querySelector('.host__status').before(fullscreen.element, ...(mute ? [mute.element] : []));
   container.append(view);
 
   const title = view.querySelector('.host__title');
@@ -285,13 +297,22 @@ export function createHostView(
     className: 'host__drawer-handle',
     choices: '.mode-button',
   });
-  creatureMount.after(drawer.handle);
+  // Wiadomość do gościa (E20-09): pod uchwytem, bo to też sterowanie stworkiem — tyle że do ręki jednym stuknięciem.
+  const messageBox = createMessageBox(view, { onSend: onSay });
+  const corner = document.createElement('div');
+  corner.className = 'creature-corner';
+  corner.append(drawer.handle, messageBox.button);
+  creatureMount.after(corner);
+  let guestPresent = false;
+  const showMessageButton = () =>
+    messageBox.setAvailable({ visible: creatureShown && !guestSteers, enabled: guestPresent });
 
   // Prośba o obrót telefonu (E18-05) leży na polu stworka i jego uchwycie; panel pokoju i OŻYW zostają pod ręką.
   const landscape = createLandscape();
   const rotatePrompt = createRotatePrompt({ className: 'rotate--creature', text: t('rotate.creature'), landscape });
   rotatePrompt.hidden = true;
-  drawer.handle.after(rotatePrompt);
+  const speech = createSpeechBubble({ className: 'host__speech', scene: creatureMount, followHead });
+  corner.after(rotatePrompt, speech.element);
 
   // Stuknięcie w pole stworka (E6-00): widok podaje tylko miejsce na ekranie i tryb, a trafienie
   // i szturchnięcie liczy silnik. Wciśnięcie, nie kliknięcie: stworek reaguje od razu, także
@@ -349,6 +370,8 @@ export function createHostView(
       creatureMount.hidden = !visible;
       rotatePrompt.hidden = !visible;
       drawer.setAvailable(visible); // stery, zachowanie i szturchnięcie mają sens tylko przy stworku
+      showMessageButton();
+      speech.refresh();
       showStage();
       animateState = ''; // wymuś odświeżenie podpowiedzi OŻYW
       showAnimateState();
@@ -356,6 +379,8 @@ export function createHostView(
     setBehavior: (name) => pressMode(behaviorButtons, 'behavior', name),
     setControl: ({ available, granted }) => {
       guestSteers = granted;
+      guestPresent = available;
+      showMessageButton();
       pressMode(controlButtons, 'steer', granted ? 'guest' : 'host');
       guestControlButton.disabled = !available;
       for (const button of [...behaviorButtons, ...pokeButtons]) button.disabled = granted;
@@ -372,6 +397,7 @@ export function createHostView(
       sizeValue.textContent = `${percent}%`;
     },
     setMuted: (muted) => mute?.set(muted),
+    showSpeech: speech.say,
     creatureMount,
     showNotice: notice.show,
     hideNotice: notice.hide,
@@ -390,7 +416,10 @@ export function createHostView(
       for (const button of controlButtons) button.removeEventListener('click', onControlClick);
       sizeSlider.removeEventListener('input', onSizeInput);
       drawer.destroy();
-      landscape.release();
+      messageBox.destroy();
+      speech.destroy();
+      if (!landscape.release()) fullscreen.leave(); // jak u gościa: następny ekran zaczyna w zwykłym oknie
+      fullscreen.destroy();
       mute?.destroy();
       sheet.destroy();
       roomPanel.destroy();

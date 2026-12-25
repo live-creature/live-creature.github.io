@@ -10,7 +10,7 @@
       },
       "goto": "./dev/fight-sandbox.html",
       "wait": 500,
-      "eval": "must(fightSandbox.rival() === 'stickman', 'domyślny przeciwnik: patyczak') + '; ' + must(rival('') === '', 'kroki sterowania idą bez przeciwnika') + '; ' + must(document.querySelector('.sandbox__create').disabled && document.querySelector('.sandbox__undo').disabled, 'bez rysunku nie ma czego tworzyć ani cofać') + '; ' + must(document.querySelectorAll('[data-part]').length === 7, 'paleta: sześć części i gotowe oczy')",
+      "eval": "must(fightSandbox.rival() === 'stickman', 'domyślny przeciwnik: patyczak') + '; ' + must(rival('') === '', 'kroki sterowania idą bez przeciwnika') + '; ' + must(document.querySelector('.sandbox__create').disabled && document.querySelector('.sandbox__undo').disabled, 'bez rysunku nie ma czego tworzyć ani cofać') + '; ' + must(document.querySelectorAll('[data-part]').length === 8, 'paleta: sześć części, gotowe oczy i ozdoby')",
       "checkOverflow": true,
       "separate": [
         ".palette",
@@ -315,8 +315,8 @@
       "eval": "(async () => { await after(2500); const moved = bodyNow().centerX() - before[0]; must(moved > sizes(0.125), 'odskoczył w prawo: ' + moved.toFixed(0) + ' (cel był na wysokości ' + hitY.toFixed(3) + ')'); must(Math.abs(bodyNow().angle()) < 0.18, 'stoi'); return 'droga ' + moved.toFixed(0); })()"
     },
     {
-      "label": "arena: szarża — linia celowania i uzbrojona proca",
-      "eval": "(async () => { bodyNow().place(-sizes(0.75), 0); await after(500); const button = document.querySelector('.sandbox__dash'); must(!button.disabled && button.getAttribute('aria-pressed') === 'false', 'przycisk szarży czeka'); const plain = inkAbovePlatform(); fightSandbox.scene.setAim(0, { x: bodyNow().centerX() - sizes(1), y: bodyNow().centerY() }); await frames2(); const aimed = inkAbovePlatform(); must(aimed > plain + 150, 'strzałka wystrzału na ekranie: ' + plain + ' → ' + aimed); fightSandbox.scene.setAim(0, null); await frames2(); must(Math.abs(inkAbovePlatform() - plain) < 40, 'po celowaniu linia znika: ' + inkAbovePlatform() + ' z ' + plain); button.click(); must(button.getAttribute('aria-pressed') === 'true', 'proca uzbrojona'); const { view } = fightSandbox.world().arena; const pane = document.querySelector('.pane--scene'); const scale = Math.min(pane.clientWidth / view.width, pane.clientHeight / view.height); const at = (x, y) => [(pane.clientWidth / 2 + x * scale) / pane.clientWidth, (pane.clientHeight / 2 + (y - view.y - view.height / 2) * scale) / pane.clientHeight]; const [cx, cy] = [bodyNow().centerX(), bodyNow().centerY()]; const [press, release] = [at(cx - sizes(0.25), cy), at(cx - sizes(1), cy)]; must(Math.abs(press[0] - 0.367) < 0.02 && Math.abs(press[1] - 0.53) < 0.04 && Math.abs(release[0] - 0.268) < 0.02, 'przeciągnięcie w scenariuszu nie pasuje do układu: ' + [...press, ...release].map((v) => v.toFixed(3))); return remember() + ' naciąg ' + [...press, ...release].map((v) => v.toFixed(3)).join(' '); })()"
+      "label": "arena: szarża — tor lotu i uzbrojona proca",
+      "eval": "(async () => { bodyNow().place(-sizes(0.75), 0); await after(500); const button = document.querySelector('.sandbox__dash'); must(!button.disabled && button.getAttribute('aria-pressed') === 'false', 'przycisk szarży czeka'); const plain = inkAbovePlatform(); fightSandbox.scene.setAim(0, { x: bodyNow().centerX() - sizes(1), y: bodyNow().centerY() }); await frames2(); const aimed = inkAbovePlatform(); must(aimed > plain + 150, 'łuk na ekranie: ' + plain + ' → ' + aimed); fightSandbox.scene.setAim(0, null); await frames2(); must(Math.abs(inkAbovePlatform() - plain) < 40, 'po celowaniu łuk znika: ' + inkAbovePlatform() + ' z ' + plain); button.click(); must(button.getAttribute('aria-pressed') === 'true', 'proca uzbrojona'); const { view } = fightSandbox.world().arena; const pane = document.querySelector('.pane--scene'); const scale = Math.min(pane.clientWidth / view.width, pane.clientHeight / view.height); const at = (x, y) => [(pane.clientWidth / 2 + x * scale) / pane.clientWidth, (pane.clientHeight / 2 + (y - view.y - view.height / 2) * scale) / pane.clientHeight]; const [cx, cy] = [bodyNow().centerX(), bodyNow().centerY()]; const [press, release] = [at(cx - sizes(0.25), cy), at(cx - sizes(1), cy)]; must(Math.abs(press[0] - 0.367) < 0.02 && Math.abs(press[1] - 0.53) < 0.04 && Math.abs(release[0] - 0.268) < 0.02, 'przeciągnięcie w scenariuszu nie pasuje do układu: ' + [...press, ...release].map((v) => v.toFixed(3))); return remember() + ' naciąg ' + [...press, ...release].map((v) => v.toFixed(3)).join(' '); })()"
     },
     {
       "label": "arena: szarża — przeciągnięcie myszą od zawodnika w lewo",
@@ -407,6 +407,24 @@
     {
       "label": "arena: szarża rozbrojona klawiszem",
       "eval": "must(document.querySelector('.sandbox__dash').getAttribute('aria-pressed') === 'false' && !fightSandbox.input.dashArmed(), 'rozbrojona')"
+    },
+    {
+      "label": "arena: trzymane S — łuk idzie za myszą bez jej przycisku, a puszczenie klawisza wystrzeliwuje (E20-07)",
+      "pointer": {
+        "type": "hover",
+        "target": ".pane--scene",
+        "path": [
+          [
+            0.5,
+            0.2
+          ],
+          [
+            0.35,
+            0.6
+          ]
+        ]
+      },
+      "eval": "(async () => { const key = (type) => window.dispatchEvent(new KeyboardEvent(type, { code: 'KeyS' })); const { controls } = fightSandbox.world().fighters[0]; bodyNow().place(0, 0); await after(700); const plain = inkAbovePlatform(); key('keydown'); await after(260); const aimed = inkAbovePlatform(); must(aimed > plain + 100, 'łuk na ekranie: ' + plain + ' → ' + aimed); must(fightSandbox.input.dashArmed(), 'proca naciągnięta'); remember(); key('keyup'); await after(60); must(controls.dashing() && !fightSandbox.input.dashArmed(), 'w szarży, a proca zwolniona'); await after(1500); const moved = bodyNow().centerX() - before[0]; must(moved > sizes(0.8), 'poleciał od myszy: ' + moved.toFixed(0)); return 'łuk ' + plain + ' → ' + aimed + ' px, droga ' + moved.toFixed(0); })()"
     },
     {
       "label": "klawisz: obrona pod obserwacją",

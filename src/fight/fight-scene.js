@@ -3,15 +3,16 @@
 //     się tylko wtedy, gdy coś się zmieni;
 //   - arena (watch): świat walki w ruchu, w kadrze całej areny — jedna pętla klatek (§4.4): czas klatki do świata, pozy
 //     do skór, jedno przerysowanie, a po nim onFrame strony — paski i przyciski odświeża ta sama pętla.
-// Na arenie scena rysuje też linię celowania szarży (E13-03): wejście gracza podaje tylko miejsce palca, a wystrzał
-// liczy ta sama funkcja co sterowanie (controls.js), więc strzałka pokazuje wystrzał przy pełnej energii — i blednie,
-// gdy szarża teraz tak nie wystrzeli (przerwa, obrona, ogłuszenie, za mało energii). Tak samo pierścień
-// ładowania stuknięcia przy palcu (E13-05): wejście podaje miejsce i chwilę naciśnięcia, a siłę liczy krzywa
-// sterowania. Obręcz obrony wokół zawodnika scena bierze wprost ze stanu jego sterowania, a ślad ciosu i parowania — ze
-// zdarzeń świata (K-6). Ślad gaśnie na zegarze ekranu, a nie gry: po ciosie walka na chwilę staje i właśnie wtedy ma
-// być widać, gdzie trafił. Z ciosu lecą też krople tuszu (ink-splash.js, E18-03), a ostatni cios wstrząsa całym obrazem.
+// Na arenie scena rysuje też tor szarży (dash-path.js, E20-07): wejście gracza podaje tylko miejsce palca, a wystrzał
+// liczy ta sama funkcja co sterowanie (controls.js), więc łuk pokazuje lot przy pełnej energii — a ile go jest pełne,
+// tyle szarży jest już gotowe (przerwa, energia; w obronie i ogłuszeniu nic). Za tym, kto szarżuje, ciągnie się lekka
+// smuga (dash-trail.js). Tak samo pierścień ładowania stuknięcia przy palcu (E13-05): wejście podaje miejsce i chwilę
+// naciśnięcia, a siłę liczy krzywa sterowania. Obręcz obrony wokół zawodnika scena bierze wprost ze stanu jego
+// sterowania, a ślad ciosu i parowania — ze zdarzeń świata (K-6). Ślad gaśnie na zegarze ekranu, a nie gry: po ciosie
+// walka na chwilę staje i właśnie wtedy ma być widać, gdzie trafił. Z ciosu lecą też krople tuszu (ink-splash.js,
+// E18-03), a ostatni cios wstrząsa całym obrazem.
 // Postacie rysuje skóra zawodnika (fighter-skin.js) rendererem stworka, więc kreski i oczy wyglądają jak w Zabawie.
-// Na arenie każdy zawodnik ma kolor swojego gracza (E14-01), a w tym kolorze także obręcz obrony i linię celowania.
+// Na arenie każdy zawodnik ma kolor swojego gracza (E14-01), a w tym kolorze także obręcz obrony, tor i smugę szarży.
 // Oczy śledzą przeciwnika (D-39) tym samym wzrokiem co w Zabawie (gaze.js); ogłuszony i sam na arenie rozgląda się bez celu.
 // Liczy je scena, a nie świat, bo to sam wygląd: u gościa wynikną z pokazanych póz, bez wysyłania.
 // Gotowe oko to otwór w tuszu: renderer wycina go z tego, co już jest na płótnie — na arenie byłby to także tusz
@@ -27,6 +28,8 @@ import { createCreatureRenderer } from '../creature/render/creature-renderer.js'
 import { applySheetTransform, createCanvas, sceneToSheet, sheetScale } from '../drawing/canvas.js';
 import { dashVelocity, tapPower } from './controls.js';
 import { createArenaPicture } from './arena-picture.js';
+import { createDashPath } from './dash-path.js';
+import { createDashTrail } from './dash-trail.js';
 import { FIGHT_CONFIG } from './fight-config.js';
 import { createFighterSkin } from './fighter-skin.js';
 import { drawXray } from './fighter-xray.js';
@@ -50,8 +53,8 @@ import { createInkSplash } from './ink-splash.js';
  * }} show — zawodnik w pozie z rysunku zamiast tego, co było, w atramencie sceny, null — pusta scena; watch — świat
  *   walki w ruchu, zawodnicy w kolorach graczy z danych areny, w kolejności miejsc startu: scena
  *   przesuwa go o czas każdej klatki, aż do następnego show, watch albo destroy; setXray — rentgen: szkielet
- *   w kolorach części na przygaszonym rysunku; setAim — linia celowania szarży zawodnika o tym numerze: miejsce palca
- *   w jednostkach areny (z pokeTarget) albo null — koniec celowania; rysuje się tylko na arenie, a nowy widok ją
+ *   w kolorach części na przygaszonym rysunku; setAim — tor szarży zawodnika o tym numerze: miejsce palca
+ *   w jednostkach areny (z pokeTarget) albo null — koniec celowania; rysuje się tylko na arenie, a nowy widok go
  *   kasuje; setCharge — pierścień ładowania stuknięcia: miejsce palca w jednostkach areny i chwila naciśnięcia na
  *   zegarze klatek ekranu (ms, jak event.timeStamp) albo null — koniec; fighter, world — co jest na scenie;
  *   pokeTarget — punkt zdarzenia wskaźnika (clientX, clientY) w jednostkach areny, gotowy dla zamiaru gracza (K-6);
@@ -82,9 +85,10 @@ export function createFightScene(container, { config = FIGHT_CONFIG, onFrame = (
   let aiming = false; // czy gracz celuje szarżą
   const aim = { index: 0, x: 0, y: 0 }; // czyj zawodnik i gdzie jest palec, w jednostkach areny
   const shot = { x: 0, y: 0, power: 0, cost: 0 };
-  // Ramiona grotu strzałki odchylone od kierunku lotu.
-  const headCos = Math.cos((config.scene.aim.headAngle * Math.PI) / 180);
-  const headSin = Math.sin((config.scene.aim.headAngle * Math.PI) / 180);
+  // Kto jest w szarży, mówi sama przerwa po niej: tuż po wystrzale jest pełna. Ten odczyt ma i świat, i lustro u gościa.
+  const dashingFrom = 1 - config.controls.dash.strikeS / config.controls.dash.cooldownS;
+  let paths = []; // tor szarży i smuga każdego zawodnika na arenie, w ich kolejności
+  let trails = [];
   let charging = false; // czy gracz ładuje stuknięcie
   const charge = { x: 0, y: 0, since: 0 }; // gdzie jest palec i kiedy nacisnął (zegar klatek, ms)
   let frameTime = 0; // chwila bieżącej klatki na zegarze ekranu, ms
@@ -104,7 +108,10 @@ export function createFightScene(container, { config = FIGHT_CONFIG, onFrame = (
   const canvas = createCanvas(container, {
     draw(ctx, size) {
       if (frame === null) return;
-      if (world !== null) drawInk(ctx, size, splash.drawStains);
+      if (world !== null) {
+        drawInk(ctx, size, splash.drawStains);
+        drawTrails(ctx, size);
+      }
       const inkAlpha = xray ? config.scene.inkUnderXray : 1;
       for (let i = 0; i < actors.length; i += 1) {
         const { fighter, skin, renderer, holes } = actors[i];
@@ -179,44 +186,30 @@ export function createFightScene(container, { config = FIGHT_CONFIG, onFrame = (
   }
 
   /**
-   * Linia celowania szarży: gumka procy od środka masy do palca i strzałka wystrzału w przeciwną stronę. Wystrzału
-   * może nie być (za krótki naciąg, stojący wycelowany w platformę) — zostaje wtedy sama gumka.
+   * Tor szarży. Kreski od zawodnika do palca nie ma: biegła w przeciwną stronę niż lot i myliła (uwaga użytkownika), a na
+   * telefonie nie ma pod nią palca. Gdy wystrzału nie będzie (za krótki naciąg, stojący wycelowany w platformę), nie widać
+   * nic.
    */
   function drawAim(ctx, size) {
-    const entry = world.fighters[aim.index];
-    if (entry.isOut()) return;
-    const { body, controls } = entry;
-    const { band, bandAlpha, line, alpha, waitAlpha, flightS, head } = config.scene.aim;
+    const { body, controls, isOut } = world.fighters[aim.index];
+    if (isOut()) return;
     const fromX = body.centerX();
     const fromY = body.centerY();
+    if (!dashVelocity(aim.x - fromX, aim.y - fromY, body.grounded(), body.size, shot, config)) return;
+    // Obrona i ogłuszenie nie wpuszczają szarży wcale, a przerwa i energia wracają po trochu.
+    const isBlocked = controls.guard() !== 'none' || body.isStunned();
+    const ready = isBlocked ? 0 : Math.min(1 - controls.dashWait(), controls.energy() / shot.cost);
+    const path = paths[aim.index];
+    path.trace(fromX, fromY, shot.x, shot.y);
     enterArena(ctx, size);
-    ctx.strokeStyle = actors[aim.index].ink.color;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.globalAlpha = bandAlpha;
-    ctx.lineWidth = band;
-    ctx.beginPath();
-    ctx.moveTo(fromX, fromY);
-    ctx.lineTo(aim.x, aim.y);
-    ctx.stroke();
-    if (dashVelocity(aim.x - fromX, aim.y - fromY, body.grounded(), body.size, shot, config)) {
-      const toX = fromX + shot.x * flightS;
-      const toY = fromY + shot.y * flightS;
-      const length = Math.hypot(shot.x, shot.y);
-      const backX = (-shot.x / length) * head * body.size;
-      const backY = (-shot.y / length) * head * body.size;
-      // Blada strzałka: puszczenie teraz nie da takiego wystrzału — albo żadnego.
-      const ready = controls.dashWait() <= 0 && controls.guard() === 'none' && !body.isStunned() && controls.energy() >= shot.cost;
-      ctx.globalAlpha = ready ? alpha : waitAlpha;
-      ctx.lineWidth = line;
-      ctx.beginPath();
-      ctx.moveTo(fromX, fromY);
-      ctx.lineTo(toX, toY);
-      ctx.moveTo(toX + backX * headCos - backY * headSin, toY + backY * headCos + backX * headSin);
-      ctx.lineTo(toX, toY);
-      ctx.lineTo(toX + backX * headCos + backY * headSin, toY + backY * headCos - backX * headSin);
-      ctx.stroke();
-    }
+    path.draw(ctx, actors[aim.index].ink.color, ready);
+    ctx.restore();
+  }
+
+  /** Smugi za szarżującymi, w kolorach graczy. */
+  function drawTrails(ctx, size) {
+    enterArena(ctx, size);
+    for (let i = 0; i < trails.length; i += 1) trails[i].draw(ctx, actors[i].ink.color);
     ctx.restore();
   }
 
@@ -350,8 +343,12 @@ export function createFightScene(container, { config = FIGHT_CONFIG, onFrame = (
     const current = world;
     current.update(elapsed);
     if (world !== current) return; // słuchacz zdarzenia przełączył widok albo zniszczył scenę
-    splash.step(world.shownTime());
+    const now = world.shownTime();
+    splash.step(now);
     for (let i = 0; i < actors.length; i += 1) {
+      const { body, controls, isOut } = world.fighters[i];
+      const isDashing = controls.dashWait() > dashingFrom && !isOut() && !body.isStunned();
+      trails[i].follow(body.centerX(), body.centerY(), now, isDashing);
       world.show(i, actors[i].skin);
       actors[i].skin.pose();
       watchFoe(i, elapsed / 1000);
@@ -369,6 +366,8 @@ export function createFightScene(container, { config = FIGHT_CONFIG, onFrame = (
     stopListening = null;
     for (const mark of impacts) mark.since = -Infinity;
     splash = null;
+    paths = [];
+    trails = [];
     world = null;
     actors = [];
     frame = null;
@@ -398,6 +397,8 @@ export function createFightScene(container, { config = FIGHT_CONFIG, onFrame = (
       picture = createArenaPicture(world.arena.name);
       container.style.backgroundColor = picture.paper; // widać je na brzegu, gdy wstrząs przesuwa oba płótna
       splash = createInkSplash(world.arena, { config });
+      paths = world.fighters.map(({ fighter }) => createDashPath(fighter, world.arena, config));
+      trails = world.fighters.map(({ fighter }) => createDashTrail(fighter.size, config));
       const inks = picture.inks.map((color) => ({ color })); // gotowe style dla renderera — raz, nie w klatce
       actors = world.fighters.map(({ fighter }, i) => actorOf(fighter, createFighterSkin(fighter, { minLine: fighter.name === undefined ? config.scene.minLine : 0 }), inks[i % inks.length]));
       stopListening = world.subscribe(markImpact);

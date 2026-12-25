@@ -1,0 +1,174 @@
+/* Wiadomości w Zabawie (D-47, E20-09): dymek przy głowie stworka (ui/speech-bubble.js) oraz przycisk i okienko do pisania
+   (ui/message-box.js) — wspólne dla hosta i gościa. */
+
+/* Róg pola stworka: uchwyt panelu (na telefonie, ui/drawer.js), a pod nim „Message”. W słupku, bo obok siebie sięgałyby na
+   małym ekranie do głowy wysokiego stworka na środku pola. */
+.creature-corner {
+  grid-area: stage;
+  align-self: start;
+  justify-self: start;
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: var(--space-2);
+}
+
+/* Wygląd jak uchwytu panelu (base.css), a cel dla palca ma co najmniej 40 px (D-41). */
+.message-open {
+  position: relative;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+}
+
+.message-open::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+}
+
+/* Telefon w pionie: w miejscu stworka stoi prośba o obrót, więc przycisk znika razem z nim, jak uchwyt panelu (base.css). */
+@media (orientation: portrait) and (max-width: 600px) and (pointer: coarse) {
+  .message-open {
+    visibility: hidden;
+  }
+}
+
+/* Warstwa dymka leży dokładnie na polu stworka, nad jego przyciskami i prośbą o obrót (stoi po nich w kolejności strony),
+   a dotyk przechodzi przez nią. touch-action powtarza zasadę kartki i stworka pod spodem: bez niej Chrome bierze palec
+   pod warstwą za przewijanie strony, którego nie da się już odrzucić. */
+.speech {
+  grid-area: stage;
+  position: relative;
+  z-index: 1;
+  pointer-events: none;
+  touch-action: none;
+  user-select: none;
+}
+
+/* Wygląda jak narysowany tą samą ręką co stworek: cienki, lekko nierówny kontur w kolorze jego tuszu. Miejsce ustawia
+   speech-bubble.js. Szerokość zostawia obok dymka miejsce na stworka. */
+.speech__bubble {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: min(16.5rem, 62%);
+  padding: 10px 15px;
+  color: var(--paper);
+  font: 600 1.0625rem/1.35 var(--font-display);
+  opacity: 0;
+  transition: opacity 200ms; /* fadeMs w app-config.js */
+  will-change: transform;
+}
+
+/* Bez stworka, np. nad kartką gościa, dymek ma całą szerokość. */
+.speech__bubble--top {
+  max-width: min(20rem, 100% - 2 * var(--space-2));
+}
+
+.speech__bubble--shown {
+  opacity: 1;
+}
+
+.speech__shape {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  overflow: visible; /* ogonek wychodzi poza dymek */
+  fill: none;
+  stroke-linejoin: round;
+}
+
+.speech__line {
+  fill: color-mix(in srgb, var(--bg) 92%, transparent);
+  stroke: var(--paper);
+  stroke-width: 2.25px;
+}
+
+/* Ciemna obwódka: na scenie jej nie widać, ale oddziela kontur od kresek stworka, a na papierze kartki go pokazuje. */
+.speech__halo {
+  stroke: var(--bg);
+  stroke-width: 6px;
+}
+
+.speech__text {
+  text-align: center;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+/* Okienko pisania. Lekkie tło: stworka dalej widać. */
+.message {
+  width: min(100% - 2 * var(--space-3), 30rem);
+  margin: calc(var(--space-3) + var(--safe-top)) auto auto;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+}
+
+.message::backdrop {
+  background: rgba(5, 6, 8, 0.35);
+}
+
+.message__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-3);
+}
+
+.message__title {
+  font: 700 1rem/1.2 var(--font-display);
+}
+
+.message__close {
+  justify-self: end;
+  width: 40px;
+  min-height: 40px;
+  padding: 0;
+}
+
+/* Czcionka 16 px: przy mniejszej Safari na telefonie powiększa stronę po wejściu w pole. */
+.message__text {
+  min-height: 0;
+  padding: var(--space-2) var(--space-3);
+  line-height: 1.4;
+  resize: none;
+}
+
+.message__send {
+  align-self: stretch;
+}
+
+.message__hint {
+  grid-column: 1 / -1;
+  color: var(--text-dim);
+  font-size: 0.8125rem;
+}
+
+/* Telefon w poziomie: klawiatura zostawia okienku ok. 150 px wysokości. */
+@media (max-height: 500px) {
+  .message {
+    width: min(100% - 2 * var(--space-3), 40rem);
+    margin-top: calc(var(--space-2) + var(--safe-top));
+  }
+
+  /* Dwa wiersze zamiast trzech. */
+  .message__text {
+    height: 62px;
+  }
+
+  .message__hint {
+    display: none;
+  }
+}

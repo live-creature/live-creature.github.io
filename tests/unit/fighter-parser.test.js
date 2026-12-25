@@ -479,3 +479,99 @@ test('postać z największym tuszem K-1: szkielet bez NaN i w rozsądnym czasie'
   assert.ok(chains.every((chain) => chain.nodes.every(Number.isFinite)));
   assert.ok(took < 5000, `${took.toFixed(0)} ms`);
 });
+
+// Patyczak z ozdobami (E20-06): włosy, kapelusz, kolce na zgiętej ręce, tarcza na łokciu, miecz i buty.
+const DRESSED_LIMBS = [
+  ['arm', line(500, 430, 330, 600)],
+  ['arm', line(500, 430, 640, 520, 760, 420)],
+  ['leg', line(500, 760, 400, 1120)],
+  ['leg', line(500, 760, 600, 1120)],
+  ['eye', [470, 250]],
+];
+const DETAILS = [
+  line(430, 215, 380, 330, 370, 470),
+  oval(500, 180, 130, 25),
+  line(520, 445, 570, 420, 600, 495, 650, 440, 700, 470, 735, 400),
+  oval(640, 520, 90),
+  line(330, 600, 200, 420),
+  oval(605, 1125, 40, 25),
+].map((points) => ['detail', points]);
+const plain = (fighter) => ({ ...fighter, chains: fighter.chains.map((chain) => ({ ...chain, details: [] })) });
+
+test('ozdoby (E20-06) są tylko w wyglądzie: szkielet, masa, cechy, wielkość i zwrot jak bez nich', () => {
+  const [bare, worn] = [[], DETAILS].map((details) => fighterOf(drawingOf(...TORSO, ...DRESSED_LIMBS, ...details)));
+  assert.deepEqual(plain(worn), bare);
+  assert.deepEqual(worn.chains.map(({ role, details }) => [role, details.length]), [
+    ['spine', 0],
+    ['head', 2],
+    ['arm', 1],
+    ['arm', 2],
+    ['leg', 0],
+    ['leg', 1],
+  ]);
+  // Ozdoby poniżej stóp i po jednej stronie postaci nie podnoszą jej z podłoża ani nie przesuwają.
+  const low = fighterOf(drawingOf(...TORSO, ...DRESSED_LIMBS, ['detail', line(600, 1120, 760, 1190)]));
+  assert.deepEqual(plain(low), bare);
+});
+
+test('ozdoby stoją w pozie z rysunku dokładnie tam, gdzie je narysowano, a w zgięciu się nie rwą', () => {
+  const drawing = drawingOf(...TORSO, ...DRESSED_LIMBS, ...DETAILS);
+  const fighter = fighterOf(drawing);
+  const drawn = new Map(drawing.strokes.map((stroke) => [stroke.id, stroke]));
+  for (const { nodes, axis, details } of fighter.chains) {
+    const skin = createSkin({ spine: nodes, axis, strokes: details });
+    skin.pose();
+    details.forEach(({ id, lineWidth, points, pins, along }, i) => {
+      assert.deepEqual([pins.length, along.length], [points.length, points.length / 2]);
+      assert.ok(Math.abs(lineWidth / fighter.scale - drawn.get(id).lineWidth) < 1e-9);
+      const wanted = drawn.get(id).points;
+      onSheet(fighter, Array.from(skin.strokes[i].points)).forEach((point, k) => near(point, [wanted[2 * k], wanted[2 * k + 1]], 0.01, `ozdoba ${id}`));
+    });
+    for (const side of [1, -1]) {
+      for (let i = 1; i < nodes.length / 2; i += 1) {
+        const [dx, dy] = [nodes[2 * i] - nodes[2 * i - 2], nodes[2 * i + 1] - nodes[2 * i - 1]];
+        const [cos, sin] = [Math.cos((i * Math.PI) / 12), side * Math.sin((i * Math.PI) / 12)];
+        skin.nodes[2 * i] = skin.nodes[2 * i - 2] + dx * cos - dy * sin;
+        skin.nodes[2 * i + 1] = skin.nodes[2 * i - 1] + dx * sin + dy * cos;
+      }
+      skin.pose();
+      skin.strokes.forEach(({ points }, s) => {
+        for (let i = 2; i < points.length; i += 2) {
+          const spanOf = (line) => Math.hypot(line[i] - line[i - 2], line[i + 1] - line[i - 1]);
+          const torn = spanOf(points) - spanOf(details[s].points);
+          assert.ok(torn < 5, `ozdoba ${details[s].id}: o ${torn.toFixed(1)}`);
+        }
+      });
+    }
+  }
+});
+
+test('ogromna ozdoba maleje na arenie ku miejscu, którego się trzyma, a postać zostaje taka sama', () => {
+  const { maxReach } = FIGHT_CONFIG.details;
+  const { fighterSize } = FIGHT_CONFIG.arena;
+  // Mała postać na środku kartki, a na niej lanca od dłoni do rogu z pomponem na końcu, zwykłe włosy i kropka w drugim rogu.
+  const small = [...TORSO, ...DRESSED_LIMBS].map(([role, points]) => [role, points.map((value, i) => 0.3 * value + [350, 500][i % 2])]);
+  const [hand, corner] = [[449, 680], [20, 20]];
+  const huge = [line(...hand, ...corner), oval(...corner, 15), line(500, 550, 500, 530), [990, 1390]].map((points) => ['detail', points]);
+  const bare = fighterOf(drawingOf(...small));
+  const fighter = fighterOf(drawingOf(...small, ...huge));
+  assert.deepEqual(plain(fighter), bare);
+
+  const ink = bare.chains.flatMap(({ strokes }) => strokes.flatMap(({ points }) => points));
+  const details = fighter.chains.flatMap((chain) => chain.details).sort((a, b) => a.id - b.id);
+  for (const axis of [0, 1]) {
+    const along = (points) => points.filter((_, i) => i % 2 === axis);
+    const [low, high] = [Math.min(...along(ink)), Math.max(...along(ink))];
+    for (const { id, points } of details) {
+      const beyond = Math.max(...along(points).map((value) => Math.max(low - value, value - high)));
+      assert.ok(beyond < maxReach * fighterSize + 0.01, `ozdoba ${id} wystaje o ${beyond}`);
+    }
+  }
+  const [lance, pompon, hair] = details.map(({ points }) => onSheet(fighter, points));
+  near(lance[0], hand, 5, 'lanca trzyma się dłoni');
+  const [end, middle] = [lance.at(-1), [0, 1].map((axis) => pompon.reduce((sum, point) => sum + point[axis], 0) / pompon.length)];
+  const lengthOf = ([x0, y0], [x1, y1]) => Math.hypot(x1 - x0, y1 - y0);
+  assert.ok(lengthOf(hand, end) < 0.4 * lengthOf(hand, corner), 'lanca nie zmalała');
+  near(middle, end, 3, 'pompon na końcu lancy');
+  near(hair.at(-1), [500, 530], 0.01, 'zwykłe włosy bez zmian');
+});

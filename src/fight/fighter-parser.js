@@ -14,7 +14,7 @@ import { FIGHT_CONFIG } from './fight-config.js';
 import { findParts } from './fighter-parts.js';
 import { strikingParts, withTraits } from './fighter-traits.js';
 import { createInkGraph, farthestNode, inkDistances, lineLength, nearestNode, pointsAlong, resampleLine, traceAxis } from './ink-axis.js';
-import { coverPoints, createPinner } from './ink-pins.js';
+import { coverPoints, createPinner, pinDetail } from './ink-pins.js';
 import { createInkProfile, inkReach } from './ink-profile.js';
 
 /**
@@ -29,6 +29,7 @@ import { createInkProfile, inkReach } from './ink-profile.js';
  *   nodes: number[],
  *   axis: { dirX: number, dirY: number, normX: number, normY: number, length: number },
  *   strokes: Array<{ id: number, lineWidth: number, points: number[], pins: number[] }>,
+ *   details: Array<{ id: number, lineWidth: number, points: number[], pins: number[], along: number[] }>,
  *   masses: number[],
  *   radii: number[],
  *   supports?: Array<{ s: number, d: number, radius: number }>,
@@ -38,15 +39,18 @@ import { createInkProfile, inkReach } from './ink-profile.js';
  *   węzła w przypięciu do tamtego łańcucha; strikes — część zadaje ciosy; nodes — węzły w pozie z rysunku
  *   [x0, y0, …]: co najmniej trzy, sąsiednie w różnych miejscach; axis — układ odniesienia skóry i oczu: kierunek
  *   łańcucha przy oczach, a bez nich od początku do końca, i długość łańcucha; strokes — tusz z przypięciami
- *   [s0, d0, …] jak w skórze; masses, radii — masa i promień kolizji w każdym węźle; kształt kolizji części to koła
- *   węzłów i odcinki między nimi o promieniu zmieniającym się równo od węzła do węzła; supports — końce błony skrzydła,
- *   którymi opiera się o podłoże. Role tail i wing i pole supports ma tylko gotowy zawodnik (roster.js)
+ *   [s0, d0, …] jak w skórze; details — ozdoby (E20-06): kreski jak w strokes, a along to przesunięcie każdego punktu
+ *   wzdłuż łańcucha, bo ozdoba wystaje za jego końce; poza wyglądem nic od nich nie zależy; masses, radii — masa
+ *   i promień kolizji w każdym węźle; kształt kolizji części to koła węzłów i odcinki między nimi o promieniu
+ *   zmieniającym się równo od węzła do węzła; supports — końce błony skrzydła, którymi opiera się o podłoże. Role tail
+ *   i wing i pole supports ma tylko gotowy zawodnik (roster.js)
  * @typedef {{ size: number, mass: number, scale: number, origin: { x: number, y: number }, facing: 1 | -1,
  *   traits: import('./fighter-traits.js').Traits, chains: FighterChain[], name?: string }} Fighter
- *   name — tylko u gotowego zawodnika; size — wielkość postaci w jednostkach areny: przekątna ramki jej tuszu; mass — suma mas,
- *   zależna od cechy weight; traits — cechy z proporcji; chains — kręgosłup pierwszy, a każdy następny po tym, z którego
- *   wyrasta. Układ postaci: x = 0 pod środkiem masy, y = 0 na najniższym brzegu tuszu, oś y w dół, więc postać stoi na
- *   y = 0. Punkt kartki to origin + punkt / scale; facing — w którą stronę patrzy: 1 — w prawo, −1 — w lewo (facing.js)
+ *   name — tylko u gotowego zawodnika; size — wielkość postaci w jednostkach areny: przekątna ramki jej tuszu bez
+ *   ozdób; mass — suma mas, zależna od cechy weight; traits — cechy z proporcji; chains — kręgosłup pierwszy, a każdy
+ *   następny po tym, z którego wyrasta. Układ postaci: x = 0 pod środkiem masy, y = 0 na najniższym brzegu tuszu, oś y
+ *   w dół, więc postać stoi na y = 0. Punkt kartki to origin + punkt / scale; facing — w którą stronę patrzy: 1 — w prawo,
+ *   −1 — w lewo (facing.js)
  */
 
 /**
@@ -80,7 +84,8 @@ function buildFighter(snapshot, { parts, eyes, size }, config) {
   const inks = parts.map((part, index) => inkOf(snapshot, part, eyes.filter((eye) => eye.part === index)));
   // Wielkość do areny to cały narysowany zawodnik. `size` z rozpoznania jest miarą progów: przy krótkim tułowiu bywa
   // mniejsza, a przeskalowana nią wielkogłowa postać byłaby na arenie większa od innych.
-  const figure = inkDiagonal(inks.flatMap((ink) => ink.strokes));
+  const frame = inkFrame(inks.flatMap(({ strokes }) => strokes));
+  const figure = frame.size;
 
   // Kręgosłup ma węzły zawsze równo: na nim zaczepiają się wszystkie części, a tusz szerokiego tułowia leży daleko
   // od osi i przy nierównych odcinkach rwałby się w zgięciu (pomiar E14-02: tułów kota o 6,6 jednostki areny zamiast
@@ -99,8 +104,11 @@ function buildFighter(snapshot, { parts, eyes, size }, config) {
   settle(0);
 
   const pinners = nodes.map(createPinner);
+  const { maxReach, maxStretch, stretchSlack } = config.details;
   const drawn = parts.map(({ role, parent }, index) => {
     const pinned = pinInk(inks[index], pinners[index]);
+    const chain = { length: lineLength(nodes[index]), maxStretch, slack: size * stretchSlack };
+    const pinWorn = ({ hold, ...stroke }) => ({ ...stroke, ...pinDetail(pinners[index], stroke.points, hold, chain) });
     const joint = parent === null ? null : pinners[parent](nodes[index][0], nodes[index][1]);
     return {
       role,
@@ -109,6 +117,7 @@ function buildFighter(snapshot, { parts, eyes, size }, config) {
       nodes: nodes[index],
       axis: frameOf(nodes[index], pinned.eyes),
       ...pinned,
+      details: fitDetails(inks[index].details, frame, figure * maxReach).map(pinWorn),
       ...weighInk(pinned.strokes, nodes[index], size, figure, config),
     };
   });
@@ -298,7 +307,7 @@ function straighten(axis, graph, { straightInkShare, straightFrom, straightFull 
 
 // --- Tusz na łańcuchu --------------------------------------------------------------------------------------------
 
-/** Kreski poruszające się z częścią (jej tusz, drobiazgi i narysowane oczy) i oczy z numerami tych kresek. */
+/** Kreski poruszające się z częścią (jej tusz, drobiazgi i narysowane oczy), oczy z numerami tych kresek i ozdoby. */
 function inkOf(snapshot, part, partEyes) {
   const strokes = [...part.pieces, ...part.carried].map(({ strokeIndex, points }) => toStroke(snapshot, strokeIndex, points));
   const addWhole = (strokeIndex) => strokes.push(toStroke(snapshot, strokeIndex, snapshot.strokes[strokeIndex].points)) - 1;
@@ -311,7 +320,8 @@ function inkOf(snapshot, part, partEyes) {
     inner,
     pupilRadius,
   }));
-  return { strokes, eyes };
+  const toDetail = ({ strokeIndex, points, hold }) => ({ ...toStroke(snapshot, strokeIndex, points), hold });
+  return { strokes, eyes, details: part.details.map(toDetail) };
 }
 
 function toStroke(snapshot, strokeIndex, points) {
@@ -319,8 +329,34 @@ function toStroke(snapshot, strokeIndex, points) {
   return { id, lineWidth, points: [...points] };
 }
 
-/** Przekątna ramki tuszu; postać z samych kropek ma co najmniej grubość kreski. */
-function inkDiagonal(strokes) {
+/**
+ * Ozdoba, która wystaje poza ramkę postaci dalej niż o `reach`, maleje ku miejscu, którego się trzyma (dlaczego —
+ * maxReach w fight-config.js). Ozdoby jednego miejsca maleją razem, żeby pompon nie odpadł od kapelusza.
+ */
+function fitDetails(details, frame, reach) {
+  const limits = [
+    [frame.minX - reach, frame.maxX + reach],
+    [frame.minY - reach, frame.maxY + reach],
+  ];
+  const shares = new Map(details.map(({ hold }) => [hold, 1]));
+  for (const { points, hold } of details) {
+    points.forEach((value, i) => {
+      const [low, high] = limits[i % 2];
+      const kept = Math.min(high, Math.max(low, value));
+      const from = hold[i % 2]; // zawsze w ramce, bo to tusz postaci
+      if (kept !== value) shares.set(hold, Math.min(shares.get(hold), (kept - from) / (value - from)));
+    });
+  }
+  return details.map((detail) => {
+    const { points, hold } = detail;
+    const share = shares.get(hold);
+    const pull = (value, i) => hold[i % 2] + share * (value - hold[i % 2]);
+    return share === 1 ? detail : { ...detail, points: points.map(pull) };
+  });
+}
+
+/** Ramka tuszu; size — jej przekątna, a w postaci z samych kropek co najmniej grubość kreski. */
+function inkFrame(strokes) {
   let [minX, minY, maxX, maxY, thickest] = [Infinity, Infinity, -Infinity, -Infinity, 0];
   for (const { points, lineWidth } of strokes) {
     thickest = Math.max(thickest, lineWidth);
@@ -331,7 +367,7 @@ function inkDiagonal(strokes) {
       maxY = Math.max(maxY, points[i + 1]);
     }
   }
-  return Math.max(thickest, Math.hypot(maxX - minX, maxY - minY));
+  return { minX, minY, maxX, maxY, size: Math.max(thickest, Math.hypot(maxX - minX, maxY - minY)) };
 }
 
 function pinInk({ strokes, eyes }, pin) {
@@ -435,6 +471,12 @@ function toArena(chains, size, fighterSize) {
   const y = (value) => (value - origin.y) * scale;
   const place = (points) => points.map((value, i) => (i % 2 === 0 ? x(value) : y(value)));
   const spread = (pins) => pins.map((value, i) => (i % 2 === 0 ? value : value * scale));
+  const inkOnArena = ({ id, lineWidth, points, pins }) => ({
+    id,
+    lineWidth: lineWidth * scale,
+    points: place(points),
+    pins: spread(pins),
+  });
   return {
     size: fighterSize,
     mass,
@@ -445,12 +487,8 @@ function toArena(chains, size, fighterSize) {
       joint: chain.joint && { s: chain.joint.s, d: chain.joint.d * scale },
       nodes: place(chain.nodes),
       axis: { ...chain.axis, length: chain.axis.length * scale },
-      strokes: chain.strokes.map(({ id, lineWidth, points, pins }) => ({
-        id,
-        lineWidth: lineWidth * scale,
-        points: place(points),
-        pins: spread(pins),
-      })),
+      strokes: chain.strokes.map(inkOnArena),
+      details: chain.details.map((detail) => ({ ...inkOnArena(detail), along: detail.along.map((value) => value * scale) })),
       radii: chain.radii.map((radius) => radius * scale),
       eyes: chain.eyes.map((eye) => ({
         ...eye,

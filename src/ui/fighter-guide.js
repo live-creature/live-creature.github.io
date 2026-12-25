@@ -8,10 +8,11 @@ import { drawStrokes } from '../drawing/canvas.js';
 // Ile krycia ma manekin i jego wybrana część. Kreska gracza kryje w pełni, więc nie da się ich pomylić.
 const FAINT = 0.28;
 const CHOSEN = 0.75;
-// Linia przerywana w jednostkach rysunku: kreska i przerwa, która zostaje widoczna mimo okrągłych końców. Oczy są na nią
-// za małe — rozpadają się na kawałki — więc mają ciągłą.
+// Linia przerywana w jednostkach rysunku: kreska i przerwa, która zostaje widoczna mimo okrągłych końców. Oczy i włosy są
+// na nią za małe — rozpadają się na kawałki — więc mają ciągłą.
 const DASH = Object.freeze([14, 22]);
 const SOLID = Object.freeze([]);
+const SOLID_ROLES = Object.freeze(['eye', 'detail']);
 const LINE_WIDTH = 9.5;
 
 /** Owal z punktów kontrolnych gładkiej krzywej, zamknięty w punkcie startu (u dołu). */
@@ -44,6 +45,9 @@ export const FIGHTER_GUIDE = Object.freeze({
     stroke('leg', [500, 615, 575, 735, 620, 840]),
     stroke('eye', circle(460, 280, 14, 8)),
     stroke('eye', circle(540, 280, 14, 8)),
+    stroke('detail', [462, 187, 440, 152]),
+    stroke('detail', [500, 180, 500, 150]),
+    stroke('detail', [538, 187, 560, 152]),
   ]),
 });
 
@@ -58,7 +62,7 @@ export function drawFighterGuide(ctx, size, { colors, chosen }) {
   const { width, height, strokes } = FIGHTER_GUIDE;
   ctx.save();
   for (const part of strokes) {
-    ctx.setLineDash(part.role === 'eye' ? SOLID : DASH);
+    ctx.setLineDash(SOLID_ROLES.includes(part.role) ? SOLID : DASH);
     ctx.globalAlpha = part.role === chosen ? CHOSEN : FAINT;
     drawStrokes(ctx, { width, height, strokes: [part] }, size, { color: colors[part.role], roleColors: colors });
   }

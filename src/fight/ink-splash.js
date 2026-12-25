@@ -17,7 +17,8 @@ const MAX_JUMP_S = 0.2;
  * @param {import('./arena.js').Arena} arena
  * @param {{ config?: typeof FIGHT_CONFIG, random?: () => number }} [options]
  * @returns {{
- *   burst: (blow: { x: number, y: number, victim: number, damage: number, life: number }, side: number) => void,
+ *   burst: (blow: { x: number, y: number, victim: number, damage: number, life: number, dash?: boolean },
+ *     side: number) => void,
  *   step: (time: number) => void,
  *   drawStains: (ctx: CanvasRenderingContext2D, colors: ReadonlyArray<string>) => void,
  *   drawDrops: (ctx: CanvasRenderingContext2D, colors: ReadonlyArray<string>) => void,
@@ -27,7 +28,9 @@ const MAX_JUMP_S = 0.2;
  *   atrament każdego zawodnika
  */
 export function createInkSplash(arena, { config = FIGHT_CONFIG, random = Math.random } = {}) {
-  const { capacity, drops, perDamage, lastFactor, radius, speed, fan, lift, stretch, maxStretch, stain, stainS, dryS, alpha } = config.scene.splash;
+  const { splash } = config.scene;
+  const { capacity, drops, perDamage, dashFactor, lastFactor, radius, speed, fan, lift } = splash;
+  const { stretch, maxStretch, stain, stainS, dryS, alpha } = splash;
   const size = config.arena.fighterSize;
   const gravity = config.motion.body.gravity * size;
   const { platform, view } = arena;
@@ -48,7 +51,8 @@ export function createInkSplash(arena, { config = FIGHT_CONFIG, random = Math.ra
 
   return {
     burst(blow, side) {
-      const count = Math.round((drops + perDamage * blow.damage) * (blow.life === 0 ? lastFactor : 1));
+      const factor = (blow.dash ? dashFactor : 1) * (blow.life === 0 ? lastFactor : 1);
+      const count = Math.round((drops + perDamage * blow.damage) * factor);
       for (let i = 0; i < Math.min(count, capacity); i += 1) {
         const k = next;
         next = (next + 1) % capacity;

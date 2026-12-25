@@ -22,7 +22,18 @@ const READY_EYES = drawingOf(
   ['eye-spot', [470, 250]],
   ['eye-spot', oval(540, 250, 40)],
 );
-const fighters = Object.entries({ ...COMPLETE, readyEyes: READY_EYES }).map(([name, drawing]) => [name, parseFighter(drawing).fighter]);
+// Ozdoby (E20-06): włos, rondo kapelusza za końcem głowy, miecz i ogon.
+const DRESSED = drawingOf(
+  ...READY_EYES.strokes.map(({ role, points }) => [role, points]),
+  ['detail', line(500, 178, 500, 90)],
+  ['detail', oval(500, 180, 130, 25)],
+  ['detail', line(330, 600, 200, 420)],
+  ['detail', line(500, 755, 640, 860, 700, 760)],
+);
+const fighters = Object.entries({ ...COMPLETE, readyEyes: READY_EYES, dressed: DRESSED }).map(([name, drawing]) => [
+  name,
+  parseFighter(drawing).fighter,
+]);
 const overNetwork = (fighter) => JSON.parse(JSON.stringify(packFighter(fighter)));
 
 /** Największa odchyłka kresek i oczu dwóch skór w bieżącej pozie. */
@@ -52,10 +63,13 @@ test('narysowany zawodnik wraca z tym samym szkieletem, tuszem i oczami, w kszta
         assert.equal(chain[key].length, source[key].length);
         chain[key].forEach((value, i) => assert.ok(Math.abs(value - source[key][i]) <= 0.0051, `${name}, część ${index}: ${key}`));
       }
-      chain.strokes.forEach(({ points, lineWidth }, i) => {
-        assert.ok(Math.abs(lineWidth - source.strokes[i].lineWidth) <= 0.0051);
-        points.forEach((value, k) => assert.ok(Math.abs(value - source.strokes[i].points[k]) < 0.05, `${name}, część ${index}, kreska ${i}`));
-      });
+      for (const key of ['strokes', 'details']) {
+        assert.equal(chain[key].length, source[key].length, `${name}, część ${index}: ${key}`);
+        chain[key].forEach(({ points, lineWidth }, i) => {
+          assert.ok(Math.abs(lineWidth - source[key][i].lineWidth) <= 0.0051);
+          points.forEach((value, k) => assert.ok(Math.abs(value - source[key][i].points[k]) < 0.05, `${name}, część ${index}, ${key} ${i}`));
+        });
+      }
       assert.deepEqual(chain.eyes.map(({ strokeIndex, pupils }) => [strokeIndex, pupils]), source.eyes.map(({ strokeIndex, pupils }) => [strokeIndex, pupils]));
     });
   }
@@ -99,6 +113,15 @@ test('gotowy zawodnik to sama nazwa, a po drugiej stronie ten sam opis; nieznana
   for (const name of ['', 'HYDRA', 'toString', '__proto__', null, 7, {}, ['hydra']]) assert.equal(unpackFighter({ name }), null);
 });
 
+test('zapis sprzed ozdób (E20-06) nadal działa, a dodane ozdoby nie zmieniają reszty zapisu', () => {
+  const older = overNetwork(fighters.at(-1)[1]);
+  for (const chain of older.chains) delete chain.details;
+  const fighter = unpackFighter(older);
+  assert.ok(fighter.chains.every(({ details }) => details.length === 0));
+  assert.equal(createFighterSkin(fighter).strokes.length, fighter.chains.flatMap(({ strokes }) => strokes).length);
+  assert.deepEqual(older, overNetwork(parseFighter(READY_EYES).fighter).chains.reduce((wire, chain) => (delete chain.details, wire), older));
+});
+
 test('najgęstszy rysunek K-1 mieści się w jednej wiadomości, z zapasem na kopertę', () => {
   const base = FIGHTER_DRAWINGS.stickman;
   const total = base.strokes.reduce((sum, { points }) => sum + points.length / 2, 0);
@@ -117,10 +140,14 @@ test('najgęstszy rysunek K-1 mieści się w jednej wiadomości, z zapasem na ko
       return { ...stroke, points: [...more, ...points.slice(-2)] };
     }),
   };
-  const wire = overNetwork(parseFighter(dense).fighter);
-  const bytes = JSON.stringify(wire).length;
-  assert.ok(bytes < 0.75 * APP_CONFIG.network.maxMessageBytes, `${bytes} B`);
-  assert.notEqual(unpackFighter(wire), null);
+  // Ozdoba ma trzy liczby na punkt zamiast dwóch, więc najcięższy jest rysunek, w którym jest ich najwięcej.
+  const worn = { ...dense, strokes: [...base.strokes, ...dense.strokes.map((stroke) => ({ ...stroke, id: stroke.id + 100, role: 'detail' }))] };
+  for (const drawing of [dense, worn]) {
+    const wire = overNetwork(parseFighter(drawing).fighter);
+    const bytes = JSON.stringify(wire).length;
+    assert.ok(bytes < 0.9 * APP_CONFIG.network.maxMessageBytes, `${bytes} B`);
+    assert.notEqual(unpackFighter(wire), null);
+  }
 });
 
 test('zły zapis z sieci to null, bez wyjątku', () => {
@@ -160,6 +187,12 @@ test('zły zapis z sieci to null, bez wyjątku', () => {
     'przypięcie poza łańcuchem': (wire) => (wire.chains[0].strokes[0][1] = 1.01),
     'odsunięcie bez końca': (wire) => (wire.chains[0].strokes[0][2] = 1e300),
     'kreski nie są listą': (wire) => (wire.chains[0].strokes = { length: 3 }),
+    'ozdoby nie są listą': (wire) => (wire.chains[0].details = 'włosy'),
+    'ozdoba bez przypięć': (wire) => (wire.chains[0].details = [[2]]),
+    'ozdoba bez przesunięcia': (wire) => (wire.chains[0].details = [[2, 0.5, 1]]),
+    'ozdoba poza łańcuchem': (wire) => (wire.chains[0].details = [[2, -0.1, 1, 0]]),
+    'ozdoba bez końca': (wire) => (wire.chains[0].details = [[2, 0.5, 1, 1e300]]),
+    'za dużo punktów ozdób': (wire) => (wire.chains[0].details = Array(9).fill([2, ...Array(3 * (APP_CONFIG.drawing.maxPoints / 4)).fill(0)])),
     'za dużo punktów': (wire) => (wire.chains[0].strokes = Array(9).fill([2, ...Array(APP_CONFIG.drawing.maxPoints / 2).fill(0)])),
     'oko spoza kresek': (wire) => (wire.chains[head].eyes[0].strokeIndex = 99),
     'źrenica spoza kresek': (wire) => (wire.chains[head].eyes[0].pupils = [-1]),

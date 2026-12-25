@@ -1,5 +1,5 @@
-// Paleta na kartce: gracz najpierw wybiera, co rysuje, a potem to rysuje. Pojedynek ma w niej części ciała (E15-02, D-24),
-// Zabawa — ciało stworka i oczy (E15-06, D-34); w obu ostatnie są gotowe oczy, które stawia się stuknięciem.
+// Paleta na kartce: gracz najpierw wybiera, co rysuje, a potem to rysuje. Pojedynek ma w niej części ciała (E15-02, D-24)
+// i ozdoby (E20-06), Zabawa — ciało stworka i oczy (E15-06, D-34); w obu są gotowe oczy, które stawia się stuknięciem.
 // Paleta zna tylko wybór — kreski rysuje kartka (sheet-ui.js), a co z nich wynika, wie silnik. Wygląd: styles/sheet.css.
 
 import { APP_CONFIG } from '../config/app-config.js';

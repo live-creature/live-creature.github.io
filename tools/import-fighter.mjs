@@ -22,7 +22,8 @@
 //   nakładaniu się części kreska należy do tej z większą liczbą; areas — obszary, których kreski należą do tej części na
 //   pewno; tips — końce błony skrzydła, którymi opiera się ona o podłoże; strikes — czy część zadaje ciosy (bez tego:
 //   ręce, nogi i ogon, D-31); eyes — miejsca gotowych oczu aplikacji: tusz obrazka w środku koła znika;
-//   erase — obszary obrazka do pominięcia
+//   erase — obszary obrazka do pominięcia; boost — dodatek do cech z rysunku, np. { "power": 0.2 }, gdy sam kształt jest
+//   za słaby: pasek cechy ma 0…1 (fighter-traits.js), a ile trzeba, mówią walki botów (tools/fight-stage-tests.mjs)
 
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -483,6 +484,7 @@ export function importFighter(name, image, map) {
     data: {
       name,
       size: map.size,
+      ...(map.boost && { boost: map.boost }),
       chains: parts.map(({ role, parent, nodes, strikes, tips }, i) => ({
         role,
         parent: i === 0 ? null : names.indexOf(parent),

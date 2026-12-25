@@ -10,6 +10,8 @@
 //      się tylko przecinają, zostają osobno.
 //   3. Każda część dotyka ciała albo innej części. Oderwana to powód odmowy, a nie domyślanie się połączenia.
 //   4. Oczy są tylko tam, gdzie gracz je zaznaczył (D-34): narysował własne albo wskazał miejsce gotowych.
+//   5. Ozdoby (E20-06) tylko się poruszają z częścią, której dotykają, i nigdy nie są powodem odmowy. To kreski z rolą
+//      `detail`, a także tułów narysowany na głowie, ręce albo nodze: włosy i kolce, a nie oderwany tułów.
 // Wynik nie zależy od kolejności kresek (gumka i „Cofnij” ją zmieniają). Czysta funkcja bez DOM; progi
 // w fight-config.js. Szkielet z części buduje fighter-parser.js.
 
@@ -20,16 +22,19 @@ import { FIGHT_CONFIG } from './fight-config.js';
 const EYE_SPOT = APP_CONFIG.eyeSpotRole;
 const { defaultLineWidth } = APP_CONFIG.drawing;
 const BRANCH_ROLES = Object.freeze(['head', 'arm', 'leg']);
-const PART_ROLES = Object.freeze(['spine', 'body', ...BRANCH_ROLES, 'eye', EYE_SPOT]);
+const DETAIL = 'detail';
+const PART_ROLES = Object.freeze(['spine', 'body', ...BRANCH_ROLES, 'eye', EYE_SPOT, DETAIL]);
 
 /**
  * @typedef {{ strokeIndex: number, points: number[] }} InkPiece kreska migawki albo jej odcinek: [x0, y0, …]
+ * @typedef {InkPiece & { hold: [number, number] }} PartDetail ozdoba: cała kreska i miejsce części, którego się trzyma;
+ *   ozdoby trzymające się jednej (pompon na kapeluszu) mają je wspólne — tę samą tablicę
  * @typedef {{ role: 'spine' | 'head' | 'arm' | 'leg', parent: number | null, roots: number[], pieces: InkPiece[],
- *   carried: InkPiece[] }} FighterPart
+ *   carried: InkPiece[], details: PartDetail[] }} FighterPart
  *   parent — numer części, z której ta wyrasta (0 — kręgosłup, null — sam kręgosłup); roots — miejsca jej tuszu,
  *   w których styka się z tamtą [x0, y0, …]: obrys ma dwa; pieces — tusz, z którego powstaje szkielet części;
  *   carried — tusz, który tylko się z nią porusza: tułów (na kręgosłupie), drobne ślady innej roli i części ponad
- *   limit kosztu
+ *   limit kosztu; details — ozdoby: też się z nią poruszają, ale nie liczą się do wielkości ani do masy
  * @typedef {{ strokeIndex: number, x: number, y: number, radius: number, pupils: number[], inner: number,
  *   pupilRadius: number, part: number }} FighterEye
  *   oko zaznaczone przez gracza: środek, promień, kreski źrenic, promień wnętrza i największej źrenicy — jak oczy
@@ -53,12 +58,18 @@ const PART_ROLES = Object.freeze(['spine', 'body', ...BRANCH_ROLES, 'eye', EYE_S
  *   parts ma to, co już jest połączone (bez kręgosłupa — głowy, ręce i nogi, jak je narysowano) — dla podglądu na kartce
  */
 export function findParts(snapshot, config = FIGHT_CONFIG) {
+  return recognise(snapshot.strokes.map(measureStroke), config);
+}
+
+/** Rozpoznanie z kresek z miarami, jeszcze bez próbek (measureStroke); wynik jak z findParts. */
+function recognise(strokes, config) {
   const settings = config.parts;
-  const strokes = snapshot.strokes.map(measureStroke);
   const ofRole = (role) => strokes.filter((stroke) => stroke.role === role);
-  const [spines, torsos] = [ofRole('spine'), ofRole('body')];
-  const scale = figureScale(strokes, [...spines, ...torsos], settings);
-  sampleStrokes(strokes, scale, settings);
+  const [spines, torsos, details] = [ofRole('spine'), ofRole('body'), ofRole(DETAIL)];
+  // Ozdoby nie wchodzą do miary ani do próbek reszty: postać z nimi ma mieć te same części co bez nich.
+  const figure = strokes.filter((stroke) => stroke.role !== DETAIL);
+  const scale = figureScale(figure, [...spines, ...torsos], settings);
+  sampleStrokes(figure, scale, settings);
 
   /** @type {FighterProblem[]} */
   const problems = [];
@@ -72,10 +83,6 @@ export function findParts(snapshot, config = FIGHT_CONFIG) {
 
   // Sam tułów nie jest ciałem: bez kręgosłupa nie wiadomo, jak postać się zgina, więc powodem jest jego brak.
   const { body, loose } = findBody(spines, spines.length > 0 ? torsos : [], scale, settings);
-  for (const role of ['spine', 'body']) {
-    const apart = loose.filter((stroke) => stroke.role === role);
-    if (apart.length > 0) report(role, apart.map((stroke) => stroke.index));
-  }
   const distanceToBody = bodyDistance(body, scale, settings);
   const groups = BRANCH_ROLES.flatMap((role) => {
     const branches = ofRole(role).flatMap((stroke) => splitAtBody(stroke, distanceToBody, scale, settings));
@@ -90,6 +97,7 @@ export function findParts(snapshot, config = FIGHT_CONFIG) {
     roots: [],
     pieces: bodyInk('spine'),
     carried: bodyInk('body'),
+    details: [],
     ink: body.flatMap((stroke) => stroke.samples),
   };
   // Bez kręgosłupa nie ma do czego się łączyć: podgląd pokazuje rozpoznane części, a powodem jest sam brak.
@@ -97,14 +105,32 @@ export function findParts(snapshot, config = FIGHT_CONFIG) {
     body.length > 0
       ? connectGroups(groups, trunk, distanceToBody, scale, settings)
       : { found: groups.map((group) => createPart(group, null)), detached: [] };
+  const everyPart = [...(body.length > 0 ? [trunk] : []), ...found];
+  const holdOn = body.length > 0 ? createHold(everyPart, distanceToBody, scale * settings.joinGap) : null;
+  // Tułów, który dotyka tylko innej części, to jej ozdoba. Liczył się do wielkości i próbek, więc rozpoznanie idzie od nowa.
+  const touches = ({ samples }) => samples.some((sample) => holdOn(sample).touches);
+  const isWorn = (cluster) => holdOn !== null && cluster.every(({ role }) => role === 'body') && cluster.some(touches);
+  const decor = loose.filter(isWorn).flat();
+  if (decor.length > 0) {
+    const roleOf = (stroke) => (decor.includes(stroke) ? DETAIL : stroke.role);
+    return recognise(strokes.map((stroke) => ({ ...stroke, role: roleOf(stroke), samples: [] })), config);
+  }
+
+  for (const role of ['spine', 'body']) {
+    const apart = loose.flat().filter((stroke) => stroke.role === role);
+    if (apart.length > 0) report(role, apart.map((stroke) => stroke.index));
+  }
   for (const group of detached) report(group.role, group.branches.map(({ stroke }) => stroke.index));
 
-  // Oczy przed limitem: oko na części, która się w nim nie zmieści, porusza się z tą, która niesie jej tusz.
-  const everyPart = [...(body.length > 0 ? [trunk] : []), ...found];
-  const { eyes, loose: looseEyes } = findEyes([...ofRole('eye'), ...ofRole(EYE_SPOT)], everyPart, distanceToBody, scale, config);
+  // Oczy i ozdoby przed limitem: te na części, która się w nim nie zmieści, poruszają się z tą, która niesie jej tusz.
+  sampleStrokes(details, scale, settings);
+  const worn = holdOn === null ? [] : wearDetails(details, holdOn, scale * settings.joinGap);
+  const eyeStrokes = [...ofRole('eye'), ...ofRole(EYE_SPOT)];
+  const { eyes, loose: looseEyes } = findEyes(eyeStrokes, everyPart, worn, distanceToBody, scale, config);
   if (looseEyes.length > 0 && body.length > 0) report('eye', looseEyes);
   const kept = limitParts(found, settings.maxParts);
   const carrier = (part) => (part === trunk || kept.has(part) ? part : carrier(part.parent));
+  for (const { stroke, part, hold } of worn) carrier(part).details.push({ ...whole(stroke), hold });
 
   // Numery części nie zależą od kolejności rysowania. Najpierw części z ciała, potem wyrastające z nich — kto liczy
   // łańcuchy po kolei, ma rodzica zawsze przed dzieckiem — a w jednym piętrze rolami, od lewej do prawej (środkami).
@@ -119,12 +145,13 @@ export function findParts(snapshot, config = FIGHT_CONFIG) {
   const all = [...(body.length > 0 ? [trunk] : []), ...ordered.map(({ part }) => part)];
 
   return {
-    parts: all.map(({ role, parent, roots, pieces, carried }) => ({
+    parts: all.map(({ role, parent, roots, pieces, carried, details: own }) => ({
       role,
       parent: parent === null ? null : all.indexOf(parent),
       roots,
       pieces,
       carried,
+      details: own,
     })),
     eyes: eyes.map((eye) => ({ ...eye, part: all.indexOf(carrier(eye.part)) })),
     problems,
@@ -242,7 +269,8 @@ function linkedSets(count, connect) {
 /**
  * Kręgosłup jest jeden (D-24): ciało to największy zbiór stykających się kresek, w którym jest kręgosłup, razem
  * z tułowiem narysowanym dookoła niego i z tym, co leży we wnętrzu obrysu (cieniowanie brzucha). Reszta jest oderwana.
- * @returns {{ body: object[], loose: object[] }} w ciele zawsze jest kręgosłup, jeśli go narysowano
+ * @returns {{ body: object[], loose: object[][] }} w ciele zawsze jest kręgosłup, jeśli go narysowano; loose — oderwane
+ *   skupiska kresek
  */
 function findBody(spines, torsos, scale, settings) {
   const strokes = [...spines, ...torsos];
@@ -277,7 +305,7 @@ function findBody(spines, torsos, scale, settings) {
   const within = (cluster) => cluster === core || cluster === around || inside(cluster, distance);
   return {
     body: clusters.filter(within).flat().sort((a, b) => a.index - b.index),
-    loose: clusters.filter((cluster) => !within(cluster)).flat(),
+    loose: clusters.filter((cluster) => !within(cluster)),
   };
 }
 
@@ -509,6 +537,7 @@ function createPart(group, parent) {
     roots: roots.flatMap(({ x, y }) => [x, y]),
     pieces: piecesOf(group),
     carried: [],
+    details: [],
     ink: group.ink.slice(),
     size: group.size,
   };
@@ -634,12 +663,11 @@ function limitParts(parts, maxParts) {
 /** Ułamek próbek leżących w otoczce wypukłej tuszu. */
 function shareInside(samples, ink) {
   const hull = convexHull(ink);
-  if (hull.length < 3) return 0;
-  const inside = samples.filter((sample) =>
-    hull.every((corner, i) => turn(corner, hull[(i + 1) % hull.length], sample) >= 0),
-  );
-  return inside.length / samples.length;
+  return samples.filter((sample) => isInHull(sample, hull)).length / samples.length;
 }
+
+const isInHull = (sample, hull) =>
+  hull.length >= 3 && hull.every((corner, i) => turn(corner, hull[(i + 1) % hull.length], sample) >= 0);
 
 const turn = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
 
@@ -656,15 +684,104 @@ function convexHull(points) {
   return [...chain(sorted), ...chain(sorted.reverse())];
 }
 
+// --- Ozdoby -----------------------------------------------------------------------------------------------------
+
+// Kto trzyma ozdobę, która dotyka kilku części naraz: broda dotyka głowy i szyi, a ogon — kręgosłupa i nogi.
+const HOLDERS = Object.freeze(['head', 'spine', 'arm', 'leg']);
+
+/**
+ * Szuka części, z którą porusza się ozdoba dotykająca postaci w danym miejscu: tej, na której tuszu leży, potem tej,
+ * w której wnętrzu (nos w głowie, guzik na brzuchu), a na końcu najbliższej.
+ * @returns {(sample: object) => { part: object, rank: number, touches: boolean, hold: [number, number] }} rank — jak pewnie
+ *   się trzyma, mniejsza liczba wygrywa; touches — dotyka części albo jest w jej zasięgu; hold — najbliższy tusz części
+ */
+function createHold(parts, distanceToBody, reach) {
+  const holders = parts.map((part) => ({
+    part,
+    order: HOLDERS.indexOf(part.role),
+    hull: part.role === 'head' ? convexHull(part.ink) : [],
+  }));
+  return (sample) => {
+    let best = null;
+    for (const { part, order, hull } of holders) {
+      // Ujemna w głębi tuszu: dwie ręce dotknięte naraz rozróżnia tak samo w każdej kolejności rysowania.
+      let gap = Infinity;
+      let nearest = null;
+      for (const ink of part.ink) {
+        const distance = Math.hypot(sample.x - ink.x, sample.y - ink.y) - sample.half - ink.half;
+        if (distance < gap) [gap, nearest] = [distance, ink];
+      }
+      const isInside = gap > 0 && (part.role === 'spine' ? distanceToBody(sample) === 0 : isInHull(sample, hull));
+      const rank = gap <= 0 ? 0 : isInside ? 1 : 2 + gap;
+      const before = best === null ? -1 : rank - best.rank || order - best.order || gap - best.gap;
+      if (before < 0) best = { part, order, gap, rank, hold: [nearest.x, nearest.y] };
+    }
+    return { part: best.part, rank: best.rank, touches: best.rank <= 2 + reach, hold: best.hold };
+  };
+}
+
+/**
+ * Część, której trzyma się każda ozdoba. Decyduje koniec kreski: włosy rysuje się od głowy, a miecz od dłoni, choć po drodze
+ * mijają inne części. Dotyka ich oba końce — wygrywa głowa (długie włosy sięgające ramion), a potem ten, od którego gracz
+ * zaczął. Kreska z końcami w powietrzu (rondo kapelusza) trzyma się tego, czego dotyka po drodze, a taka, która niczego nie
+ * dotyka, porusza się z ozdobą, do której dochodzi (pompon na kapeluszu), albo z najbliższą częścią (aureola).
+ * @returns {Array<{ stroke: object, part: object, hold: [number, number] }>} w kolejności rysowania
+ */
+function wearDetails(strokes, holdOn, reach) {
+  const worn = [];
+  const waiting = new Map(); // wolna ozdoba → najbliższa z tych, które już się trzymają, a bez niej najbliższa część
+  const wear = (link) => {
+    worn.push(link);
+    waiting.delete(link.stroke);
+    for (const [stroke, known] of waiting) {
+      if (boxesApart(stroke.box, link.stroke.box, reach + stroke.half + link.stroke.half)) continue;
+      const gap = smallestGap(stroke.samples, link.stroke.samples);
+      if (gap <= reach && gap < known.gap) waiting.set(stroke, { ...known, gap, part: link.part, hold: link.hold });
+    }
+  };
+  const centerOf = ({ box, half }) => ({ x: (box.minX + box.maxX) / 2, y: (box.minY + box.maxY) / 2, half });
+  const held = [];
+  for (const stroke of strokes) {
+    const { samples } = stroke;
+    const ends = endHold(holdOn(samples[0]), holdOn(samples.at(-1)));
+    const found = ends ?? samples.map(holdOn).find(({ touches }) => touches);
+    if (found !== undefined) held.push({ stroke, part: found.part, hold: found.hold });
+    else waiting.set(stroke, { ...holdOn(centerOf(stroke)), gap: Infinity });
+  }
+  // Wolna ozdoba, która dotyka dwóch innych naraz (wstążka od kapelusza do miecza), idzie za tą z głowy, a nie za
+  // narysowaną wcześniej.
+  const rankOf = ({ part }) => HOLDERS.indexOf(part.role);
+  held.sort((a, b) => rankOf(a) - rankOf(b) || a.hold[0] - b.hold[0] || a.hold[1] - b.hold[1]);
+  held.forEach(wear);
+  while (waiting.size > 0) {
+    let next = null;
+    for (const [stroke, known] of waiting) {
+      const isNearer = next === null || known.gap < next.gap || (known.gap === next.gap && known.rank < next.rank);
+      if (isNearer) next = { ...known, stroke };
+    }
+    wear({ stroke: next.stroke, part: next.part, hold: next.hold });
+  }
+  return worn.sort((a, b) => a.stroke.index - b.stroke.index);
+}
+
+/** Który koniec ozdoby się trzyma; null, gdy oba wiszą w powietrzu. */
+function endHold(start, end) {
+  if (!start.touches || !end.touches) return start.touches ? start : end.touches ? end : null;
+  const isHead = ({ part }) => part.role === 'head';
+  const endWins = isHead(start) === isHead(end) ? end.rank < start.rank : isHead(end);
+  return endWins ? end : start;
+}
+
 // --- Oczy -------------------------------------------------------------------------------------------------------
 
 /**
  * Oczy z kresek „oczy”: kreska leżąca w innej to jej źrenica. Oko w obrysie głowy porusza się z tą głową, a każde
- * inne — z częścią, której dotyka: oko na czułku, na brzuchu albo na dłoni to wybór gracza. Oko obok postaci jest
- * oderwane. Znak gotowego oka daje miejsce i wielkość, a jego kreska nie jest tuszem postaci.
+ * inne — z częścią, której dotyka: oko na czułku, na brzuchu albo na dłoni to wybór gracza. Czułek bywa ozdobą: oko,
+ * które dotyka tylko jej, porusza się z częścią, która ją nosi. Oko obok postaci jest oderwane. Znak gotowego oka daje
+ * miejsce i wielkość, a jego kreska nie jest tuszem postaci.
  * @returns {{ eyes: object[], loose: number[] }} eyes — jak FighterEye, ale part to sama część, a nie jej numer
  */
-function findEyes(strokes, parts, distanceToBody, scale, { parts: settings, eyes: eyeSettings }) {
+function findEyes(strokes, parts, worn, distanceToBody, scale, { parts: settings, eyes: eyeSettings }) {
   const marks = strokes.map(({ index, box, half, role }) => ({ index, box, half, ready: role === EYE_SPOT }));
   const samplesOf = new Map(strokes.map(({ index, samples }) => [index, samples]));
   const gapTo = (samples, part) =>
@@ -679,7 +796,9 @@ function findEyes(strokes, parts, distanceToBody, scale, { parts: settings, eyes
       inHead: part.role === 'head' && shareInside([eye], part.ink) === 1,
     }));
     const nearest = (list) => list.reduce((best, next) => (best === null || next.gap < best.gap ? next : best), null);
-    const home = nearest(candidates.filter(({ inHead }) => inHead)) ?? nearest(candidates.filter(({ gap }) => gap <= scale * settings.joinGap));
+    const touched = (list) => nearest(list.filter(({ gap }) => gap <= scale * settings.joinGap));
+    const onDetails = () => worn.map(({ stroke, part }) => ({ part, gap: smallestGap(samples, stroke.samples) }));
+    const home = nearest(candidates.filter(({ inHead }) => inHead)) ?? touched(candidates) ?? touched(onDetails());
     if (home === null) {
       loose.push(index, ...eye.pupils);
       continue;

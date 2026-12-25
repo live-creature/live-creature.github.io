@@ -726,12 +726,12 @@ for (const [name, first, second] of when('walka', pairs)) {
   check('powtarzalność i zamiana stron', name, same && equal && gap < LIMITS.mirrorGap && one.events.length > 0, `druga walka ${same ? 'identyczna' : 'INNA'}, lustrzana różni się o ${gap.toExponential(0)} wielkości, zdarzenia ${equal ? 'te same' : 'INNE'} (${one.events.length} w ${LIMITS.mirrorS} s)`);
 }
 
-/** Zawodnik wykonuje działanie w stronę stojącego przeciwnika; oddaje zdarzenia i świat po podanym czasie. */
-function strike(first, second, act, defend = () => {}, seconds = 1) {
+/** Zawodnik wykonuje działanie w stronę stojącego przeciwnika, od którego dzieli go gap wielkości; oddaje zdarzenia i świat. */
+function strike(first, second, act, defend = () => {}, seconds = 1, gap = 0.15) {
   const world = createFightWorld([first, second]);
   const [a, b] = world.fighters;
   const reach = (fighter, side) => Math.max(...fighter.chains.flatMap(({ nodes, radii }) => radii.map((radius, i) => side * nodes[2 * i] + radius)));
-  const distance = reach(first, 1) + reach(second, -1) + 0.15 * first.size;
+  const distance = reach(first, 1) + reach(second, -1) + gap * first.size;
   a.body.place(-distance / 2, 0);
   b.body.place(distance / 2, 0);
   const events = [];
@@ -749,18 +749,21 @@ const dashWith = (pull) => (world, body) => world.act(0, { type: 'dash', x: body
 const tapWith = (power) => (world, body) => world.act(0, { type: 'tap', x: body.centerX() - 0.3 * body.size, y: body.centerY() + 0.1 * body.size, power });
 
 for (const [name, fighter] of when('walka', bodies)) {
-  // Mediana po wszystkich przeciwnikach, bez mnożnika za głowę: pojedynczy cios zależy od tego, która część trafi.
-  // Średnią przeważało jedno otarcie: ręce dwóch szarżujących postaci mijają się i pełna szarża zabiera 4% zamiast 18%.
+  // Czysty cios: górny kwartyl ze wszystkich przeciwników i pięciu odstępów na starcie, bez mnożnika za głowę. Pojedynczy
+  // cios zależy od tego, która część trafi, a u postaci o krótkich rękach nawet połowa to otarcia: 4% zamiast 18%. Mediana
+  // z jednego odstępu trafiała na nie przypadkiem i nie rosła w 14 z 180 prób, a kwartyl z pięciu rośnie w każdej, co
+  // najmniej o 1,1 punktu (pomiar w E20 na trzech wersjach gotowych zawodników).
   // Cechy przeciętne, bo mierzy się tu samą prędkość, a nie to, kto jest silny i kogo głowa boli bardziej (E18-01).
   const typical = (act) => {
-    const damages = bodies.map(([, rival]) => {
-      const hit = strike(average(fighter), average(rival), act).events.find(({ type }) => type === 'hit');
-      if (hit === undefined) return 0;
-      const { headFactor, strikingHeadFactor } = FIGHT_CONFIG.hits;
-      return hit.damage / (!hit.head ? 1 : rival.chains[hit.part].strikes ? strikingHeadFactor : headFactor);
-    });
-    damages.sort((a, b) => a - b);
-    return (damages[(damages.length - 1) >> 1] + damages[damages.length >> 1]) / 2;
+    const damages = [0.05, 0.1, 0.15, 0.2, 0.25].flatMap((gap) =>
+      bodies.map(([, rival]) => {
+        const hit = strike(average(fighter), average(rival), act, undefined, 1, gap).events.find(({ type }) => type === 'hit');
+        if (hit === undefined) return 0;
+        const { headFactor, strikingHeadFactor } = FIGHT_CONFIG.hits;
+        return hit.damage / (!hit.head ? 1 : rival.chains[hit.part].strikes ? strikingHeadFactor : headFactor);
+      }),
+    );
+    return damages.sort((a, b) => a - b)[Math.floor(0.75 * damages.length)];
   };
   const { minPull, maxPull } = FIGHT_CONFIG.controls.dash;
   const taps = [0, 1].map((power) => typical(tapWith(power)));

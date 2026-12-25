@@ -61,9 +61,10 @@ function snapshotOf(...strokes) {
   };
 }
 
-// Kleks i gotowe oczy na nim; znaki stoją przed tuszem, bo numery kresek nie mogą się przez nie przesunąć.
+// Kleks i gotowe oczy na nim; znaki stoją przed tuszem, bo numery kresek nie mogą się przez nie przesunąć. Oczy mają
+// promień 30 (24 i pół grubości kreski): z takimi powstał wzorzec ruchu niżej, a stuknięcie daje od E20-08 mniejsze.
 const BLOB = [{ points: ellipse(500, 520, 300, 220, 80), lineWidth: 20 }, { points: segment(380, 600, 620, 640, 9) }];
-const READY_EYES = [{ points: [539.6, 370.4], role: 'eye-spot' }, { points: [460.4, 370.4], role: 'eye-spot' }];
+const READY_EYES = [539.6, 460.4].map((x) => ({ points: [x - 24, 370.4, x + 24, 370.4], role: 'eye-spot' }));
 
 /** Rysunki z każdym rodzajem oczu (D-34): narysowane ze źrenicami, gotowe, jedno oko z boku i bez oczu. */
 const DRAWINGS = {

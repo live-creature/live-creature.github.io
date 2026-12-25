@@ -185,3 +185,24 @@ test('węzły w jednym miejscu: styczna z osi spoczynkowej zamiast dzielenia prz
   skin.locate(0.4, 0, target);
   assert.deepEqual([target.dirX, target.dirY], [description.axis.dirX, description.axis.dirY]);
 });
+
+test('przesunięcie wzdłuż osi: tusz za końcem łańcucha wraca na miejsce i obraca się z jego końcem (E20-06)', () => {
+  const spine = [0, 0, 100, 0, 200, 0];
+  const axis = { dirX: 1, dirY: 0 };
+  const strokes = [
+    { id: 1, lineWidth: 5, points: [200, 0, 260, 30], pins: [1, 0, 1, 30], along: [0, 60] },
+    { id: 2, lineWidth: 5, points: [50, 10], pins: [0.25, 10] },
+    { id: 3, lineWidth: 5, points: [-40, 5], pins: [0, 5], along: [-40] },
+  ];
+  const skin = createSkin({ spine, axis, strokes });
+  skin.pose();
+  const near = (index, expected) =>
+    expected.forEach((value, i) => assert.ok(Math.abs(skin.strokes[index].points[i] - value) < 1e-9, `${index}: ${skin.strokes[index].points}`));
+  strokes.forEach(({ points }, index) => near(index, points));
+  // Ćwierć obrotu wokół początku: cały tusz razem z tym, co wystaje.
+  skin.nodes.set([0, 0, 0, 100, 0, 200]);
+  skin.pose();
+  near(0, [0, 200, -30, 260]);
+  near(1, [-10, 50]);
+  near(2, [-5, -40]);
+});

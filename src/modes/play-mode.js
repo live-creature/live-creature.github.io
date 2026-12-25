@@ -80,6 +80,9 @@ export function openHost(root, { sound }) {
     onPointGone: () => creatures.pointGone(),
     onControl: (granted) => creatures.grantControl(granted),
     onScale: (value) => creatures.setScale(value),
+    // Wiadomość do gościa i dymek przy głowie stworka (E20-09, D-47); u gościa niżej tak samo.
+    onSay: (text) => creatures.say(text),
+    followHead: (listener) => creatures.followHead(listener),
     // Wyciszenie (E8-03): przycisk pokazuje stan menedżera dźwięku, a nie samo kliknięcie.
     canMute: sound.canMute,
     onMute: (muted) => {
@@ -94,6 +97,7 @@ export function openHost(root, { sound }) {
     showBehavior: (name) => view.setBehavior(name),
     showControl: (control) => view.setControl(control),
     showScale: (scale) => view.setScale(scale),
+    showSpeech: (text) => view.showSpeech(text),
   });
 
   return {
@@ -150,6 +154,8 @@ export function openGuest(root, { roomCode, storage, sound }) {
     onPoke: (clientX, clientY, mode) => creatures.poke(clientX, clientY, mode),
     onPoint: (clientX, clientY) => creatures.point(clientX, clientY),
     onPointGone: () => creatures.pointGone(),
+    onSay: (text) => creatures.say(text),
+    followHead: (listener) => creatures.followHead(listener),
     canMute: sound.canMute,
     onMute: (muted) => {
       sound.setMuted(muted);
@@ -164,6 +170,7 @@ export function openGuest(root, { roomCode, storage, sound }) {
     showSheet: () => view.showSheet(),
     showBehavior: (name) => view.setCreatureBehavior(name),
     showControl: (granted) => view.setControl(granted),
+    showSpeech: (text) => view.showSpeech(text),
     // Dźwięk ożywienia u gościa (E8-02, D-17) wyzwala wiadomość z sieci, nie gest: zagra, jeśli gość dotknął już
     // strony (rysował) — bez tego przeglądarka nie pozwala uruchomić dźwięku, a menedżer po cichu go pomija.
     announceCreature: () => playAnimate(sound.audio),

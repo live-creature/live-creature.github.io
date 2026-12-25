@@ -52,3 +52,10 @@ test('wybór do walki (E17-05): rysunek jak wyżej, a gotowy zawodnik — tylko 
   assert.equal(canEnter({ name: 'panda' }), true);
   for (const name of ['unicorn', 'toString', '']) assert.equal(canEnter({ name }), false, name);
 });
+
+test('ozdoby (E20-06): luźna nie przeszkadza w walce, ale tusz zużywa jak każda kreska', () => {
+  assert.equal(canFight(drawingOf(HEAD, SPINE, LEG, ['detail', line(850, 200, 900, 300)])), true);
+  assert.equal(canFight(drawingOf(HEAD, SPINE, LEG, ['body', line(500, 178, 500, 90)])), true, 'włosy z „Body”');
+  const scribble = line(...Array.from({ length: 14 }, (_, i) => [i % 2 === 0 ? 100 : 900, 100 + i * 10]).flat());
+  assert.equal(canFight(drawingOf(HEAD, SPINE, LEG, ['detail', scribble])), false);
+});

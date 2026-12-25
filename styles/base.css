@@ -75,7 +75,8 @@ p {
 }
 
 button,
-input {
+input,
+textarea {
   font: inherit;
   color: inherit;
 }
@@ -324,14 +325,18 @@ input {
   cursor: not-allowed;
 }
 
-/* Przycisk wyciszenia (ui/mute-button.js, E8-03): kwadrat w wysokości paska, jak pełny ekran u gościa. Ikona
-   pokazuje stan dźwięku, jak w odtwarzaczach: głośnik z falami — gra, przekreślony — wyciszony. */
+/* Pełny ekran (ui/fullscreen-button.js, E3-11) i wyciszenie (ui/mute-button.js, E8-03): kwadraty w wysokości paska, żeby
+   go nie podnosić. Ikona pełnego ekranu pokazuje, co zrobi kliknięcie: narożniki na zewnątrz — włączy, do środka —
+   wyłączy. Ikona dźwięku pokazuje jego stan, jak w odtwarzaczach: głośnik z falami — gra, przekreślony — wyciszony. */
+.fullscreen-button,
 .mute-button {
   flex: none;
   width: 36px;
   padding: 0;
 }
 
+.fullscreen-button[aria-pressed='true'] .fullscreen-enter,
+.fullscreen-button[aria-pressed='false'] .fullscreen-exit,
 .mute-button[aria-pressed='true'] .mute-button__waves,
 .mute-button[aria-pressed='false'] .mute-button__cross {
   display: none;

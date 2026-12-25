@@ -140,8 +140,30 @@
       "eval": "(async () => { q('.fight__exit').click(); await waitUntil(() => q('.fight .confirm[open]'), 'pytania', 2000); q('.fight .confirm .button--danger').click(); await waitUntil(() => !q('.fight'), 'końca walki', 2000); expect('poczekalnia', q('.host--lobby').inert, false); expect('fokus', document.activeElement, botButton()); await openSetup(); expect('ostatni wybór', chosen(), '@drawn panda hard'); q('.bot-setup [value=back]').click(); await waitUntil(() => !q('.bot-setup'), 'zamknięcia okna', 2000); return 'poczekalnia'; })()"
     },
     {
+      "label": "nowy mecz ze słabym botem: początek rundy",
+      "eval": "(async () => { await openSetup(); choose('panda', 'dragon', 'easy'); await pressFight(); await waitUntil(() => message() === 'Fight!', 'początku rundy', 6000); return message(); })()"
+    },
+    {
+      "label": "szarża puszczona chwilę przed końcem przerwy rusza sama, gdy ta minie (E20-07)",
+      "pointer": {
+        "type": "hover",
+        "target": ".fight__scene",
+        "path": [
+          [
+            0.4,
+            0.8
+          ],
+          [
+            0.3125,
+            0.95
+          ]
+        ]
+      },
+      "eval": "(async () => { const key = (type) => window.dispatchEvent(new KeyboardEvent(type, { code: 'KeyS' })); const wait = () => Number(q('.pad__button--dash').style.getPropertyValue('--wait') || 0); const dash = async () => { key('keydown'); await sleep(260); key('keyup'); await waitUntil(() => wait() > 0.8, 'szarży z trzymanego S', 800); }; /* Ogłuszony przez bota w chwili wystrzału nie rusza, więc bywa potrzebna następna próba. */ for (let tries = 1; tries <= 4; tries += 1) { try { await waitUntil(() => wait() === 0 && energy() > 97, 'gotowej szarży', 4000); await dash(); key('keydown'); await waitUntil(() => wait() > 0 && wait() < 0.13, 'końca przerwy', 3000); const left = 2 * wait(); key('keyup'); await waitUntil(() => wait() > 0.8, 'szarży z czekania', 700); return 'puszczona ' + left.toFixed(2) + ' s za wcześnie, próba ' + tries; } catch (error) { key('keyup'); if (tries === 4) throw error; } } })()"
+    },
+    {
       "label": "„Wstecz” w trakcie walki zamyka ją razem z ekranem",
-      "eval": "(async () => { await openSetup(); await pressFight(); history.back(); await waitUntil(() => q('.start__mode--duel'), 'ekranu startowego', 5000); expect('arena', q('.fight'), null); expect('okno', q('dialog'), null); return 'ekran startowy'; })()"
+      "eval": "(async () => { history.back(); await waitUntil(() => q('.start__mode--duel'), 'ekranu startowego', 5000); expect('arena', q('.fight'), null); expect('okno', q('dialog'), null); return 'ekran startowy'; })()"
     },
     {
       "label": "telefon w poziomie: okno wyboru mieści się bez przewijania @ phone-landscape",

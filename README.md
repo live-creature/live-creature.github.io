@@ -38,7 +38,7 @@ z komputerem: **Fight a bot**.
 |---|---|---|
 | Chodzenie | tylko odskokami | lewy kciuk: drążek |
 | Skok | kliknięcie obok zawodnika: odskakuje od kursora | **Jump**, w stronę wychylenia drążka |
-| Szarża | **Dash** albo klawisz S, potem przeciągnięcie od zawodnika jak procą | **Dash**, a bez drążka prosto na przeciwnika |
+| Szarża | przytrzymanie klawisza S, odciągnięcie kursora od zawodnika i puszczenie | **Dash**, a bez drążka prosto na przeciwnika |
 | Obrona | przytrzymanie **Guard** albo klawisza D | przytrzymanie **Guard** |
 
 Im dłużej trzymasz skok, tym jest mocniejszy. Szarża na telefonie działa tak samo, a na komputerze liczy się, jak daleko

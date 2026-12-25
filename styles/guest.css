@@ -66,19 +66,6 @@ html:has(.guest) body {
   letter-spacing: 0.12em;
 }
 
-/* Pełny ekran (E3-11): kwadratowy przycisk tuż za kodem pokoju, w wysokości paska (36 px), żeby go nie
-   podnosić. Ikona pokazuje, co zrobi kliknięcie: narożniki na zewnątrz — włączy, do środka — wyłączy. */
-.guest__fullscreen {
-  flex: none;
-  width: 36px;
-  padding: 0;
-}
-
-.guest__fullscreen[aria-pressed='true'] .fullscreen-enter,
-.guest__fullscreen[aria-pressed='false'] .fullscreen-exit {
-  display: none;
-}
-
 /* Wąski telefon w pionie: obok pełnego ekranu i wyciszenia (E8-03) pasek nie zmieści słowa „Pokój”, kodu
    i najdłuższego stanu naraz (do ok. 410 px szerokości). Kod mówi sam za siebie, więc „Pokój” zostaje tylko
    dla czytnika ekranu (jak .visually-hidden), a kod i stan są całe. */
@@ -176,15 +163,13 @@ html:has(.guest) body {
   padding: 0 var(--space-3) var(--space-2);
 }
 
-/* Uchwyt panelu sterów (E8-03, tylko na telefonie — base.css): w lewym górnym rogu lustra (scena ma boczny odstęp
-   12 px), nad nim. Stworek stoi zwykle na środku lustra, więc róg rzadko go zasłania. */
-.guest__drawer-handle {
-  grid-area: stage;
-  align-self: start;
-  justify-self: start;
-  position: relative;
-  z-index: 1;
+/* Przyciski w rogu lustra i dymek (speech.css) stoją w polu sceny obok niej, więc powtarzają jej odstępy. */
+.guest .creature-corner {
   margin: var(--space-2) 0 0 calc(var(--space-3) + var(--space-2));
+}
+
+.guest .speech {
+  margin: 0 var(--space-3) var(--space-3);
 }
 
 /* Widok dołączania (E10-03, join-ui.js): zanim gość pozna tryb pokoju, w miejscu kartki stoi jedno zdanie —
@@ -323,8 +308,12 @@ html:has(.guest) body {
     padding: var(--space-2) 0 var(--space-2) var(--space-2);
   }
 
-  .guest--live .guest__drawer-handle {
+  .guest--live .creature-corner {
     margin: var(--space-4) 0 0 var(--space-4);
+  }
+
+  .guest--live .speech {
+    margin: var(--space-2) 0 var(--space-2) var(--space-2);
   }
 
   .guest--live .guest__bar {

@@ -1,5 +1,6 @@
 // Testy wejścia gracza w Pojedynku (E13-05) na udawanych elementach i zdarzeniach: gesty na arenie dają zamiary
-// stuknięcia i szarży, przycisk i klawisz obrony — zamiary obrony, a przerwane gesty nie wysyłają niczego.
+// stuknięcia i szarży, trzymany klawisz szarży celuje samą myszą (E20-07), przycisk i klawisz obrony dają zamiary obrony,
+// a przerwane gesty nie wysyłają niczego.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -52,11 +53,16 @@ function setup(options = {}) {
     ...options,
   });
   const at = (target) => (type, x, y, fields, time) => target.dispatchEvent(event(type, { clientX: x, clientY: y, ...fields }, time));
-  const key = (type, code, fields) => keyTarget.dispatchEvent(event(type, { code, ...fields }));
-  return { surface, dashButton, guardButton, keyTarget, sent, shown, input, arena: at(surface), guard: at(guardButton), key, hideArena: () => (arena = false) };
+  const key = (type, code, fields, time) => keyTarget.dispatchEvent(event(type, { code, ...fields }, time));
+  /** Mysz w ruchu bez wciśniętego przycisku; okno słyszy ją wszędzie. */
+  const hover = (x, y, pointerType = 'mouse') => keyTarget.dispatchEvent(event('pointermove', { pointerType, clientX: x, clientY: y }));
+  const hideArena = () => (arena = false);
+  const targets = { arena: at(surface), guard: at(guardButton) };
+  return { surface, dashButton, guardButton, keyTarget, sent, shown, input, ...targets, key, hover, hideArena };
 }
 
 const { dash: DASH_KEY, guard: GUARD_KEY } = APP_CONFIG.fightKeys;
+const HOLD_MS = APP_CONFIG.fightKeyHoldMs;
 
 test('przytrzymanie i puszczenie na arenie to stuknięcie: siła z czasu, miejsce z puszczenia', () => {
   const { surface, sent, shown, arena } = setup();
@@ -151,7 +157,75 @@ test('obrona: zgubione puszczenie przycisku naprawia następne naciśnięcie', (
   assert.equal(sent.length, 4, 'przycisk działa dalej');
 });
 
-test('klawisze: szarża przełącza uzbrojenie; powtórzenia, skróty przeglądarki i pisanie w polu nie są poleceniami', () => {
+test('trzymany klawisz szarży: mysz celuje bez przycisku, a puszczenie klawisza strzela', () => {
+  const { dashButton, sent, shown, input, key, hover } = setup();
+  hover(30, 30);
+  assert.deepEqual(shown, [], 'sam ruch myszy nic nie robi');
+  key('keydown', DASH_KEY, {}, 1000);
+  assert.deepEqual([shown, dashButton.pressed()], [['aim:300,300'], 'true'], 'łuk od razu, z miejsca, w którym mysz już jest');
+  key('keydown', DASH_KEY, { repeat: true }, 1100);
+  hover(20, 32);
+  hover(5, 5, 'touch'); // palec na innym elemencie to nie mysz
+  hover(10, 34);
+  key('keyup', DASH_KEY, {}, 1000 + HOLD_MS);
+  assert.deepEqual(sent, [{ type: 'dash', x: 100, y: 340 }]);
+  assert.deepEqual(shown.slice(1), ['aim:200,320', 'aim:100,340', 'aim:end']);
+  assert.deepEqual([input.dashArmed(), dashButton.pressed()], [false, 'false']);
+  // Mysz, która dopiero się ruszy, też celuje; bez niej nie ma skąd strzelić i zostaje samo uzbrojenie.
+  const fresh = setup();
+  fresh.key('keydown', DASH_KEY, {}, 0);
+  assert.deepEqual(fresh.shown, []);
+  fresh.hover(1, 2);
+  fresh.key('keyup', DASH_KEY, {}, 900);
+  assert.deepEqual([fresh.sent, fresh.shown], [[{ type: 'dash', x: 10, y: 20 }], ['aim:10,20', 'aim:end']]);
+  const still = setup();
+  still.key('keydown', DASH_KEY, {}, 0);
+  still.key('keyup', DASH_KEY, {}, 900);
+  assert.deepEqual([still.sent, still.input.dashArmed()], [[], true]);
+});
+
+test('trzymany klawisz i przeciągnięcie to jeden strzał; krótkie naciśnięcie po uzbrojeniu rozbraja, a dłuższe strzela', () => {
+  const { sent, shown, input, arena, key, hover } = setup();
+  hover(30, 30);
+  key('keydown', DASH_KEY, {}, 0);
+  arena('pointerdown', 30, 30, { pointerType: 'mouse' }, 300);
+  arena('pointermove', 12, 34, { pointerType: 'mouse' }, 400);
+  arena('pointerup', 10, 34, { pointerType: 'mouse' }, 500);
+  key('keyup', DASH_KEY, {}, 900);
+  assert.deepEqual(sent, [{ type: 'dash', x: 100, y: 340 }], 'puszczenie klawisza nie strzela drugi raz');
+  assert.equal(shown.at(-1), 'aim:end');
+  // Klawisz w trakcie zwykłego ładowania: stuknięcie zostaje stuknięciem, a klawisz celuje dalej.
+  arena('pointerdown', 30, 30, { pointerType: 'mouse' }, 1000);
+  key('keydown', DASH_KEY, {}, 1050);
+  arena('pointerup', 30, 30, { pointerType: 'mouse' }, 1100);
+  hover(5, 5);
+  key('keyup', DASH_KEY, {}, 1500);
+  assert.deepEqual(sent.slice(1).map(({ type }) => type), ['tap', 'dash']);
+  // Uzbrojona wcześniej: dłuższe trzymanie i tak strzela.
+  input.armDash(true);
+  key('keydown', DASH_KEY, {}, 2000);
+  key('keyup', DASH_KEY, {}, 2000 + HOLD_MS);
+  assert.deepEqual([sent.length, input.dashArmed()], [4, false]);
+});
+
+test('trzymany klawisz bez strzału: okno traci klawiaturę, przycisk rozbraja, wejście się odpina', () => {
+  for (const stop of [
+    ({ keyTarget }) => keyTarget.dispatchEvent(new Event('blur')),
+    ({ dashButton }) => dashButton.dispatchEvent(new Event('click')),
+    ({ input }) => input.destroy(),
+  ]) {
+    const game = setup();
+    game.hover(3, 3);
+    game.key('keydown', DASH_KEY, {}, 0);
+    stop(game);
+    assert.deepEqual([game.shown, game.input.dashArmed()], [['aim:30,30', 'aim:end'], false]);
+    game.hover(4, 4);
+    game.key('keyup', DASH_KEY, {}, 900);
+    assert.deepEqual([game.sent, game.shown.length], [[], 2]);
+  }
+});
+
+test('klawisze: krótko naciśnięta szarża przełącza uzbrojenie; powtórzenia, skróty przeglądarki i pisanie w polu nie są poleceniami', () => {
   const { sent, input, key, keyTarget } = setup();
   key('keydown', DASH_KEY);
   assert.equal(input.dashArmed(), true);
@@ -161,7 +235,9 @@ test('klawisze: szarża przełącza uzbrojenie; powtórzenia, skróty przegląda
   key('keydown', DASH_KEY, { altKey: true });
   assert.equal(input.dashArmed(), true);
   key('keyup', DASH_KEY);
+  assert.equal(input.dashArmed(), true, 'proca czeka na przeciągnięcie');
   key('keydown', DASH_KEY);
+  key('keyup', DASH_KEY);
   assert.equal(input.dashArmed(), false);
   // Litera wpisana w pole dochodzi do okna bąbelkowaniem, z polem jako celem zdarzenia.
   for (const target of [{ tagName: 'INPUT' }, { tagName: 'TEXTAREA' }, { tagName: 'SELECT' }, { tagName: 'DIV', isContentEditable: true }]) {

@@ -37,6 +37,8 @@
 // naraz (świat walki): zderzenie zawodników wchodzi między przebiegi poprawek. step() i ruch stworka bez zmian.
 // Wersja 11 (E15-06, D-34): oczy tylko tam, gdzie zaznaczył je gracz (drawing/eye-marks.js) — własne albo gotowe,
 // które w szkielecie mają strokeIndex −1. Znak gotowego oka nie jest tuszem, a stworek bez znaków nie ma oczu.
+// Wersja 15 (E20-09, D-47): followHead — głowa na scenie w każdej klatce, u stworka i w lustrze (head.js). Idzie za nią
+// dymek z wiadomością, który rysuje strona: silnik nie zna tekstu, a dymek nie potrzebuje własnej pętli (§4.4).
 
 import { createCanvas, sheetScale } from '../drawing/canvas.js';
 import { isInk } from '../drawing/ink.js';
@@ -45,6 +47,7 @@ import { createBodyTrail } from './body-trail.js';
 import { cameraHold, inkHeight, maxCameraScale, placeCamera, sceneGround, visibleScene } from './camera.js';
 import { CREATURE_CONFIG } from './creature-config.js';
 import { parseDrawing, skeletonOf } from './creature-parser.js';
+import { createHeadFollow } from './head.js';
 import { capturePose } from './pose.js';
 import { createRig } from './rig.js';
 import { createBehaviorManager } from './animation/behavior-manager.js';
@@ -77,7 +80,7 @@ export const BEHAVIOR_NAMES = Object.freeze(BEHAVIORS.map(({ name }) => name));
 
 /**
  * Lustro stworka hosta u gościa (K-3 wersja 5, D-02): createCreatureMirror(snapshot, { container,
- * skeleton }) z push(pose) / start / stop / isRunning / destroy — opis w mirror.js.
+ * skeleton }) z push(pose) / start / stop / isRunning / followHead / destroy — opis w mirror.js.
  */
 export { createMirror as createCreatureMirror } from './mirror.js';
 
@@ -110,6 +113,7 @@ export { createEnergy } from './physics/energy.js';
  *   drawingToClient: (x: number, y: number) => ({ x: number, y: number } | null),
  *   poke: (x: number, y: number, mode?: 'spring' | 'push', options?: { reach?: number, seenAt?: number }) => boolean,
  *   input: (name: string, value: Readonly<Record<string, number>> | null) => boolean,
+ *   followHead: (listener: (head: import('./head.js').HeadView) => void) => () => void,
  *   skeleton: () => (ReturnType<typeof skeletonOf> | null),
  *   pose: () => (import('./pose.js').Pose | null) }}
  */
@@ -177,6 +181,7 @@ export function createCreature(snapshot, { container, config = CREATURE_CONFIG, 
     eyes: eyes.eyes,
     frame: view,
   });
+  const head = createHeadFollow({ description, strokes: rig.strokes, locate: rig.locate, frame: view });
   // Rozmiar sceny z ostatniego rysowania (piksele CSS; createCanvas podaje ten sam obiekt aż do zmiany
   // rozmiaru, więc zapamiętanie niczego nie alokuje): w niego kamera wpisuje rysunek, więc według niego
   // przeliczamy punkty ekranu. Przed pierwszym rysowaniem — brak. Sceny bez rozmiaru createCanvas
@@ -195,6 +200,7 @@ export function createCreature(snapshot, { container, config = CREATURE_CONFIG, 
         resizeCamera();
       }
       renderer.draw(ctx, size);
+      head.show(size);
     },
   });
 
@@ -487,6 +493,13 @@ export function createCreature(snapshot, { container, config = CREATURE_CONFIG, 
       return false;
     },
     /**
+     * Głowa stworka na scenie (K-3 wersja 15): słuchacz dostaje ją od razu, jeśli scena jest już narysowana, a potem
+     * w każdej narysowanej klatce — położenie w pikselach CSS sceny i odczyty, gdzie jest tusz (head.js). To wciąż ten
+     * sam obiekt, więc liczby trzeba czytać na miejscu. Błąd słuchacza trafia do dziennika. Po destroy() — nic.
+     * @returns {() => void} wypisanie się
+     */
+    followHead: (listener) => (destroyed ? () => {} : head.follow(listener)),
+    /**
      * Szkielet dla lustra u gościa (K-3 wersja 11): węzły spoczynkowe osi i oczy zaznaczone przez gracza —
      * zwykły obiekt gotowy do JSON, stały przez całe życie stworka. Null po destroy().
      */
@@ -518,6 +531,7 @@ export function createCreature(snapshot, { container, config = CREATURE_CONFIG, 
       running = false;
       cancelFrame();
       listeners.clear();
+      head.clear();
       groundView.clear();
       scene.destroy();
     },

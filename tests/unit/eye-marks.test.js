@@ -61,6 +61,8 @@ test('oko na kartce to dokładnie to oko, które powstanie: po stuknięciu, z k�
   for (const [points, expected] of [
     [[300, 200], { x: 300, y: 200, radius: READY_RADIUS }],
     [[300, 200, 304, 203], { x: 302, y: 201.5, radius: READY_RADIUS }], // drgnięcie palca przy stuknięciu
+    [[300, 200, 330, 200], { x: 315, y: 200, radius: 20 }], // małe kółko powiększa oko od razu (E20-08)
+    [[300, 200, 350, 200], { x: 325, y: 200, radius: 30 }], // tyle miało do E20-08 najmniejsze oko
     [[100, 100, 200, 60, 300, 100, 200, 160], { x: 200, y: 110, radius: 105 }],
     [[0, 0, 0, 200], { x: 0, y: 100, radius: 105 }],
   ]) {

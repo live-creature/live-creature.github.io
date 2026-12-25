@@ -1,6 +1,7 @@
 // Skóra zawodnika (E11-03): cała postać jako jeden rysunek z wielu łańcuchów. Każdy łańcuch opisu (K-5) ma własną
 // skórę silnika (creature/skin.js) — tę samą, która deformuje stworka Zabawy — więc tusz ręki idzie za ręką, a tusz
-// głowy za głową. Na zewnątrz wychodzi jedna lista kresek i jedna lista oczu, w kształcie, którego oczekuje renderer.
+// głowy, razem z włosami, za głową. Na zewnątrz wychodzi jedna lista kresek i jedna lista oczu, w kształcie, którego
+// oczekuje renderer.
 // Skóra nie zna fizyki: węzły pisze jej właściciel — ciało zawodnika u hosta, poza z sieci u gościa albo piaskownica.
 // Bez DOM i bez alokacji w klatce (§4.4).
 
@@ -32,20 +33,23 @@ import { createSkin } from '../creature/skin.js';
  */
 export function createFighterSkin(fighter, { minLine = 0 } = {}) {
   const thicken = (strokes) => strokes.map((stroke) => (stroke.lineWidth < minLine ? { ...stroke, lineWidth: minLine } : stroke));
-  const skins = fighter.chains.map(({ nodes, axis, strokes }) => createSkin({ spine: nodes, axis, strokes: thicken(strokes) }));
+  // Ozdoby (E20-06) za kreskami części: numery kresek w opisie jej oczu się nie zmieniają.
+  const skins = fighter.chains.map(({ nodes, axis, strokes, details }) =>
+    createSkin({ spine: nodes, axis, strokes: thicken([...strokes, ...details]) }),
+  );
   const strokes = skins.flatMap((skin) => skin.strokes);
 
   // Oczy łańcucha wskazują jego kreski, a renderer dostaje kreski całej postaci — numery przesuwają się o kreski
   // wcześniejszych łańcuchów. Łańcuch bez oczu nie potrzebuje układu.
   const layouts = [];
   let offset = 0;
-  fighter.chains.forEach(({ axis, strokes: own, eyes }, index) => {
+  fighter.chains.forEach(({ axis, strokes: own, details, eyes }, index) => {
     if (eyes.length > 0) {
       const toFighter = (strokeIndex) => (strokeIndex < 0 ? strokeIndex : strokeIndex + offset);
       const shifted = eyes.map((eye) => ({ ...eye, strokeIndex: toFighter(eye.strokeIndex), pupils: eye.pupils.map(toFighter) }));
       layouts.push({ layout: createEyeLayout({ axis, strokes, eyes: shifted }), locate: skins[index].locate });
     }
-    offset += own.length;
+    offset += own.length + details.length;
   });
 
   const eyes = layouts.flatMap(({ layout }) => layout.eyes);

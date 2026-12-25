@@ -1,8 +1,9 @@
 // Przypięcie tuszu do łańcucha (E11-02): odwrotność skóry. Skóra (creature/skin.js) z przypięcia (s, d) — miejsce
 // wzdłuż łańcucha i odsunięcie w poprzek — liczy punkt; tutaj z punktu rysunku powstaje jego przypięcie. Krzywą
 // łańcucha liczy sama skóra (locate), więc w pozie z rysunku każdy punkt wraca na swoje miejsce, także na zgiętym
-// łańcuchu ręki albo szyi. Za końcem łańcucha nie ma gdzie przypiąć punktu, dlatego łańcuch najpierw się wydłuża.
-// Czysta funkcja bez DOM; używa jej fighter-parser.js.
+// łańcuchu ręki albo szyi. Za końcem łańcucha nie ma gdzie przypiąć punktu, dlatego łańcuch najpierw się wydłuża. Od
+// ozdoby (E20-06) się nie wydłuża, bo postać ma zostać ta sama, więc jej punkty mają też przesunięcie wzdłuż łańcucha.
+// Czyste funkcje bez DOM; używa ich fighter-parser.js.
 
 import { createSkin } from '../creature/skin.js';
 
@@ -60,35 +61,58 @@ function createCurve(nodes) {
 
 /**
  * @param {ReadonlyArray<number>} nodes węzły łańcucha [x0, y0, …] w pozie z rysunku, sąsiednie w różnych miejscach
- * @returns {(x: number, y: number) => { s: number, d: number, beyond: number }} przypięcie punktu: s — 0…1 wzdłuż
- *   łańcucha, d — odsunięcie w poprzek (znak jak w skórze), beyond — o ile punkt wystaje za koniec łańcucha (przy
- *   s równym 0 albo 1; zero, gdy przypięcie odtwarza punkt)
+ * @returns {(x: number, y: number, place?: number) => { s: number, d: number, along: number }} przypięcie punktu: s — 0…1
+ *   wzdłuż łańcucha, najbliżej punktu albo narzucone (place); d — odsunięcie w poprzek (znak jak w skórze); along —
+ *   przesunięcie wzdłuż stycznej: ujemne przed początkiem łańcucha, dodatnie za końcem, a najbliżej punktu między nimi zero
  */
 export function createPinner(nodes) {
   const { count, locate, ahead, nearest: nearestTo } = createCurve(nodes);
-  return (x, y) => {
+  const closest = (x, y) => {
     const nearest = nearestTo(x, y);
+    if (nearest === 0 && ahead(0, x, y) <= 0) return 0;
+    if (nearest === count && ahead(1, x, y) >= 0) return 1;
     let low = Math.max(0, nearest - 1) / count;
     let high = Math.min(count, nearest + 1) / count;
-    let s;
-    let beyond = 0;
-    if (nearest === 0 && ahead(0, x, y) <= 0) {
-      s = 0;
-      beyond = -ahead(0, x, y);
-    } else if (nearest === count && ahead(1, x, y) >= 0) {
-      s = 1;
-      beyond = ahead(1, x, y);
-    } else {
-      for (let step = 0; step < REFINE_STEPS; step += 1) {
-        const middle = (low + high) / 2;
-        if (ahead(middle, x, y) > 0) low = middle;
-        else high = middle;
-      }
-      s = (low + high) / 2;
+    for (let step = 0; step < REFINE_STEPS; step += 1) {
+      const middle = (low + high) / 2;
+      if (ahead(middle, x, y) > 0) low = middle;
+      else high = middle;
     }
-    const at = locate(s);
-    return { s, d: (y - at.y) * at.dirX - (x - at.x) * at.dirY, beyond };
+    return (low + high) / 2;
   };
+  return (x, y, place = closest(x, y)) => {
+    const at = locate(place);
+    const [dx, dy] = [x - at.x, y - at.y];
+    return { s: place, d: dy * at.dirX - dx * at.dirY, along: dx * at.dirX + dy * at.dirY };
+  };
+}
+
+/**
+ * Przypina kreskę ozdoby. Zgina się ona razem z częścią, chyba że rozerwałaby się w ruchu (dlaczego — maxStretch
+ * w fight-config.js): wtedy w całości trzyma się miejsca, którym dotyka części.
+ * @param {ReturnType<typeof createPinner>} pin
+ * @param {ReadonlyArray<number>} points punkty kreski [x0, y0, …]
+ * @param {readonly [number, number]} hold miejsce, którym trzyma się części
+ * @param {{ length: number, maxStretch: number, slack: number }} chain length — długość łańcucha; maxStretch — ile razy
+ *   dalej od siebie niż na rysunku mogą na nim leżeć sąsiednie punkty, ponad odległość slack
+ * @returns {{ pins: number[], along: number[] }} przypięcia [s0, d0, …] i przesunięcie wzdłuż łańcucha każdego punktu
+ */
+export function pinDetail(pin, points, hold, { length, maxStretch, slack }) {
+  const pinAll = (place) => {
+    const [pins, along] = [[], []];
+    for (let i = 0; i < points.length; i += 2) {
+      const at = pin(points[i], points[i + 1], place);
+      pins.push(at.s, at.d);
+      along.push(at.along);
+    }
+    return { pins, along };
+  };
+  const loose = pinAll();
+  for (let i = 2; i < points.length; i += 2) {
+    const step = Math.hypot(points[i] - points[i - 2], points[i + 1] - points[i - 1]);
+    if (Math.abs(loose.pins[i] - loose.pins[i - 2]) * length > maxStretch * step + slack) return pinAll(pin(...hold).s);
+  }
+  return loose;
 }
 
 /**

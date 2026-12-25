@@ -7,6 +7,7 @@ import { APP_CONFIG } from '../config/app-config.js';
 import { isInk } from '../drawing/ink.js';
 import { isValidLineWidth, isValidRole, validateSnapshot } from '../drawing/strokes.js';
 import { randomString } from '../utils/random.js';
+import { cleanSpeech } from '../utils/speech.js';
 
 /**
  * Wersja protokołu. Pola koperty — `protocol`, `type`, `guestId` — nie zmieniają znaczenia między
@@ -17,6 +18,7 @@ export const PROTOCOL_VERSION = 1;
 const { maxFrameBytes, maxMessageBytes } = APP_CONFIG.network;
 const { shortSide, minAspect, maxAspect } = APP_CONFIG.sheet;
 const { maxStrokes, maxPoints, maxStrokeId } = APP_CONFIG.drawing;
+const { maxLength: maxSpeechLength } = APP_CONFIG.speech;
 
 // Identyfikator gościa nic nie znaczy — ma tylko odróżniać gości. Same małe litery i cyfry: tekst
 // protokołu zostaje w ASCII, więc rozmiar ramki w znakach to jej rozmiar w bajtach.
@@ -71,6 +73,8 @@ function isStrokeIndexList(value) {
   return true;
 }
 const problemIf = (bad, problem) => (bad ? problem : null);
+// Wiadomość gracza ma dowolne litery, a ramka zostaje w ASCII: inny znak idzie jako ucieczka, którą JSON.parse sam odczyta.
+const toAscii = (json) => json.replace(/[\u0080-\uffff]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`);
 // Krótki opis wartości z sieci do komunikatu. Bez String(): obiekt z polem „toString” rzuciłby wyjątek.
 const describe = (value) => (typeof value === 'string' ? value.slice(0, 40) : typeof value);
 
@@ -227,6 +231,12 @@ const reachField = field((value) => problemIf(!isNumberIn(value, 0, MAX_SCENE_CO
 // trybów (ui/mode-buttons.js).
 const pokeModeField = oneOfField('spring', 'push');
 
+// Tekst wiadomości (E20-09): odbiorca czyści go sam, zamiast wierzyć, że nadawca już to zrobił.
+const speechField = field((value) => {
+  const isBad = typeof value !== 'string' || value.length > maxSpeechLength || cleanSpeech(value) === '';
+  return problemIf(isBad, 'nieprawidłowa wiadomość');
+}, cleanSpeech);
+
 /** Punkt palca gościa: oba pola albo żadne — palec zszedł z lustra. */
 function checkPoint({ x, y }) {
   return problemIf((x === undefined) !== (y === undefined), 'x i y idą razem');
@@ -296,6 +306,13 @@ const drawnFighterField = objectField({
       strokes: listField(
         numbersField({ minLength: 3, maxLength: 4 * maxPoints, low: -MAX_SCENE_COORDINATE, high: MAX_SCENE_COORDINATE }),
         { max: 2 * maxPoints },
+      ),
+      // Ozdoby (E20-06): trzy liczby na punkt. Brak znaczy host sprzed ozdób, a gość sprzed nich tego pola nie przepuszcza.
+      details: optional(
+        listField(
+          numbersField({ minLength: 4, maxLength: 6 * maxPoints, low: -MAX_SCENE_COORDINATE, high: MAX_SCENE_COORDINATE }),
+          { max: 2 * maxPoints },
+        ),
       ),
       eyes: listField(field((value) => problemIf(!isEye(value), 'nieprawidłowe oko'), copyEye), { max: maxStrokes }),
     }),
@@ -414,6 +431,8 @@ const MESSAGE_TYPES = Object.freeze({
     fields: { x: optional(sceneCoordinateField), y: optional(sceneCoordinateField) },
     check: checkPoint,
   },
+  // Wiadomość w dymku stworka (E20-09, D-47): pisze ten, kto ma stery, a każda linia to osobny dymek (utils/speech.js).
+  say: { from: ANY, fields: { text: speechField } },
   // Poczekalnia Pojedynku (E15-05): gotowość nadawcy — gość podaje ją po każdym połączeniu, a host odpowiada swoją —
   // i odmowa hosta, gdy zawodnikiem gościa nie da się walczyć. `fighter` to nazwa gotowego (E17-05): bez niej gość gra
   // swoim rysunkiem. Host swojego nie podaje, bo przeciwnik ma go zobaczyć dopiero na arenie (D-37).
@@ -506,7 +525,7 @@ export function encodeMessage(message) {
   if (problem) throw new TypeError(`Nieprawidłowa wiadomość ${message.type} — ${problem}.`);
 
   const { type, guestId } = message;
-  const text = JSON.stringify({ protocol: PROTOCOL_VERSION, type, guestId, ...copyFields(message, spec.fields) });
+  const text = toAscii(JSON.stringify({ protocol: PROTOCOL_VERSION, type, guestId, ...copyFields(message, spec.fields) }));
   if (text.length <= maxFrameBytes) return [text];
   if (text.length > maxMessageBytes) throw new TypeError(`Wiadomość ${type} jest za duża: ${text.length} B.`);
 

@@ -59,6 +59,7 @@ export const APP_CONFIG = Object.freeze({
   // Stoją tutaj, a nie w fight/, bo potrzebuje ich też kartka, a ui/ i drawing/ nie znają fight/ (§3.3). Kolory
   // mają na papierze kartki (--paper) kontrast co najmniej 3:1 i różnią się także przy zaburzeniach widzenia
   // czerwieni i zieleni. Zabawa ma role tylko dla oczu (creatureRoleColors niżej), a resztę rysuje atramentem.
+  // Ozdoby (detail, E20-06) są szare, bo to jedyna pozycja, która w walce nic nie znaczy.
   fighterPartColors: Object.freeze({
     head: '#d55e00',
     spine: '#1b1d22',
@@ -66,6 +67,7 @@ export const APP_CONFIG = Object.freeze({
     arm: '#1f77d0',
     leg: '#00875f',
     eye: '#a3268f',
+    detail: '#7d8590',
   }),
   // Tusz na całego zawodnika (D-27, E15-03), wspólny dla obu graczy: suma długości kresek w jednostkach rysunku
   // (drawing/ink.js). Mieszczą się w nim wszystkie rysunki testowe walki, także powiększone na całą kartkę telefonu
@@ -77,10 +79,12 @@ export const APP_CONFIG = Object.freeze({
   eyeSpotRole: 'eye-spot',
   // Gotowe oko, jedno dla kartki i obu silników: kartka pokazuje dokładnie to, co potem ożyje.
   readyEye: Object.freeze({
-    // Najmniejszy promień w jednostkach rysunku: tyle ma oko postawione stuknięciem. Nie zależy od wielkości postaci,
-    // bo oko można postawić przed jej narysowaniem i nie może potem samo rosnąć. Na kartce telefonu to koło o średnicy
-    // ok. 20 px, a na postaci wielkości kartki ok. 1/25 jej wysokości; większe daje kółko.
-    radius: 30,
+    // Najmniejszy promień w jednostkach rysunku: tyle ma oko postawione stuknięciem, a każde większe daje kółko. Nie
+    // zależy od wielkości postaci, bo oko można postawić przed jej narysowaniem i nie może potem samo rosnąć. Z 30
+    // (do E20-08) oczy małej postaci nachodziły na siebie, a mniejszych nie dało się zrobić. 15 to na postaci
+    // wielkości kartki ok. 1/50 jej wysokości, jak u gotowych zawodników; na kartce telefonu koło o średnicy ok. 10 px.
+    // Z 10 zostaje na arenie sama kropka, bez białka.
+    radius: 15,
     // Wygląd jako ułamki promienia: grubość obwódki i promień źrenicy (E5-07).
     outlineFraction: 0.22,
     pupilFraction: 0.42,
@@ -88,10 +92,38 @@ export const APP_CONFIG = Object.freeze({
   // Kolory ról na kartce Zabawy: atramentem jest wszystko oprócz własnych oczu, żeby było widać, co będzie mrugać. Ożywiony
   // stworek ma jeden kolor. Fiolet jest ten sam co w palecie zawodnika.
   creatureRoleColors: Object.freeze({ eye: '#a3268f' }),
-  // Klawisze Pojedynku na komputerze (ui/fight-input.js, E13-05): szarża uzbraja procę, obrona działa, póki klawisz
-  // jest wciśnięty. To kody klawiszy (event.code), czyli miejsca na klawiaturze — te same przy każdym układzie liter:
-  // dwa sąsiednie klawisze pod lewą ręką, gdy prawa trzyma mysz.
+  // Wiadomość w dymku stworka (D-47, E20-09): utils/speech.js dzieli tekst, a ui/speech-bubble.js go pokazuje.
+  speech: Object.freeze({
+    // Najdłuższa wiadomość w znakach, razem z nowymi liniami: kilka zdań. Dłuższa zajęłaby stworka na minuty.
+    maxLength: 300,
+    // Najdłuższy tekst jednego dymka: w największym dymku na telefonie w poziomie to cztery wiersze. Dłuższa linia przechodzi
+    // do następnego dymka.
+    bubbleLength: 90,
+    // Ile dymków może czekać na swoją kolej — kto wyśle więcej naraz, traci nadmiar. To ok. 2 minuty krótkich.
+    maxWaiting: 40,
+    // Jak długo wisi dymek: chwila na zauważenie i czas na znak, z zapasem wobec zwykłego czytania (ok. 25 znaków na
+    // sekundę), bo tekst rusza się ze stworkiem.
+    hold: Object.freeze({ baseMs: 1600, perCharMs: 60, minMs: 3000, maxMs: 7000 }),
+    fadeMs: 200, // tyle gaśnie dymek, zanim w jego miejscu pojawi się następny (styles/speech.css)
+    // Miejsce dymka przy głowie, w pikselach CSS (ui/speech-geometry.js).
+    place: Object.freeze({
+      edge: 8, // odstęp od brzegu sceny
+      gap: 5, // między głową a końcem ogonka
+      tail: 18, // ogonek
+      maxTail: 56, // najdłuższy ogonek: głowa bywa niżej niż podniesione ręce, a dymek stoi nad nimi
+      lean: 0.2, // jaka część dymka zostaje po drugiej stronie głowy: 0,5 to dymek na środku
+      returnS: 1, // po tylu sekundach z miejscem nad głową dymek wraca nad nią; krócej skakałby razem ze stworkiem
+    }),
+    // Jak dymek goni swoje miejsce (stałe czasowe w sekundach). W dół schodzi powoli: nad skaczącym stworkiem zostaje na
+    // wysokości skoku, a rusza się sam ogonek — tekst da się czytać.
+    follow: Object.freeze({ sideS: 0.15, riseS: 0.05, fallS: 0.8 }),
+  }),
+  // Klawisze Pojedynku na komputerze (ui/fight-input.js, E13-05, E20-07): trzymana szarża celuje myszą, a puszczona
+  // strzela; naciśnięta krócej niż fightKeyHoldMs uzbraja procę do przeciągnięcia (zwykłe naciśnięcie klawisza trwa ok.
+  // 0,1 s). Obrona działa, póki klawisz jest wciśnięty. To kody klawiszy (event.code), czyli miejsca na klawiaturze — te
+  // same przy każdym układzie liter: dwa sąsiednie klawisze pod lewą ręką, gdy prawa trzyma mysz.
   fightKeys: Object.freeze({ dash: 'KeyS', guard: 'KeyD' }),
+  fightKeyHoldMs: 200,
   room: Object.freeze({
     // Kod przepisuje człowiek z ekranu hosta, więc jest krótki. Ponad 200 tysięcy kombinacji wystarcza:
     // pokój żyje tylko w czasie sesji (D-05), a kod to wygoda, nie zabezpieczenie (§1.2).

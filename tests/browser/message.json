@@ -1,0 +1,364 @@
+{
+  "signaling": true,
+  "prelude": "/* Wiadomości w dymku stworka (E20-09, D-47): host i gość to dwie ramki <iframe> jednej karty, jak w steering.json. Pisze ten, kto ma stery: przycisk, okienko, prawdziwy Enter (nowa linia, a nie wysłanie) i „Send”. Dymek ma być ten sam u obu, nad głową stworka, lekko z boku, bez tuszu pod spodem; linie idą po kolei, a po ostatniej dymek znika sam. Dalej: gość przy kartce (dymek u góry nie blokuje rysowania), stery u gościa i odebrane w trakcie pisania, kolejne OŻYW w trakcie dymka, gość, który odszedł, i telefon w pionie z prośbą o obrót. Zapis dymków (record) co 40 ms daje ich czasy niezależnie od kroków. Ok. 1 min. */ window.q = (s) => document.querySelector(s); window.waitUntil = (check, what, ms = 12000) => new Promise((done, fail) => { const start = Date.now(); const tick = () => { let ok = false; try { ok = check(); } catch {} if (ok) done(Date.now() - start); else if (Date.now() - start > ms) fail(new Error('nie doczekałem się: ' + what)); else setTimeout(tick, 40); }; tick(); }); window.pause = (ms) => new Promise((done) => setTimeout(done, ms)); window.frame = (name) => q('iframe[name=' + name + ']'); window.hostDoc = () => frame('h1')?.contentDocument; window.guestDoc = () => frame('g1')?.contentDocument; window.docOf = (who) => (who === 'host' ? hostDoc() : guestDoc()); window.hostState = () => hostDoc()?.querySelector('.host__status [role=status]')?.dataset.state; window.guestState = () => guestDoc()?.querySelector('.guest__status [role=status]')?.dataset.state; window.addFrame = (name, src, place) => { const f = document.createElement('iframe'); f.name = name; f.src = src; f.style.cssText = 'position:fixed;top:16px;border:0;z-index:10;box-shadow:0 0 0 2px #556;' + place; document.body.append(f); }; window.forgetTab = () => { for (const key of ['live-creature.hostRoom', 'live-creature.guestId', 'live-creature.guestDrawing']) sessionStorage.removeItem(key); }; window.visible = (el) => Boolean(el) && el.getClientRects().length > 0 && el.ownerDocument.defaultView.getComputedStyle(el).visibility === 'visible'; window.expect = (what, got, wanted) => { if (JSON.stringify(got) !== JSON.stringify(wanted)) throw new Error(what + ': ' + JSON.stringify(got) + ', a powinno być ' + JSON.stringify(wanted)); }; window.button = (who) => { const b = docOf(who).querySelector('.message-open'); return !visible(b) ? 'brak' : b.disabled ? 'nieczynny' : 'czynny'; }; window.dialog = (who) => docOf(who).querySelector('.message'); window.field = (who) => docOf(who).querySelector('.message__text'); window.send = (who) => docOf(who).querySelector('.message__send'); window.typeIn = (who, text) => { /* jak z klawiatury: w pole, które ma fokus, ze zdarzeniami i limitem znaków */ const d = docOf(who); if (d.activeElement !== field(who)) throw new Error('fokus poza polem wiadomości: ' + (d.activeElement?.className || d.activeElement?.tagName)); d.execCommand('insertText', false, text); }; window.write = (who, text) => { docOf(who).querySelector('.message-open').click(); typeIn(who, text); send(who).click(); if (dialog(who).open) throw new Error('okienko zostało otwarte: wiadomość nie poszła'); }; window.bubble = (who) => { /* tekst widocznego dymka albo null */ const d = docOf(who); const b = d?.querySelector('.speech__bubble'); return b && visible(b) && b.classList.contains('speech__bubble--shown') ? d.querySelector('.speech__text').textContent : null; }; window.record = () => { /* zapis: który dymek kiedy się pojawił i zniknął, osobno u hosta i u gościa */ clearInterval(window.recorder); window.shows = { host: [], guest: [] }; const last = { host: null, guest: null }; window.recorder = setInterval(() => { for (const who of ['host', 'guest']) { const now = bubble(who); if (now === last[who]) continue; const t = performance.now(); if (last[who] !== null) shows[who].at(-1).to = t; if (now !== null) shows[who].push({ text: now, from: t, to: null }); last[who] = now; } }, 40); }; window.sceneCanvas = (who) => docOf(who).querySelector(who === 'host' ? '.host__creature canvas' : '.guest__creature canvas'); window.pixels = (canvas) => { const probe = (window.inkProbe ??= document.createElement('canvas')); probe.width = canvas.width; probe.height = canvas.height; const ctx = probe.getContext('2d', { willReadFrequently: true }); ctx.drawImage(canvas, 0, 0); return ctx.getImageData(0, 0, canvas.width, canvas.height).data; }; window.inkUnder = (who, canvas) => { /* piksele tuszu pod prostokątem dymka */ const d = pixels(canvas); const r = canvas.getBoundingClientRect(); const b = docOf(who).querySelector('.speech__bubble').getBoundingClientRect(); const k = canvas.width / r.width; let n = 0; for (let y = Math.max(0, Math.ceil((b.top - r.top) * k)); y < Math.min(canvas.height, (b.bottom - r.top) * k); y += 1) for (let x = Math.max(0, Math.ceil((b.left - r.left) * k)); x < Math.min(canvas.width, (b.right - r.left) * k); x += 1) if (d[4 * (y * canvas.width + x) + 3] > 64) n += 1; return n; }; window.topInk = (who) => { /* najwyższy tusz stworka: u ludzika z tego scenariusza to czubek głowy */ const canvas = sceneCanvas(who); const d = pixels(canvas); const r = canvas.getBoundingClientRect(); const k = r.width / canvas.width; for (let y = 0; y < canvas.height; y += 1) { let n = 0; let sum = 0; for (let x = 0; x < canvas.width; x += 1) if (d[4 * (y * canvas.width + x) + 3] > 64) { n += 1; sum += x; } if (n > 0) return { x: r.left + (sum / n) * k, y: r.top + y * k }; } throw new Error('scena bez stworka'); }; window.aboveHead = (who) => { /* dymek nad głową: cały w polu stworka, nad czubkiem głowy, ale nie na środku, bez tuszu pod spodem, z ogonkiem sięgającym głowy */ const d = docOf(who); const scene = sceneCanvas(who).getBoundingClientRect(); const b = d.querySelector('.speech__bubble').getBoundingClientRect(); const top = topInk(who); const say = JSON.stringify({ dymek: [b.left, b.top, b.right, b.bottom].map(Math.round), glowa: [top.x, top.y].map(Math.round), pole: [scene.left, scene.top, scene.right, scene.bottom].map(Math.round) }); if (b.left < scene.left || b.top < scene.top || b.right > scene.right || b.bottom > scene.bottom) throw new Error(who + ': dymek poza polem stworka ' + say); if (b.bottom > top.y) throw new Error(who + ': dymek nie stoi nad głową ' + say); const share = (top.x - b.left) / b.width; if (share < 0 || share > 1 || Math.abs(share - 0.5) < 0.1) throw new Error(who + ': dymek na środku albo obok głowy (' + share.toFixed(2) + ') ' + say); const ink = inkUnder(who, sceneCanvas(who)); if (ink > 0) throw new Error(who + ': pod dymkiem jest tusz, ' + ink + ' px'); const line = d.querySelector('.speech__line').getBBox(); const tail = b.top + line.y + line.height; if (Math.abs(top.y - tail) > 14) throw new Error(who + ': ogonek kończy się ' + Math.round(top.y - tail) + ' px od głowy ' + say); return who + ': dymek ' + Math.round(b.width) + '×' + Math.round(b.height) + ' px, ' + Math.round(100 * (1 - share)) + '% na prawo od głowy'; };",
+  "steps": [
+    {
+      "label": "host i gość w osobnych ramkach; bez stworka nikt nie może pisać",
+      "viewport": {
+        "width": 1600,
+        "height": 720,
+        "dpr": 1,
+        "mobile": false
+      },
+      "goto": "./",
+      "eval": "(async () => { forgetTab(); addFrame('h1', './', 'left:16px;width:900px;height:640px'); await waitUntil(() => hostDoc()?.querySelector('.start__create'), 'ekranu startowego w ramce hosta'); hostDoc().querySelector('.start__create').click(); await waitUntil(() => hostState() === 'waiting', 'pokoju hosta'); window.roomCode = hostDoc().querySelector('.room__code').textContent; addFrame('g1', './?room=' + roomCode + '&mode=play', 'right:16px;width:640px;height:340px'); await waitUntil(() => guestState() === 'connected' && hostState() === 'connected', 'połączenia gościa'); expect('przyciski', [button('host'), button('guest')], ['brak', 'brak']); return 'pokój ' + roomCode; })()"
+    },
+    {
+      "label": "gość rysuje ludzika, host ożywia: pisać może host, bo ma stery",
+      "pointer": [
+        {
+          "type": "mouse",
+          "frame": "iframe[name=g1]",
+          "target": ".guest__sheet canvas",
+          "path": [
+            [
+              0.5,
+              0.2
+            ],
+            [
+              0.527,
+              0.209
+            ],
+            [
+              0.549,
+              0.235
+            ],
+            [
+              0.565,
+              0.274
+            ],
+            [
+              0.57,
+              0.32
+            ],
+            [
+              0.565,
+              0.366
+            ],
+            [
+              0.549,
+              0.405
+            ],
+            [
+              0.527,
+              0.431
+            ],
+            [
+              0.5,
+              0.44
+            ],
+            [
+              0.473,
+              0.431
+            ],
+            [
+              0.451,
+              0.405
+            ],
+            [
+              0.435,
+              0.366
+            ],
+            [
+              0.43,
+              0.32
+            ],
+            [
+              0.435,
+              0.274
+            ],
+            [
+              0.451,
+              0.235
+            ],
+            [
+              0.473,
+              0.209
+            ],
+            [
+              0.5,
+              0.2
+            ]
+          ],
+          "steps": 2
+        },
+        {
+          "type": "mouse",
+          "frame": "iframe[name=g1]",
+          "target": ".guest__sheet canvas",
+          "path": [
+            [
+              0.5,
+              0.44
+            ],
+            [
+              0.5,
+              0.7
+            ]
+          ],
+          "steps": 8
+        },
+        {
+          "type": "mouse",
+          "frame": "iframe[name=g1]",
+          "target": ".guest__sheet canvas",
+          "path": [
+            [
+              0.5,
+              0.52
+            ],
+            [
+              0.41,
+              0.6
+            ]
+          ],
+          "steps": 6
+        },
+        {
+          "type": "mouse",
+          "frame": "iframe[name=g1]",
+          "target": ".guest__sheet canvas",
+          "path": [
+            [
+              0.5,
+              0.52
+            ],
+            [
+              0.59,
+              0.6
+            ]
+          ],
+          "steps": 6
+        },
+        {
+          "type": "mouse",
+          "frame": "iframe[name=g1]",
+          "target": ".guest__sheet canvas",
+          "path": [
+            [
+              0.5,
+              0.7
+            ],
+            [
+              0.45,
+              0.92
+            ]
+          ],
+          "steps": 6
+        },
+        {
+          "type": "mouse",
+          "frame": "iframe[name=g1]",
+          "target": ".guest__sheet canvas",
+          "path": [
+            [
+              0.5,
+              0.7
+            ],
+            [
+              0.55,
+              0.92
+            ]
+          ],
+          "steps": 6
+        },
+        {
+          "type": "mouse",
+          "frame": "iframe[name=g1]",
+          "target": ".palette__part[data-part=eye-spot]",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        },
+        {
+          "type": "mouse",
+          "frame": "iframe[name=g1]",
+          "target": ".guest__sheet canvas",
+          "path": [
+            [
+              0.48,
+              0.31
+            ]
+          ],
+          "steps": 4
+        },
+        {
+          "type": "mouse",
+          "frame": "iframe[name=g1]",
+          "target": ".guest__sheet canvas",
+          "path": [
+            [
+              0.52,
+              0.31
+            ]
+          ],
+          "steps": 4
+        }
+      ],
+      "eval": "(async () => { await waitUntil(() => !hostDoc().querySelector('.host__animate').disabled, 'czynnego OŻYW', 5000); hostDoc().querySelector('.host__animate').click(); await waitUntil(() => visible(sceneCanvas('guest')), 'lustra u gościa'); await pause(800); expect('przyciski', [button('host'), button('guest')], ['czynny', 'brak']); expect('dymki przed wiadomością', [bubble('host'), bubble('guest')], [null, null]); record(); })()"
+    },
+    {
+      "label": "okienko hosta: fokus w polu, „Send” czynny dopiero z tekstem",
+      "pointer": {
+        "type": "mouse",
+        "frame": "iframe[name=h1]",
+        "target": ".message-open",
+        "path": [
+          [
+            0.5,
+            0.5
+          ]
+        ]
+      },
+      "eval": "(async () => { if (!dialog('host').open) throw new Error('okienko się nie otworzyło'); expect('„Send” bez tekstu', send('host').disabled, true); typeIn('host', '   '); expect('„Send” przy samych spacjach', send('host').disabled, true); field('host').value = ''; typeIn('host', 'Hi!'); expect('„Send” z tekstem', send('host').disabled, false); })()"
+    },
+    {
+      "label": "Enter zaczyna nową linię, a niczego nie wysyła",
+      "key": "Enter",
+      "eval": "(async () => { expect('tekst w polu', field('host').value, 'Hi!\\n'); expect('okienko', dialog('host').open, true); typeIn('host', 'How are <b>you</b>?'); await pause(200); expect('dymki', [bubble('host'), bubble('guest')], [null, null]); })()"
+    },
+    {
+      "label": "„Send”: ten sam dymek u obu, nad głową stworka, lekko z boku",
+      "pointer": {
+        "type": "mouse",
+        "frame": "iframe[name=h1]",
+        "target": ".message__send",
+        "path": [
+          [
+            0.5,
+            0.5
+          ]
+        ]
+      },
+      "eval": "(async () => { expect('okienko po wysłaniu', [dialog('host').open, field('host').value], [false, '']); await waitUntil(() => bubble('host') === 'Hi!' && bubble('guest') === 'Hi!', 'pierwszego dymka u obu', 1500); await pause(400); return aboveHead('host') + '; ' + aboveHead('guest'); })()",
+      "shot": "message-pierwszy"
+    },
+    {
+      "label": "następna linia zastępuje poprzednią, tekst zostaje tekstem, a po ostatniej dymek znika sam",
+      "eval": "(async () => { await waitUntil(() => bubble('host')?.startsWith('How') && bubble('guest')?.startsWith('How'), 'drugiego dymka u obu', 5000); await pause(300); const place = aboveHead('host') + '; ' + aboveHead('guest'); for (const who of ['host', 'guest']) expect('znaczniki w dymku', docOf(who).querySelector('.speech__text').children.length, 0); await waitUntil(() => bubble('host') === null && bubble('guest') === null, 'zniknięcia dymka', 6000); await pause(400); const times = []; for (const who of ['host', 'guest']) { expect('dymki po kolei, ' + who, shows[who].map((s) => s.text), ['Hi!', 'How are <b>you</b>?']); const [first, second] = shows[who]; const lasted = [first.to - first.from, second.to - second.from]; const gap = second.from - first.to; if (lasted.some((ms) => ms < 2800 || ms > 3400) || gap < 100 || gap > 500) throw new Error(who + ': dymki wisiały ' + lasted.map(Math.round) + ' ms z przerwą ' + Math.round(gap) + ' ms'); times.push(who + ' ' + lasted.map(Math.round).join(' + ') + ' ms'); if (!docOf(who).querySelector('.speech__bubble').hidden) throw new Error(who + ': pusty dymek został na stronie'); } return times.join(', ') + '; ' + place; })()"
+    },
+    {
+      "label": "gość rysuje dalej: dymek stoi u góry kartki",
+      "eval": "(async () => { guestDoc().querySelector('.guest__draw').click(); await waitUntil(() => visible(guestDoc().querySelector('.guest__sheet canvas')), 'kartki'); write('host', 'Add a hat, please! And maybe some hair and a tail too?'); await waitUntil(() => bubble('guest'), 'dymka przy kartce', 1500); await pause(300); const stage = guestDoc().querySelector('.guest__stage').getBoundingClientRect(); const b = guestDoc().querySelector('.speech__bubble').getBoundingClientRect(); if (b.top < stage.top || b.top > stage.top + 12 || b.left < stage.left || b.right > stage.right) throw new Error('dymek nie stoi u góry kartki: ' + JSON.stringify(b)); expect('kartka została', visible(guestDoc().querySelector('.guest__sheet canvas')), true); window.sheetInk = inkUnder('guest', guestDoc().querySelector('.guest__sheet canvas')); return aboveHead('host'); })()",
+      "shot": "message-kartka"
+    },
+    {
+      "label": "kreska palcem przez dymek trafia na kartkę",
+      "pointer": [
+        {
+          "type": "mouse",
+          "frame": "iframe[name=g1]",
+          "target": ".palette__part[data-part=body]",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        },
+        {
+          "type": "touch",
+          "frame": "iframe[name=g1]",
+          "target": ".speech__bubble",
+          "path": [
+            [
+              0.2,
+              0.3
+            ],
+            [
+              0.8,
+              0.7
+            ]
+          ],
+          "steps": 8
+        }
+      ],
+      "eval": "(async () => { if (!bubble('guest')) throw new Error('dymek zniknął przed kreską — krok nic nie sprawdził'); const ink = inkUnder('guest', guestDoc().querySelector('.guest__sheet canvas')); if (ink < sheetInk + 100) throw new Error('pod dymkiem nie ma kreski: ' + sheetInk + ' → ' + ink + ' px tuszu'); guestDoc().querySelector('.guest__undo').click(); return 'tusz pod dymkiem ' + sheetInk + ' → ' + ink + ' px'; })()"
+    },
+    {
+      "label": "stery u gościa: teraz pisze gość, a host nie",
+      "eval": "(async () => { hostDoc().querySelector('.host__control-mode[data-steer=guest]').click(); await waitUntil(() => button('guest') === 'czynny', 'przycisku u gościa', 3000); expect('przycisk hosta', button('host'), 'brak'); const handle = guestDoc().querySelector('.guest__drawer-handle').getBoundingClientRect(); const own = guestDoc().querySelector('.message-open').getBoundingClientRect(); if (own.top < handle.bottom + 6 || Math.abs(own.left - handle.left) > 1) throw new Error('„Message” nie stoi pod uchwytem sterów'); return 'przycisk ' + Math.round(own.width) + '×' + Math.round(own.height) + ' px'; })()"
+    },
+    {
+      "label": "okienko na telefonie w poziomie mieści się nad klawiaturą; odebrane stery je zamykają, a tekst czeka",
+      "pointer": {
+        "type": "mouse",
+        "frame": "iframe[name=g1]",
+        "target": ".message-open",
+        "path": [
+          [
+            0.5,
+            0.5
+          ]
+        ]
+      },
+      "eval": "(async () => { const box = dialog('guest').getBoundingClientRect(); if (box.top < 0 || box.bottom > 155 || box.left < 0 || box.right > 640) throw new Error('okienko: ' + JSON.stringify(box)); typeIn('guest', 'Zażółć 👋 gęślą!'); hostDoc().querySelector('.host__control-mode[data-steer=host]').click(); await waitUntil(() => !dialog('guest').open, 'zamknięcia okienka po odebraniu sterów', 2000); expect('przyciski', [button('host'), button('guest')], ['czynny', 'brak']); if (guestDoc().activeElement !== guestDoc().querySelector('.guest__draw')) throw new Error('fokus po zamknięciu: ' + guestDoc().activeElement?.className); hostDoc().querySelector('.host__control-mode[data-steer=guest]').click(); await waitUntil(() => button('guest') === 'czynny', 'przycisku u gościa', 2000); return 'okienko ' + Math.round(box.width) + '×' + Math.round(box.height) + ' px'; })()"
+    },
+    {
+      "label": "gość wysyła palcem: dymek u obu, także nad stworkiem z OŻYW w trakcie",
+      "pointer": [
+        {
+          "type": "mouse",
+          "frame": "iframe[name=g1]",
+          "target": ".message-open",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        },
+        {
+          "type": "mouse",
+          "frame": "iframe[name=g1]",
+          "target": ".message__send",
+          "path": [
+            [
+              0.5,
+              0.5
+            ]
+          ]
+        }
+      ],
+      "eval": "(async () => { const text = 'Zażółć 👋 gęślą!'; await waitUntil(() => bubble('host') === text && bubble('guest') === text, 'dymka od gościa u obu', 6000); hostDoc().querySelector('.host__animate').click(); await pause(900); expect('dymek po OŻYW', [bubble('host'), bubble('guest')], [text, text]); return aboveHead('host') + '; ' + aboveHead('guest'); })()",
+      "shot": "message-od-goscia"
+    },
+    {
+      "label": "gość odchodzi: host ma okienko, ale nie ma do kogo wysłać",
+      "eval": "(async () => { hostDoc().querySelector('.host__control-mode[data-steer=host]').click(); await pause(200); hostDoc().querySelector('.message-open').click(); typeIn('host', 'Turn your phone, please!'); expect('„Send” z gościem', send('host').disabled, false); frame('g1').remove(); await waitUntil(() => send('host').disabled, 'nieczynnego „Send” bez gościa', 15000); expect('okienko zostaje', dialog('host').open, true); })()"
+    },
+    {
+      "label": "Esc zamyka okienko, a przycisk bez gościa jest nieczynny",
+      "key": "Escape",
+      "eval": "(async () => { expect('okienko', dialog('host').open, false); expect('przycisk', button('host'), 'nieczynny'); expect('tekst czeka', field('host').value, 'Turn your phone, please!'); })()"
+    },
+    {
+      "label": "telefon w pionie: dymek u góry, nad prośbą o obrót",
+      "viewport": {
+        "width": 1600,
+        "height": 720,
+        "dpr": 1,
+        "mobile": true
+      },
+      "eval": "(async () => { addFrame('g1', './?room=' + roomCode + '&mode=play', 'right:16px;width:360px;height:640px'); await waitUntil(() => guestState() === 'connected' && button('host') === 'czynny', 'powrotu gościa'); await waitUntil(() => visible(guestDoc().querySelector('.rotate--creature')), 'prośby o obrót'); hostDoc().querySelector('.message-open').click(); send('host').click(); await waitUntil(() => bubble('guest') === 'Turn your phone, please!', 'dymka w pionie', 1500); await pause(300); expect('stworek w pionie', visible(sceneCanvas('guest')), false); const b = guestDoc().querySelector('.speech__bubble').getBoundingClientRect(); const bar = guestDoc().querySelector('.guest__bar').getBoundingClientRect(); const prompt = guestDoc().querySelector('.rotate--creature p').getBoundingClientRect(); if (b.top < bar.bottom || b.bottom > prompt.top || Math.abs(b.left + b.right - 360) > 2) throw new Error('dymek w pionie: ' + JSON.stringify(b)); return 'dymek ' + Math.round(b.width) + '×' + Math.round(b.height) + ' px'; })()",
+      "shot": "message-pion"
+    },
+    {
+      "label": "obrót telefonu w trakcie dymka: dymek przechodzi nad głowę",
+      "eval": "(async () => { frame('g1').style.width = '640px'; frame('g1').style.height = '340px'; await waitUntil(() => visible(sceneCanvas('guest')), 'stworka w poziomie', 2000); await pause(500); expect('dymek', bubble('guest'), 'Turn your phone, please!'); return aboveHead('guest'); })()"
+    }
+  ]
+}

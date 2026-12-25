@@ -1,10 +1,11 @@
 // Poczekalnia Pojedynku (E10-05): widoki hosta i gościa z pokojem, stanem połączenia i tą samą kartką zawodnika z paletą
 // części (E15); rysunku przeciwnika nie widzi żadna strona (D-37). Układ i klasy jak w widokach Zabawy (host.css,
 // guest.css): panel pokoju hosta, pasek gościa, stan i komunikat wyglądają w obu trybach tak samo, a scenariusze czytają
-// je tymi samymi selektorami. Własne są kartka hosta obok panelu i paleta (fight.css).
+// je tymi samymi selektorami. Własne są kartka hosta obok panelu i paleta, na komputerze pod panelem (fight.css).
 
 import { t } from '../i18n/i18n.js';
 import { createFighterSheet } from './fighter-sheet-ui.js';
+import { createFullscreenButton } from './fullscreen-button.js';
 import { createRoomPanel } from './room-ui.js';
 import { createNotice, createStatusIndicator } from './status-ui.js';
 
@@ -87,7 +88,7 @@ export function createLobbyHostView(container, { onFightBot, ...options }) {
       <div class="lobby__tools" role="toolbar" aria-label="${t('guest.tools')}"></div>
     </div>`;
   const notice = createNotice();
-  const roomPanel = createRoomPanel();
+  const roomPanel = createRoomPanel({ whenFree: (change) => fighter.whenFree('fold', change) });
   // Wejście do meczu z botem ma dwa miejsca, a style pokazują jedno: pod pokojem albo — na telefonie w pionie, gdzie panel
   // jest niski i się przewija — obok „Gotowy”.
   const botButtons = ['lobby__bot lobby__bot--panel', 'lobby__bot lobby__bot--tools'].map((className) => {
@@ -100,6 +101,8 @@ export function createLobbyHostView(container, { onFightBot, ...options }) {
   view.querySelector('.host__panel').append(notice.element, roomPanel.element, botButtons[0]);
   const status = createLobbyStatus('host');
   view.querySelector('.host__status').append(status.element);
+  const fullscreen = createFullscreenButton({ className: 'host__fullscreen' });
+  view.querySelector('.host__status').before(fullscreen.element);
   container.append(view);
   const title = view.querySelector('.host__title');
   const fighter = createFighterSheet({
@@ -146,6 +149,8 @@ export function createLobbyHostView(container, { onFightBot, ...options }) {
     showLoadFailed: () =>
       fighter.whenFree('notice', () => notice.show({ title: t('notice.mode-load.title'), text: t('notice.mode-load.text') })),
     destroy() {
+      fullscreen.leave(); // następny ekran zaczyna w zwykłym oknie
+      fullscreen.destroy();
       fighter.destroy();
       roomPanel.destroy();
       view.remove();
@@ -187,6 +192,8 @@ export function createLobbyGuestView(container, { roomCode, ...options }) {
   view.querySelector('.guest__code').textContent = roomCode;
   const status = createLobbyStatus('guest');
   view.querySelector('.guest__status').append(status.element);
+  const fullscreen = createFullscreenButton({ className: 'guest__fullscreen' });
+  view.querySelector('.guest__room').after(fullscreen.element);
   const notice = createNotice();
   notice.element.classList.add('guest__notice');
   view.querySelector('.guest__bar').after(notice.element);
@@ -217,6 +224,8 @@ export function createLobbyGuestView(container, { roomCode, ...options }) {
     showOtherVersion: () =>
       fighter.whenFree('notice', () => notice.show({ title: t('notice.protocol.title'), text: t('notice.protocol.text') })),
     destroy() {
+      fullscreen.leave();
+      fullscreen.destroy();
       fighter.destroy();
       view.remove();
     },

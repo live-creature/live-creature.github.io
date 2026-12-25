@@ -86,6 +86,18 @@ function createFakeClock() {
   return clock;
 }
 
+// Głowa stworka i lustra (K-3 wersja 15): `heads` — kto za nią teraz idzie.
+function createFakeHead() {
+  const heads = new Set();
+  return {
+    heads,
+    followHead(listener) {
+      heads.add(listener);
+      return () => heads.delete(listener);
+    },
+  };
+}
+
 // Atrapa stworka hosta (uchwyt K-3) z zapisem poleceń: zmiana trybu ogłaszana zdarzeniem od razu w setBehavior,
 // a ten sam tryb i tryb, który nie wszedł (`refuse`), zmianą nie są; poza z czasem `time` ustawianym przez test
 // (`brokenPose` — poza, której koder K-2 nie przyjmie); punkt ekranu → jednostki rysunku: połowa pikseli,
@@ -155,6 +167,7 @@ function createFakeCreature(snapshot, refuse) {
       creature.calls.push(['input', name, value]);
       return true;
     },
+    ...createFakeHead(),
   };
   return creature;
 }
@@ -189,6 +202,7 @@ function createFakeMirror(drawing, skeleton) {
       const point = mirror.clientToDrawing(x, y);
       return point && { ...point, reach: 9, seenAt: mirror.poses.at(-1).time };
     },
+    ...createFakeHead(),
   };
   return mirror;
 }
@@ -244,9 +258,10 @@ function createFakeGuestView() {
 
 // Host i gość z sesjami stworka na jednej atrapie sieci i jednym zegarze. `refuse` — tryby, które nie wejdą
 // na kolejnych stworkach; `failCreature`, `failMirror` — błąd, którym fabryka odrzuci następny rysunek;
-// `announced` — ile razy gość oznajmił OŻYW (dźwięk ożywienia, E8-02).
+// `announced` — ile razy gość oznajmił OŻYW (dźwięk ożywienia, E8-02); `bubbles` — wiadomości pokazane w dymku u każdego.
 function setup() {
   const ctx = { refuse: [], failCreature: null, failMirror: null, creatures: [], mirrors: [], announced: 0 };
+  ctx.bubbles = { host: [], guest: [] };
   ctx.clock = createFakeClock();
   ctx.net = createFakeNetwork();
   ctx.hostView = { behaviors: [], controls: [], scales: [] };
@@ -261,6 +276,7 @@ function setup() {
     showBehavior: (name) => ctx.hostView.behaviors.push(name),
     showControl: (control) => ctx.hostView.controls.push(control),
     showScale: (scale) => ctx.hostView.scales.push(scale),
+    showSpeech: (text) => ctx.bubbles.host.push(text),
   });
   ctx.detachHost = ctx.host.attach(ctx.net.host);
   ctx.guestView = createFakeGuestView();
@@ -279,6 +295,7 @@ function setup() {
     announceCreature: () => {
       ctx.announced += 1;
     },
+    showSpeech: (text) => ctx.bubbles.guest.push(text),
   });
   ctx.guestView.session = ctx.guest;
   ctx.detachGuest = ctx.guest.attach(ctx.net.guest);
@@ -647,6 +664,87 @@ test('polecenia gościa przez koder K-2 tylko przy sterach: tryb, szturchnięcie
   assert.equal(ctx.guestView.control, false);
 });
 
+test('wiadomość (E20-09): pisze ten, kto ma stery, a ten sam dymek widać u obu', () => {
+  const ctx = live(setup());
+  assert.equal(ctx.guest.say('Mogę?'), false, 'gość bez sterów');
+  assert.equal(ctx.host.say('Hi!\nHow are you?'), true);
+  ctx.net.deliver();
+  assert.deepEqual(ctx.bubbles, { host: ['Hi!\nHow are you?'], guest: ['Hi!\nHow are you?'] });
+
+  steer(ctx);
+  assert.equal(ctx.host.say('A ja?'), false, 'host po oddaniu sterów');
+  assert.equal(ctx.guest.say('Look at me!'), true);
+  ctx.net.deliver();
+  assert.deepEqual(ctx.bubbles.host.slice(1), ['Look at me!']);
+  assert.deepEqual(ctx.bubbles.guest.slice(1), ['Look at me!']);
+
+  // Wiadomość jest w drodze, gdy host odbiera stery: przepada jak każde polecenie gościa.
+  assert.equal(ctx.guest.say('Za późno'), true);
+  ctx.host.grantControl(false);
+  ctx.net.deliver();
+  assert.equal(ctx.bubbles.host.length, 2);
+  ctx.net.fromGuest({ type: 'say', text: 'bez sterów' });
+  ctx.net.deliver();
+  assert.equal(ctx.bubbles.host.length, 2);
+});
+
+test('wiadomość nie idzie i nie pokazuje się, gdy nie ma jej kto przeczytać, nie ma stworka albo nie ma treści', () => {
+  const ctx = setup();
+  assert.equal(ctx.host.say('Hej'), false, 'bez stworka i gościa');
+  ctx.host.animate(DRAWING);
+  assert.equal(ctx.host.say('Hej'), false, 'bez gościa');
+  ctx.net.connect();
+  assert.equal(ctx.host.say(' \n '), false, 'same odstępy');
+  assert.equal(ctx.host.say('Hej'), true);
+  ctx.net.deliver();
+  ctx.net.cut();
+  assert.equal(ctx.host.say('Jest tam kto?'), false, 'po zerwaniu');
+  assert.equal(ctx.guest.say('Jest tam kto?'), false);
+  assert.deepEqual(ctx.bubbles, { host: ['Hej'], guest: ['Hej'] });
+  assert.equal(ofType(ctx.net.host.sent, 'say').length, 1);
+});
+
+test('gość bez lustra nie pokazuje dymka, a przy kartce po „Rysuj dalej” pokazuje', () => {
+  const ctx = setup();
+  ctx.net.connect();
+  ctx.net.fromHost({ type: 'say', text: 'za wcześnie' });
+  ctx.net.deliver();
+  assert.deepEqual(ctx.bubbles.guest, []);
+  live(ctx);
+  ctx.guestView.drawAgain();
+  ctx.host.say('Add a hat!');
+  ctx.net.deliver();
+  assert.deepEqual(ctx.bubbles.guest, ['Add a hat!']);
+  assert.equal(ctx.guestView.shown, false, 'wiadomość nie zabiera kartki');
+});
+
+test('kto idzie za głową, idzie też za następnym stworkiem i odbudowanym lustrem, a za starymi już nie', () => {
+  const ctx = setup();
+  const hostBubble = () => {};
+  const guestBubble = () => {};
+  const stopHost = ctx.host.followHead(hostBubble); // jeszcze przed stworkiem
+  ctx.guest.followHead(guestBubble);
+  live(ctx);
+  assert.deepEqual([...ctx.creatures[0].heads], [hostBubble]);
+  assert.deepEqual([...ctx.mirrors[0].heads], [guestBubble]);
+  ctx.host.animate(SECOND_DRAWING);
+  ctx.net.deliver();
+  assert.deepEqual([...ctx.creatures[1].heads], [hostBubble]);
+  assert.deepEqual([...ctx.mirrors[1].heads], [guestBubble]);
+  assert.equal(ctx.creatures[0].heads.size + ctx.mirrors[0].heads.size, 0);
+
+  // Następny dymek zastępuje poprzedniego, więc spóźnione wypisanie się tamtego niczego nie zmienia.
+  const next = () => {};
+  const stopNext = ctx.host.followHead(next);
+  stopHost();
+  assert.deepEqual([...ctx.creatures[1].heads], [next]);
+  stopNext();
+  assert.equal(ctx.creatures[1].heads.size, 0);
+  ctx.host.destroy();
+  ctx.guest.destroy();
+  assert.equal(ctx.mirrors[1].heads.size, 0);
+});
+
 test('zerwanie przy sterach u gościa: stery wracają do hosta bez wiadomości, punkt gościa przepada, a po powitaniu gość zaczyna bez sterów', () => {
   const ctx = steer(live(setup()));
   const [creature] = ctx.creatures;
@@ -1000,6 +1098,7 @@ test('destroy: host kończy takt póz, niszczy stworka i odpina sesję; gość n
     ctx.guestView.calls.length,
     ctx.creatures.length,
     ctx.mirrors.length,
+    ctx.bubbles.host.length + ctx.bubbles.guest.length,
   ];
   const before = counts();
   assert.equal(ctx.host.animate(DRAWING), false);
@@ -1016,6 +1115,7 @@ test('destroy: host kończy takt póz, niszczy stworka i odpina sesję; gość n
   ctx.guest.poke(40, 80, 'push');
   ctx.guest.point(40, 80);
   ctx.guest.pointGone();
+  assert.equal(ctx.host.say('Hej') || ctx.guest.say('Hej'), false);
   ctx.net.cut();
   ctx.net.connect();
   ctx.net.deliver();

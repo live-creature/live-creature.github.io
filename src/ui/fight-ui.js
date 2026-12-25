@@ -6,9 +6,11 @@
 // podpina do jego elementów tryb. Zawodnik numer 0 stoi z lewej, więc jego pasek też; „You” jest przy tym, którym steruje
 // ta strona. Style: styles/arena.css.
 
+import { APP_CONFIG } from '../config/app-config.js';
 import { t } from '../i18n/i18n.js';
 import { awaitCloseRequest } from './close-request.js';
 import { createConfirmDialog } from './confirm-dialog.js';
+import { createFullscreenButton } from './fullscreen-button.js';
 import { createLandscape } from './landscape.js';
 import { createMuteButton } from './mute-button.js';
 import { createRotatePrompt } from './rotate-prompt.js';
@@ -33,6 +35,22 @@ function createBar(element) {
     percent = next;
     element.setAttribute('aria-valuenow', String(percent));
   };
+}
+
+/** Znak z kodu klawisza (event.code): „KeyS” to S. */
+const keyName = (code) => code.replace(/^(Key|Digit)/, '');
+
+/**
+ * Przycisk walki. Na komputerze stoi na nim klawisz i to, co z nim zrobić, bo prawa ręka trzyma wtedy mysz, a w trakcie
+ * walki nie ma czasu szukać instrukcji; na telefonie sama nazwa — tam działanie jest pod kciukiem.
+ */
+function padButton(name, label, key = null, hint = '') {
+  const kind = `type="button" class="pad__button pad__button--${name}"`;
+  if (key === null) return `<button ${kind}>${label}</button>`;
+  return `
+        <button ${kind} aria-keyshortcuts="${keyName(key)}">
+          <kbd class="pad__key" aria-hidden="true">${keyName(key)}</kbd><span>${label} <small>${hint}</small></span>
+        </button>`;
 }
 
 const bar = (className, label) =>
@@ -86,15 +104,16 @@ export function createFightView(container, { player, foe, arena, winsNeeded, cha
         ${bar('fight__bar--life', t(index === player ? 'fight.yourLife' : 'fight.foeLife'))}
         ${index === player ? bar('fight__bar--energy', t('fight.energy')) : ''}
       </div>`;
+  const keys = touch ? null : APP_CONFIG.fightKeys;
   // Napisy ze słownika (D-33) to czysty tekst bez znaczników, więc wolno je wpisać w szablon.
   view.innerHTML = `
     <div class="fight__scene" role="img" aria-label="${t('fight.arena')}"></div>
     <div class="pad ${touch ? 'pad--touch' : 'pad--mouse'}">
       <div class="pad__stick" role="img" aria-label="${t('fight.stick')}"><div class="pad__base"><div class="pad__knob"></div></div></div>
       <div class="pad__buttons">
-        <button type="button" class="pad__button pad__button--guard">${t('fight.guard')}</button>
-        <button type="button" class="pad__button pad__button--dash">${t('fight.dash')}</button>
-        <button type="button" class="pad__button pad__button--jump">${t('fight.jump')}</button>
+        ${padButton('dash', t('fight.dash'), keys?.dash, t('fight.dashHint'))}
+        ${padButton('guard', t('fight.guard'), keys?.guard, t('fight.guardHint'))}
+        ${padButton('jump', t('fight.jump'))}
       </div>
     </div>
     <div class="fight__hud">
@@ -119,15 +138,20 @@ export function createFightView(container, { player, foe, arena, winsNeeded, cha
   panels.forEach((panel, index) => panel.style.setProperty('--player', colors[index]));
   const showLives = panels.map((panel) => createBar(panel.querySelector('.fight__bar--life')));
   const showEnergy = createBar(find('.fight__bar--energy'));
-  const [guardButton, dashButton, jumpButton] = view.querySelectorAll('.pad__button');
+  const [dashButton, guardButton, jumpButton] = view.querySelectorAll('.pad__button');
   find('.pad').style.setProperty('--charge-s', `${chargeS}s`);
   find('.pad').style.setProperty('--player', colors[player]); // ładowany przycisk wypełnia się kolorem gracza
   const message = find('.fight__message');
   const over = find('.fight__over');
   const again = find('.fight__again');
 
+  // Na komputerze pełny ekran włącza przycisk pod wyciszeniem (E20-05), a na telefonie walka wchodzi na niego sama.
   const mute = canMute ? createMuteButton({ className: 'fight__tool', onToggle: onMute }) : null;
-  if (mute) find('.fight__hud').append(mute.element);
+  const fullscreen = touch ? null : createFullscreenButton({ className: 'fight__tool' });
+  const tools = document.createElement('div');
+  tools.className = 'fight__tools';
+  tools.append(...[mute, fullscreen].filter(Boolean).map(({ element }) => element));
+  find('.fight__hud').append(tools);
   const landscape = createLandscape();
   if (touch) {
     const leave = document.createElement('button');
@@ -253,6 +277,7 @@ export function createFightView(container, { player, foe, arena, winsNeeded, cha
       stopAwaiting();
       dialog.destroy();
       mute?.destroy();
+      fullscreen?.destroy(); // włączony przez gracza zostaje także w poczekalni
       landscape.release();
       view.remove();
     },

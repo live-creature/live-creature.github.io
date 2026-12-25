@@ -1,5 +1,6 @@
 // Panel pokoju hosta: kod, kod QR i link z przyciskiem kopiowania. Kod i link podaje app.js z sesji sieci;
-// panel je pokazuje, rysuje z linku QR (qr-code.js) i kopiuje link do schowka.
+// panel je pokazuje, rysuje z linku QR (qr-code.js) i kopiuje link do schowka. Kto już podał kod, zwija QR i link (E20-05):
+// zostaje sam kod w jednym rzędzie, a miejsce po nich bierze kartka obok (układ: host.css, fight.css, klasa room--folded).
 
 import { APP_CONFIG } from '../config/app-config.js';
 import { t } from '../i18n/i18n.js';
@@ -35,13 +36,16 @@ export function isLocalOnlyUrl(href) {
 }
 
 /**
+ * @param {{ whenFree?: (change: () => void) => void }} [options] whenFree — robi zmianę wysokości panelu wtedy, kiedy widok
+ *   na to pozwala: w trakcie kreski kartka nie może uciec spod palca; domyślnie od razu
  * @returns {{
  *   element: HTMLElement,
  *   setRoom: (room: { code: string, link: string } | null) => void,
  *   destroy: () => void,
- * }} setRoom — istniejący pokój (kod i link dla gościa) albo null, gdy pokoju nie ma
+ * }} setRoom — istniejący pokój (kod i link dla gościa) albo null, gdy pokoju nie ma; nowy pokój pokazuje się rozwinięty,
+ *   bo jego kod trzeba dopiero podać
  */
-export function createRoomPanel() {
+export function createRoomPanel({ whenFree = (change) => change() } = {}) {
   const element = document.createElement('section');
   element.className = 'room';
   element.setAttribute('aria-label', t('room.label'));
@@ -50,6 +54,13 @@ export function createRoomPanel() {
       <div class="room__code-block">
         <p class="room__label"></p>
         <p class="room__code room__code--empty"></p>
+        <button type="button" class="button button--small room__fold" disabled>
+          <svg class="room__chevron" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
+            stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M6 15l6-6 6 6" />
+          </svg>
+          <span class="room__fold-text"></span>
+        </button>
       </div>
       <div class="room__qr" role="img"><span>QR</span></div>
     </div>
@@ -67,6 +78,8 @@ export function createRoomPanel() {
   const localNote = element.querySelector('.room__local-note');
   const announce = element.querySelector('.room__announce');
   const qrBox = element.querySelector('.room__qr');
+  const foldButton = element.querySelector('.room__fold');
+  const foldText = element.querySelector('.room__fold-text');
   // Napisy ze słownika (D-33) — jako tekst i atrybuty, nie jako HTML.
   element.querySelector('.room__label').textContent = t('room.codeLabel');
   codeElement.replaceChildren(...emptyCode());
@@ -152,6 +165,17 @@ export function createRoomPanel() {
     showCopyResult(copied);
   }
 
+  // Napis mówi, co zrobi kliknięcie, więc stan nie potrzebuje osobnego atrybutu.
+  let folded = false;
+  function setFolded(next) {
+    folded = next;
+    element.classList.toggle('room--folded', folded);
+    foldText.textContent = t(folded ? 'room.showQr' : 'room.hideQr');
+  }
+  const toggleFold = () => whenFree(() => setFolded(!folded));
+  foldButton.addEventListener('click', toggleFold);
+  setFolded(false);
+
   // Kliknięcie w pole zaznacza cały link — do skopiowania ręcznego wystarczy wtedy skrót.
   const selectLink = () => linkInput.select();
   linkInput.addEventListener('focus', selectLink);
@@ -171,6 +195,8 @@ export function createRoomPanel() {
     else codeElement.replaceChildren(...emptyCode());
     linkInput.value = room?.link ?? '';
     copyButton.disabled = !room;
+    foldButton.disabled = !room;
+    setFolded(false);
     localNote.hidden = !room || !isLocalOnlyUrl(room.link);
     resetCopyFeedback();
     showQrPlaceholder();
@@ -185,6 +211,7 @@ export function createRoomPanel() {
       qrRequest += 1;
       linkInput.removeEventListener('focus', selectLink);
       copyButton.removeEventListener('click', copyLink);
+      foldButton.removeEventListener('click', toggleFold);
       element.remove();
     },
   };

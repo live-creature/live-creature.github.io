@@ -54,13 +54,13 @@ function fakeContext() {
   return ctx;
 }
 
-test('rysowanie: kolory części, blado i linią przerywaną (oczy ciągłą), wybrana część wyraźniej, a kontekst wraca do stanu sprzed', () => {
+test('rysowanie: kolory części, blado i linią przerywaną (oczy i włosy ciągłą), wybrana część wyraźniej, a kontekst wraca do stanu sprzed', () => {
   const alphas = (chosen) => {
     const ctx = fakeContext();
     drawFighterGuide(ctx, { width: 300, height: 500 }, { colors: COLORS, chosen });
     assert.deepEqual(ctx.drawn.map(({ color }) => color), FIGHTER_GUIDE.strokes.map(({ role }) => COLORS[role]));
     assert.ok(ctx.drawn.every(({ alpha }) => alpha > 0 && alpha < 1), 'pełne krycie ma tylko kreska gracza');
-    assert.deepEqual(ctx.drawn.map(({ dashed }) => dashed), FIGHTER_GUIDE.strokes.map(({ role }) => role !== 'eye'));
+    assert.deepEqual(ctx.drawn.map(({ dashed }) => dashed), FIGHTER_GUIDE.strokes.map(({ role }) => role !== 'eye' && role !== 'detail'));
     assert.equal(ctx.state().globalAlpha, 1);
     assert.deepEqual(ctx.state().dash, []);
     return ctx.drawn.map(({ alpha }) => alpha);

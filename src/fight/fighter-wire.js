@@ -23,6 +23,10 @@ const PLACE = 100_000;
 const MASS = 1000;
 const round = (value, scale) => Math.round(value * scale) / scale;
 const roundPins = (pins) => pins.map((value, i) => round(value, i % 2 === 0 ? PLACE : LENGTH));
+const packDetail = ({ lineWidth, pins, along }) => [
+  round(lineWidth, LENGTH),
+  ...along.flatMap((value, i) => [round(pins[2 * i], PLACE), round(pins[2 * i + 1], LENGTH), round(value, LENGTH)]),
+];
 
 const DRAWN_ROLES = Object.freeze(['spine', 'head', 'arm', 'leg']); // ogon i skrzydła ma tylko gotowy zawodnik
 const MIN_NODES = 3; // jak w K-5
@@ -39,8 +43,9 @@ const MAX_EYES = APP_CONFIG.drawing.maxStrokes;
  * @typedef {{ strokeIndex: number, s: number, d: number, radius: number, pupils: number[], inner: number,
  *   pupilRadius: number }} WireEye oko części: pola jak w K-5, bez miejsca w pozie z rysunku
  * @typedef {{ role: string, parent: number | null, joint: { s: number, d: number } | null, nodes: number[],
- *   masses: number[], radii: number[], strokes: number[][], eyes: WireEye[] }} WireChain
- *   część zawodnika; strokes — kreski [grubość, s0, d0, s1, d1, …]
+ *   masses: number[], radii: number[], strokes: number[][], details?: number[][], eyes: WireEye[] }} WireChain
+ *   część zawodnika; strokes — kreski [grubość, s0, d0, s1, d1, …]; details — ozdoby [grubość, s0, d0, along0, s1, …]:
+ *   starsza strona ich nie wysyła, a odebrane pomija
  * @typedef {{ name: string } | { size: number, facing: 1 | -1, chains: WireChain[] }} WireFighter
  *   zawodnik w wiadomości: nazwa gotowego albo opis narysowanego, w jednostkach areny
  */
@@ -55,7 +60,7 @@ export function packFighter({ name, size, facing, chains }) {
   return {
     size: round(size, LENGTH),
     facing,
-    chains: chains.map(({ role, parent, joint, nodes, masses, radii, strokes, eyes }) => ({
+    chains: chains.map(({ role, parent, joint, nodes, masses, radii, strokes, details, eyes }) => ({
       role,
       parent,
       joint: joint && { s: round(joint.s, PLACE), d: round(joint.d, LENGTH) },
@@ -63,6 +68,7 @@ export function packFighter({ name, size, facing, chains }) {
       masses: masses.map((value) => round(value, MASS)),
       radii: radii.map((value) => round(value, LENGTH)),
       strokes: strokes.map(({ lineWidth, pins }) => [round(lineWidth, LENGTH), ...roundPins(pins)]),
+      details: details.map(packDetail),
       eyes: eyes.map(({ strokeIndex, s, d, radius, pupils, inner, pupilRadius }) => ({
         strokeIndex,
         s: round(s, PLACE),
@@ -91,11 +97,17 @@ export function unpackFighter(wire, config = FIGHT_CONFIG) {
 
   let id = 0;
   const strikes = strikingParts(wire.chains, wire.facing);
-  const chains = wire.chains.map(({ role, parent, joint, nodes, masses, radii, strokes: lines, eyes: looks }, index) => {
+  const chains = wire.chains.map((chain, index) => {
+    const { role, parent, joint, nodes, masses, radii, strokes: lines, details: worn = [], eyes: looks } = chain;
     const axis = frameOf(nodes, looks);
     const pinned = lines.map(([lineWidth, ...pins]) => ({ id: (id += 1), lineWidth, points: pins, pins }));
-    const skin = createSkin({ spine: nodes, axis, strokes: pinned });
+    const details = worn.map(([lineWidth, ...marks]) => {
+      const pins = marks.filter((_, i) => i % 3 < 2);
+      return { id: (id += 1), lineWidth, points: pins, pins, along: marks.filter((_, i) => i % 3 === 2) };
+    });
+    const skin = createSkin({ spine: nodes, axis, strokes: [...pinned, ...details] });
     skin.pose(); // punkty kresek w pozie z rysunku wynikają z przypięć
+    const placed = (stroke, i) => ({ ...stroke, points: Array.from(skin.strokes[i].points) });
     return {
       role,
       parent,
@@ -103,7 +115,8 @@ export function unpackFighter(wire, config = FIGHT_CONFIG) {
       strikes: strikes[index],
       nodes: [...nodes],
       axis,
-      strokes: pinned.map((stroke, i) => ({ ...stroke, points: Array.from(skin.strokes[i].points) })),
+      strokes: pinned.map(placed),
+      details: details.map((detail, i) => placed(detail, pinned.length + i)),
       masses: [...masses],
       radii: [...radii],
       eyes: looks.map(({ strokeIndex, s, d, radius, pupils, inner, pupilRadius }) => {
@@ -133,14 +146,15 @@ function isList(value, min, max, check) {
 function isDrawn({ size, facing, chains }, { parts, skeleton }) {
   if (!isSize(size) || (facing !== 1 && facing !== -1)) return false;
   if (!isList(chains, 1, parts.maxParts + 1, (chain, index) => isChain(chain, index, skeleton.maxNodes))) return false;
-  const numbers = chains.reduce((sum, { strokes }) => strokes.reduce((part, stroke) => part + stroke.length - 1, sum), 0);
-  return numbers <= 2 * MAX_POINTS;
+  const countOf = (lines, size) => lines.reduce((sum, line) => sum + (line.length - 1) / size, 0);
+  const points = chains.reduce((sum, { strokes, details = [] }) => sum + countOf(strokes, 2) + countOf(details, 3), 0);
+  return points <= MAX_POINTS;
 }
 
 /** Kręgosłup jest pierwszy i jedyny, a każda następna część wyrasta z wcześniejszej (K-5). */
 function isChain(chain, index, maxNodes) {
   if (!isObject(chain)) return false;
-  const { role, parent, joint, nodes, masses, radii, strokes, eyes } = chain;
+  const { role, parent, joint, nodes, masses, radii, strokes, details = [], eyes } = chain;
   if (!DRAWN_ROLES.includes(role) || (role === 'spine') !== (index === 0)) return false;
   const isRoot = parent === null && joint === null;
   const isJoined = Number.isInteger(parent) && parent >= 0 && parent < index && isObject(joint) && isIn(joint.s, 0, 1) && isLength(joint.d);
@@ -150,15 +164,16 @@ function isChain(chain, index, maxNodes) {
   return (
     isList(masses, count, count, (value) => isIn(value, MIN_MASS, MAX_MASS)) &&
     isList(radii, count, count, isSize) &&
-    isList(strokes, 0, MAX_POINTS, isStroke) &&
+    isList(strokes, 0, MAX_POINTS, (stroke) => isInkLine(stroke, 2)) &&
+    isList(details, 0, MAX_POINTS, (detail) => isInkLine(detail, 3)) &&
     isList(eyes, 0, MAX_EYES, (eye) => isEye(eye, strokes.length))
   );
 }
 
-/** Grubość i co najmniej jedno przypięcie. */
-function isStroke(stroke) {
-  const isNumber = (value, i) => (i === 0 ? isSize(value) : i % 2 === 1 ? isIn(value, 0, 1) : isLength(value));
-  return isList(stroke, 3, 2 * MAX_POINTS + 1, isNumber) && stroke.length % 2 === 1;
+/** Grubość i co najmniej jedno przypięcie z tylu liczb: miejsce na łańcuchu, a za nim odsunięcia. */
+function isInkLine(line, size) {
+  const isNumber = (value, i) => (i === 0 ? isSize(value) : i % size === 1 ? isIn(value, 0, 1) : isLength(value));
+  return isList(line, 1 + size, 1 + size * MAX_POINTS, isNumber) && line.length % size === 1;
 }
 
 /** Oko: gotowe (−1) albo kreska tej samej części; źrenice też są jej kreskami. */

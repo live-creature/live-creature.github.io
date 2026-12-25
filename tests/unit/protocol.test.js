@@ -84,6 +84,7 @@ const FIGHTER = {
       masses: [1, 1, 1],
       radii: [3, 20, 3],
       strokes: [[2.19, 0, 0, 0.5, 20.4, 1, 0], [2.19, 0.5, 5]],
+      details: [[2.19, 1, 0, 14.5, 1, -3.2, 28]], // kręgosłup wyżej bez tego pola: host sprzed ozdób (E20-06)
       eyes: [
         { strokeIndex: 1, s: 0.5, d: 5, radius: 1.1, pupils: [], inner: 0, pupilRadius: 0 },
         { strokeIndex: -1, s: 0.5, d: -5, radius: 6, pupils: [], inner: 0, pupilRadius: 0 },
@@ -145,6 +146,9 @@ const SAMPLES = [
   ['guest', { type: 'poke', guestId: GUEST_ID, x: 500, y: 400, mode: 'spring', reach: 0, seenAt: 0 }],
   ['guest', { type: 'point', guestId: GUEST_ID, x: 512.3, y: -40 }],
   ['guest', { type: 'point', guestId: GUEST_ID }], // palec zszedł z lustra
+  // Wiadomość w dymku (E20-09): w obie strony, w każdym piśmie.
+  ['host', { type: 'say', guestId: GUEST_ID, text: 'Hi!\nHow are you?' }],
+  ['guest', { type: 'say', guestId: GUEST_ID, text: 'Zażółć gęślą jaźń \\u0041 "—" مرحبا 🎉' }],
   // Poczekalnia Pojedynku (E15-05): gotowość w obie strony i odmowa hosta.
   ['guest', { type: 'ready', guestId: GUEST_ID, ready: true }],
   ['guest', { type: 'ready', guestId: GUEST_ID, ready: true, fighter: 'panda' }],
@@ -214,12 +218,12 @@ test('każdy typ wiadomości przechodzi przez ramkę bez zmian, z wersją protok
 
 test('nadawca wiadomości dobrze zbudowanej, ale nie swojej, nie jest przyjmowany', () => {
   for (const [sender, message] of SAMPLES) {
-    if (['bye', 'ping', 'pong', 'ready'].includes(message.type)) continue;
+    if (['bye', 'ping', 'pong', 'ready', 'say'].includes(message.type)) continue;
     const other = sender === 'guest' ? 'host' : 'guest';
     const result = createMessageDecoder({ sender: other }).decode(encodeMessage(message)[0]);
     assert.equal(result.error, 'wrong-direction', message.type);
   }
-  // Statusy, pożegnanie i gotowość wolno wysłać obu stronom.
+  // Statusy, pożegnanie, gotowość i wiadomość wolno wysłać obu stronom.
   for (const sender of ['guest', 'host']) {
     const result = createMessageDecoder({ sender }).decode(encodeMessage({ type: 'ping', guestId: GUEST_ID, seq: 7 })[0]);
     assert.equal(result.status, 'message');
@@ -468,6 +472,22 @@ test('stery gościa z sieci (E6-07): polecenia sprawdzone co do pola, a punkt pa
   assert.ok(text.length < 120, `punkt: ${text.length} B`);
 });
 
+test('wiadomość z sieci (E20-09): dekoder sam ją czyści, a pustą i za długą odrzuca; ramka zostaje w ASCII i w limicie', () => {
+  const { maxLength } = APP_CONFIG.speech;
+  const say = (text) => guestSide().decode(frame({ type: 'say', text }));
+  assert.equal(say('  a\u0000b \r\n\n \u202ec ').message.text, 'ab\nc');
+  assert.equal(say('<img src=x onerror=alert(1)>').message.text, '<img src=x onerror=alert(1)>', 'tekst zostaje tekstem');
+  for (const bad of ['', ' \n ', 'a'.repeat(maxLength + 1), null, 5, ['Hi'], undefined]) {
+    assert.equal(say(bad).detail, 'say — text: nieprawidłowa wiadomość', JSON.stringify(bad));
+    assert.throws(() => encodeMessage({ type: 'say', guestId: GUEST_ID, text: bad }), TypeError);
+  }
+  // Rozmiar ramki liczy się w znakach, więc musi to być też liczba bajtów (§3.4, K-2).
+  const frames = encodeMessage({ type: 'say', guestId: 'z'.repeat(32), text: '🎉'.repeat(maxLength / 2) });
+  assert.equal(frames.length, 1);
+  assert.match(frames[0], /^[\x20-\x7e]+$/);
+  assert.ok(frames[0].length < maxFrameBytes);
+});
+
 test('walka z sieci (E17-01): zagnieżdżone pola sprawdzone co do wartości, bez wyjątku', () => {
   const decoder = { host: guestSide(), guest: hostSide() };
   const fighter = (change) => {
@@ -506,6 +526,8 @@ test('walka z sieci (E17-01): zagnieżdżone pola sprawdzone co do wartości, be
     'węzeł null': fighter((value) => (value.chains[0].nodes[1] = null)),
     'masa zero': fighter((value) => (value.chains[0].masses[0] = 0)),
     'kreska z samej grubości': fighter((value) => (value.chains[0].strokes = [[2]])),
+    'ozdoba bez przesunięcia': fighter((value) => (value.chains[1].details = [[2, 0.5, 1]])),
+    'ozdoby null': fighter((value) => (value.chains[1].details = null)),
     'oko bez promienia': fighter((value) => delete value.chains[1].eyes[0].radius),
     'poza jednego': pose((value) => value.fighters.pop()),
     'strona zero': pose((value) => (value.fighters[0].side = 0)),

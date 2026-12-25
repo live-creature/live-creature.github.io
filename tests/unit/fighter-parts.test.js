@@ -20,6 +20,13 @@ const ofRole = (result, role) => result.parts.filter((part) => part.role === rol
 const TORSO = [['spine', line(500, 345, 500, 760)], ['head', oval(500, 260, 85)]];
 const withBody = (...strokes) => findParts(drawingOf(...TORSO, ...strokes));
 
+// Ozdoby (E20-06): patyczak z ręką i nogą, a kreski ozdób mają numery od 4.
+const LIMBS = [['arm', line(500, 430, 330, 600)], ['leg', line(500, 760, 400, 1120)]];
+const dressed = (...lines) => withBody(...LIMBS, ...lines.map((points) => ['detail', points]));
+/** Rola części, z którą porusza się każda ozdoba, według numeru kreski. */
+const wearers = ({ parts }) =>
+  Object.fromEntries(parts.flatMap(({ role, details }) => details.map(({ strokeIndex }) => [strokeIndex, role])));
+
 test('rysunki testowe: każda postać ma tyle części, ile narysował gracz', () => {
   const expected = {
     stickman: '1 spine, 1 head, 2 arm, 2 leg',
@@ -364,14 +371,27 @@ test('wynik nie zależy od kolejności kresek', () => {
     const result = findParts(drawing);
     const ids = (indexes) => indexes.map((index) => drawing.strokes[index].id).sort((a, b) => a - b);
     return {
-      parts: result.parts.map((part) => [part.role, part.parent, ids(strokesOf(part))]),
+      parts: result.parts.map((part) => [part.role, part.parent, ids(strokesOf(part)), ids(part.details.map((one) => one.strokeIndex))]),
       eyes: result.eyes.map((eye) => [drawing.strokes[eye.strokeIndex].id, eye.part]).sort((a, b) => a[0] - b[0]),
       problems: result.problems.map(({ strokes = [], ...problem }) => ({ ...problem, strokes: ids(strokes) })),
     };
   };
   let seed = 5;
   const random = () => ((seed = (seed * 48271) % 2147483647) / 2147483647);
-  for (const [name, drawing] of Object.entries(FIGHTER_DRAWINGS)) {
+  // Włosy sięgające ręki, kapelusz z pomponem, miecz w dłoni, „tułów” na nodze, aureola i wstążka od kapelusza do miecza.
+  const decorated = drawingOf(
+    ...TORSO,
+    ...LIMBS,
+    ['detail', line(430, 215, 360, 400, 350, 585)],
+    ['detail', oval(500, 180, 130, 25)],
+    ['detail', line(440, 160, 500, 60, 560, 160)],
+    ['detail', oval(500, 45, 15)],
+    ['detail', line(330, 600, 200, 420)],
+    ['body', line(440, 980, 380, 960)],
+    ['detail', oval(500, -60, 60, 15)],
+    ['detail', line(366, 190, 205, 415)],
+  );
+  for (const [name, drawing] of Object.entries({ ...FIGHTER_DRAWINGS, decorated })) {
     const expected = shape(drawing);
     for (let round = 0; round < 6; round += 1) {
       const strokes = drawing.strokes.map((stroke) => [random(), stroke]).sort((a, b) => a[0] - b[0]).map(([, stroke]) => stroke);
@@ -425,7 +445,7 @@ test('dziwne dane: kropki, powtórzone punkty i największy rysunek K-1 nie daj�
 
   let seed = 3;
   const random = () => ((seed = (seed * 48271) % 2147483647) / 2147483647);
-  const roles = ['spine', 'head', 'arm', 'leg', 'eye'];
+  const roles = ['spine', 'head', 'arm', 'leg', 'eye', 'detail'];
   const strokes = Array.from({ length: 1000 }, (_, i) => {
     let [x, y] = [random() * 1000, random() * 1400];
     const points = [];
@@ -442,4 +462,92 @@ test('dziwne dane: kropki, powtórzone punkty i największy rysunek K-1 nie daj�
   assert.ok(result.parts.length > 0 && result.parts.length <= FIGHT_CONFIG.parts.maxParts + 1);
   for (const eye of result.eyes) for (const value of [eye.x, eye.y, eye.radius, eye.inner]) assert.ok(Number.isFinite(value));
   assert.ok(took < 5000, `${took.toFixed(0)} ms`);
+});
+
+test('ozdoby (E20-06) nic nie zmieniają: te same części, oczy, wielkość i powody odmowy, choćby były ogromne albo daleko', () => {
+  const extras = [line(500, 178, 500, 90), line(330, 600, 150, 300), oval(500, 600, 480, 600), [980, 20], line(20, 1390, 980, 1390)];
+  for (const [name, drawing] of Object.entries({ ...FIGHTER_DRAWINGS, empty: drawingOf() })) {
+    const details = extras.map((points, i) => ({ id: 900 + i, points, lineWidth: 40, role: 'detail' }));
+    const { parts, ...rest } = findParts({ ...drawing, strokes: [...drawing.strokes, ...details] });
+    const { parts: bare, ...restOfBare } = findParts(drawing);
+    assert.deepEqual(rest, restOfBare, name);
+    assert.deepEqual(parts.map((part) => ({ ...part, details: [] })), bare, name);
+    assert.equal(parts.flatMap((part) => part.details).length, name === 'empty' ? 0 : extras.length, `${name}: ozdoba zgubiona`);
+  }
+});
+
+test('ozdoba porusza się z częścią, której dotyka: decyduje koniec kreski, a głowa jest przed resztą', () => {
+  const cases = {
+    'włosy': [line(500, 178, 500, 90), 'head'],
+    'włosy rysowane do głowy': [line(500, 90, 500, 178), 'head'],
+    'długie włosy sięgające dłoni': [line(430, 215, 360, 400, 335, 590), 'head'],
+    'te same włosy od dłoni': [line(335, 590, 360, 400, 430, 215), 'head'],
+    'nos': [line(495, 265, 512, 278), 'head'],
+    'rondo kapelusza: końce w powietrzu': [line(350, 180, 650, 180), 'head'],
+    'miecz': [line(330, 600, 200, 420), 'arm'],
+    'miecz rysowany od czubka': [line(200, 420, 330, 600), 'arm'],
+    'miecz na tle nogi': [line(330, 600, 480, 900), 'arm'],
+    'pas': [line(420, 650, 580, 650), 'spine'],
+    'ogon z biodra': [line(500, 755, 640, 860, 700, 760), 'spine'],
+    'ostroga': [line(400, 1120, 330, 1080), 'leg'],
+    'kropka na stopie': [[402, 1118], 'leg'],
+    'aureola': [oval(500, 90, 60, 15), 'head'],
+    'mucha obok nogi': [[250, 1000], 'leg'],
+  };
+  for (const [name, [points, role]] of Object.entries(cases)) {
+    const result = dressed(points);
+    assert.deepEqual(result.problems, [], name);
+    assert.deepEqual(wearers(result), { 4: role }, name);
+    const [{ points: own, hold }] = result.parts.flatMap((part) => part.details);
+    assert.deepEqual(own, points, `${name}: cała kreska`);
+    assert.ok(hold.every(Number.isFinite), name);
+  }
+  // Guzik na brzuchu leży w tułowiu, choć do nogi ma bliżej niż do kręgosłupa i obrysu.
+  const belly = findParts(
+    drawingOf(...TORSO, ['body', oval(500, 560, 200, 220)], ['leg', line(400, 760, 380, 1120)], ['detail', [420, 690]]),
+  );
+  assert.deepEqual(wearers(belly), { 4: 'spine' });
+});
+
+test('ozdoba na ozdobie porusza się razem z nią, a bez postaci pod spodem nie ma kto jej nosić', () => {
+  const hat = [line(400, 170, 600, 170), line(440, 160, 440, 60, 560, 60, 560, 160), oval(500, 40, 18)];
+  assert.deepEqual(wearers(dressed(...hat)), { 4: 'head', 5: 'head', 6: 'head' }, 'rondo, główka i pompon');
+  // Chorągiewka na mieczu wisi bliżej głowy niż dłoni.
+  assert.deepEqual(wearers(dressed(line(330, 600, 250, 250), line(250, 250, 330, 290, 255, 330))), { 4: 'arm', 5: 'arm' });
+  assert.deepEqual(wearers(findParts(drawingOf(['detail', line(500, 178, 500, 90)]))), {});
+  assert.deepEqual(wearers(findParts(drawingOf(['head', oval(500, 260, 85)], ['detail', line(500, 178, 500, 90)]))), {}, 'bez kręgosłupa');
+});
+
+test('tułów na głowie, ręce albo nodze to jej ozdoba, a nie oderwany tułów; obok postaci nadal jest oderwany', () => {
+  const lines = [line(500, 178, 500, 90), line(520, 178, 560, 95), line(400, 530, 350, 470), line(440, 980, 380, 960)];
+  const result = withBody(...LIMBS, ...lines.map((points) => ['body', points]));
+  assert.deepEqual(result, dressed(...lines));
+  assert.deepEqual(wearers(result), { 4: 'head', 5: 'head', 6: 'arm', 7: 'leg' });
+  assert.deepEqual(result.parts[0].carried, []);
+
+  const beside = withBody(...LIMBS, ['body', lines[0]], ['body', oval(800, 300, 50)]);
+  assert.deepEqual(beside.problems, [{ type: 'detached', part: 'body', strokes: [5] }]);
+  assert.deepEqual(wearers(beside), { 4: 'head' });
+  // Drugi kręgosłup na głowie to nadal powód odmowy: rola zmienia, jak postać się zgina.
+  const spine = withBody(...LIMBS, ['spine', lines[0]]);
+  assert.deepEqual(spine.problems, [{ type: 'detached', part: 'spine', strokes: [4] }]);
+});
+
+test('oko na ozdobie porusza się z tym, kto ją nosi, ale część, której oko dotyka, jest ważniejsza', () => {
+  const eyes = [['eye', oval(500, 76, 14)], ['eye-spot', [180, 400]], ['eye', oval(330, 600, 12)]];
+  const { problems, eyes: found, parts } = findParts(
+    drawingOf(...TORSO, ...LIMBS, ['detail', line(500, 178, 500, 90)], ['detail', line(420, 650, 300, 600, 195, 415)], ...eyes),
+  );
+  assert.deepEqual(problems, []);
+  assert.deepEqual(found.map((eye) => parts[eye.part].role), ['head', 'arm', 'arm']);
+});
+
+test('ozdoba części ponad limitem porusza się z tą, która niesie jej tusz', () => {
+  const config = { ...FIGHT_CONFIG, parts: { ...FIGHT_CONFIG.parts, maxParts: 3 } };
+  const { fourArmsFourLegs } = FIGHTER_DRAWINGS;
+  const ring = { id: 99, points: [250, 300], lineWidth: 9.5, role: 'detail' };
+  const drawing = { ...fourArmsFourLegs, strokes: [...fourArmsFourLegs.strokes, ring] };
+  const index = fourArmsFourLegs.strokes.length;
+  assert.deepEqual(wearers(findParts(drawing)), { [index]: 'arm' });
+  assert.deepEqual(wearers(findParts(drawing, config)), { [index]: 'spine' });
 });

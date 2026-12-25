@@ -1,15 +1,47 @@
-// Sesja stworka (E7-00): reguły, według których host dzieli się stworkiem z gościem — co i kiedy wysłać
-// (K-2 `creature`, `pose`, `control`), polecenia gościa ze sterami (D-21), pompa punktu palca gościa oraz stery
-// przy zerwaniu i powitaniu. Bez DOM i bez efektów ubocznych przy imporcie (§4.1): stworka i lustro tworzą
-// fabryki, a zegar i widok podaje tryb Zabawy (modes/play-mode.js) (w testach — atrapy). Silnika moduł nie importuje — dostaje jego
-// uchwyty (K-3) — a z sieci zna tylko `state`, `subscribe`, `send` i `sendLatest` sesji hosta i połączenia
+// Sesja stworka (E7-00): reguły, według których host dzieli się stworkiem z gościem — co i kiedy wysłać (K-2 `creature`,
+// `pose`, `control`), polecenia gościa ze sterami (D-21), pompa punktu palca gościa, wiadomości w dymku (K-2 `say`, D-47)
+// oraz stery przy zerwaniu i powitaniu. Bez DOM i bez efektów ubocznych przy imporcie (§4.1): stworka i lustro tworzą
+// fabryki, a zegar i widok podaje tryb Zabawy (modes/play-mode.js; w testach — atrapy). Silnika moduł nie importuje —
+// dostaje jego uchwyty (K-3) — a z sieci zna tylko `state`, `subscribe`, `send` i `sendLatest` sesji hosta i połączenia
 // gościa (network.js), więc testy podstawiają za nie atrapę.
 
 import { APP_CONFIG } from '../config/app-config.js';
 import { logger } from '../utils/logger.js';
+import { cleanSpeech } from '../utils/speech.js';
 import { createAttachment, trySend } from './attachment.js';
 
 const { poseIntervalMs } = APP_CONFIG.network;
+
+/**
+ * Dymek idzie za głową (K-3 wersja 15), a stworek pod nim może się zmienić: kolejne OŻYW i odbudowane lustro to nowy obiekt.
+ * Kto raz poprosił o głowę, dostaje ją także od następnego stworka.
+ */
+function createHeadRelay() {
+  let source = null;
+  let listener = null;
+  let stop = () => {};
+  const link = () => {
+    stop();
+    stop = (listener && source?.followHead(listener)) || (() => {});
+  };
+  return {
+    /** @param {{ followHead: (listener: Function) => () => void } | null} next stworek albo lustro; null — nie ma żadnego */
+    setSource(next) {
+      source = next;
+      link();
+    },
+    /** @param {Function} next słuchacz jak w followHead silnika; naraz jest jeden, bo dymek jest jeden */
+    follow(next) {
+      listener = next;
+      link();
+      return () => {
+        if (listener !== next) return;
+        listener = null;
+        link();
+      };
+    },
+  };
+}
 
 /**
  * Zegar strony, wstrzykiwany: w przeglądarce `setInterval` i `requestAnimationFrame` (podaje je tryb Zabawy),
@@ -22,6 +54,12 @@ const { poseIntervalMs } = APP_CONFIG.network;
  *   every — callback co ms, zwraca zatrzymanie; nextFrame — callback raz, w następnej klatce, z jej czasem w ms
  *   (jak requestAnimationFrame), zwraca odwołanie
  */
+
+/** Wysyła wiadomość (K-2 `say`); pusta nie idzie. @returns {boolean} czy poszła */
+function sendSpeech(network, text) {
+  if (cleanSpeech(text) === '') return false;
+  return trySend(() => network.current?.send({ type: 'say', text }));
+}
 
 /**
  * Sesja stworka u hosta: stworek z OŻYW, jego stan i pozy dla lustra gościa (E6-06, D-02) oraz stery (E6-07,
@@ -36,14 +74,17 @@ const { poseIntervalMs } = APP_CONFIG.network;
  *   showBehavior: (name: string) => void,
  *   showControl: (control: { available: boolean, granted: boolean }) => void,
  *   showScale: (scale: { value: number, min: number, max: number }) => void,
+ *   showSpeech: (text: string) => void,
  * }} options
  *   createCreature — silnik w scenie hosta (K-3; rzuca, gdy nie przyjmie rysunku); clock — takt póz;
  *   showBehavior — tryb, w którym stworek naprawdę jest (wciśnięty przycisk panelu); showControl — stery:
  *   available — jest połączony gość, któremu można je oddać, granted — steruje gość; showScale — wielkość
- *   stworka z silnika (K-3 wersja 7): docelowa i zakres dla tego rysunku i sceny (suwak panelu)
+ *   stworka z silnika (K-3 wersja 7): docelowa i zakres dla tego rysunku i sceny (suwak panelu); showSpeech — wiadomość
+ *   do pokazania w dymku: własna, która poszła do gościa, albo od gościa ze sterami
  */
-export function createHostCreatureSession({ createCreature, clock, showBehavior, showControl, showScale }) {
+export function createHostCreatureSession({ createCreature, clock, showBehavior, showControl, showScale, showSpeech }) {
   let creature = null;
+  const head = createHeadRelay();
   // Tryb stworka (E6-05): nowy stworek startuje w spoczynku (K-3), więc wybrany tryb przechodzi na każdego
   // kolejnego z OŻYW. Pamiętany jest tryb, w którym stworek naprawdę jest (zdarzenie silnika), a nie kliknięty —
   // po błędzie trybu panel pokazuje spoczynek i kolejne OŻYW startuje w spoczynku.
@@ -118,6 +159,8 @@ export function createHostCreatureSession({ createCreature, clock, showBehavior,
       creature.poke(message.x, message.y, message.mode, { reach: message.reach, seenAt: message.seenAt });
     } else if (message.type === 'point') {
       creature.input('point', message.x === undefined ? null : { x: message.x, y: message.y });
+    } else if (message.type === 'say') {
+      showSpeech(message.text);
     }
   };
 
@@ -179,6 +222,7 @@ export function createHostCreatureSession({ createCreature, clock, showBehavior,
       }
       creature?.destroy(); // razem ze słuchaczami — stary stworek nie zmieni już panelu
       creature = next;
+      head.setSource(creature);
       creatureNumber += 1;
       creatureDrawing = snapshot;
       creatureSkeleton = creature.skeleton();
@@ -273,12 +317,28 @@ export function createHostCreatureSession({ createCreature, clock, showBehavior,
       showSteering();
     },
 
+    /**
+     * Wiadomość hosta w dymku (D-47): tylko przy żywym stworku, sterach u hosta i gościu, który ją dostanie. Własny dymek
+     * pokazuje się dopiero, gdy wiadomość poszła.
+     * @param {string} text
+     * @returns {boolean} czy poszła
+     */
+    say(text) {
+      if (guestSteers || !creature || !sendSpeech(network, text)) return false;
+      showSpeech(text);
+      return true;
+    },
+
+    /** Położenie głowy stworka w scenie co klatkę (K-3 wersja 15) — także następnego z OŻYW; w wyniku wypisanie się. */
+    followHead: head.follow,
+
     /** Koniec ekranu hosta: takt póz, stworek (jego pętla animacji, §4.4) i podpięta sesja. Potem metody są puste. */
     destroy() {
       if (destroyed) return;
       destroyed = true;
       stopPoses();
       network.release();
+      head.setSource(null);
       creature?.destroy();
       creature = null;
     },
@@ -300,12 +360,14 @@ export function createHostCreatureSession({ createCreature, clock, showBehavior,
  *   showBehavior: (name: string) => void,
  *   showControl: (granted: boolean) => void,
  *   announceCreature: () => void,
+ *   showSpeech: (text: string) => void,
  * }} options
  *   createMirror — lustro na migawce i szkielecie hosta (K-3; rzuca, gdy szkielet nie pasuje do migawki);
  *   clock — klatki pompy punktu; showCreature — lustro zamiast kartki (widok może je odłożyć do końca kreski);
  *   showSheet — kartka; showBehavior — tryb stworka hosta; showControl — stery od hosta; announceCreature —
- *   OŻYW hosta, które gość przeżywa na żywo (dźwięk ożywienia, E8-02). Widok zgłasza pokazanie i schowanie
- *   lustra przez setMirrorShown — także w środku showCreature i showSheet.
+ *   OŻYW hosta, które gość przeżywa na żywo (dźwięk ożywienia, E8-02); showSpeech — wiadomość do pokazania w dymku: od
+ *   hosta albo własna, która do niego poszła. Widok zgłasza pokazanie i schowanie lustra przez setMirrorShown — także
+ *   w środku showCreature i showSheet.
  */
 export function createGuestCreatureSession({
   createMirror,
@@ -315,8 +377,10 @@ export function createGuestCreatureSession({
   showBehavior,
   showControl,
   announceCreature,
+  showSpeech,
 }) {
   let mirror = null;
+  const head = createHeadRelay();
   let mirrorNumber = 0; // numer stworka w lustrze (K-2); 0 — lustra nie ma
   let mirrorShown = false;
   let connected = false;
@@ -333,6 +397,7 @@ export function createGuestCreatureSession({
     else mirror?.stop();
   };
   const dropMirror = () => {
+    head.setSource(null);
     mirror?.destroy();
     mirror = null;
     mirrorNumber = 0;
@@ -429,6 +494,7 @@ export function createGuestCreatureSession({
       const isNew = message.number !== mirrorNumber;
       mirror?.destroy();
       mirror = next;
+      head.setSource(mirror);
       mirrorNumber = message.number;
       if (isNew) showCreature();
       runMirror();
@@ -437,11 +503,12 @@ export function createGuestCreatureSession({
     if (message.number === mirrorNumber && message.behavior) showBehavior(message.behavior);
   };
 
-  // Wiadomości hosta poza rysunkiem: stan stworka i pozy dla lustra — poza innego stworka przepada — oraz stery.
+  // Wiadomości hosta poza rysunkiem: stan stworka i pozy dla lustra — poza innego stworka przepada — stery i dymki.
   const onHostMessage = (message) => {
     if (message.type === 'creature') showHostCreature(message);
     else if (message.type === 'pose' && message.number === mirrorNumber) mirror?.push(message);
     else if (message.type === 'control') setSteering(message.granted);
+    else if (message.type === 'say' && mirror) showSpeech(message.text);
   };
 
   // Stan połączenia — z jego zdarzeń, a także przy podpięciu i odpięciu sieci (bez sieci: brak połączenia).
@@ -530,6 +597,20 @@ export function createGuestCreatureSession({
     pointGone() {
       if (!destroyed) dropPoint();
     },
+
+    /**
+     * Wiadomość gościa ze sterami w dymku (D-47); własny dymek pokazuje się dopiero, gdy poszła do hosta.
+     * @param {string} text
+     * @returns {boolean} czy poszła
+     */
+    say(text) {
+      if (destroyed || !steering || !mirror || !sendSpeech(network, text)) return false;
+      showSpeech(text);
+      return true;
+    },
+
+    /** Położenie głowy w lustrze co klatkę (K-3 wersja 15) — także w następnym lustrze; w wyniku wypisanie się. */
+    followHead: head.follow,
 
     /** Koniec ekranu gościa: połączenie, czekająca klatka i lustro (jego pętla, §4.4). Potem metody są puste. */
     destroy() {

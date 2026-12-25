@@ -12,9 +12,11 @@
  * @param {{
  *   spine: ReadonlyArray<number>,
  *   axis: { dirX: number, dirY: number },
- *   strokes: ReadonlyArray<{ id: number, lineWidth: number, points: ReadonlyArray<number>, pins: ReadonlyArray<number> }>,
+ *   strokes: ReadonlyArray<{ id: number, lineWidth: number, points: ReadonlyArray<number>, pins: ReadonlyArray<number>,
+ *     along?: ReadonlyArray<number> }>,
  * }} description opis postaci (parser): węzły spoczynkowe kręgosłupa [x0, y0, …] od głowy — ich liczba
- *   to liczba węzłów skóry — kierunek osi (zapasowa styczna) i kreski z przypięciami [s0, d0, …]
+ *   to liczba węzłów skóry — kierunek osi (zapasowa styczna) i kreski z przypięciami [s0, d0, …]; along — przesunięcie
+ *   każdego punktu wzdłuż osi, dla tuszu, który wystaje za jej koniec (ozdoby zawodnika); brak znaczy zera
  * @returns {{
  *   nodes: Float64Array,
  *   widths: Float64Array,
@@ -47,10 +49,12 @@ export function createSkin({ spine, axis, strokes: described }) {
   const segmentOf = new Int32Array(total + 1);
   const shares = new Float64Array(total + 1);
   const offsets = new Float64Array(total + 1);
+  const leads = new Float64Array(total + 1);
   let pinned = 0;
-  for (const { pins } of described) {
+  for (const { pins, along } of described) {
     for (let i = 0; i < pins.length; i += 2) {
       pin(pinned, pins[i], pins[i + 1]);
+      if (along !== undefined) leads[pinned] = along[i / 2];
       pinned += 1;
     }
   }
@@ -130,8 +134,9 @@ export function createSkin({ spine, axis, strokes: described }) {
       // liniowo między węzłami; w chwili ożywienia skala to dokładnie 1, więc pierwsza poza
       // odtwarza rysunek co do punktu.
       const across = offsets[k] * (widths[j] + (widths[j + 1] - widths[j]) * f);
-      out[at] = cx - ty * across;
-      out[at + 1] = cy + tx * across;
+      const lead = leads[k];
+      out[at] = cx + tx * lead - ty * across;
+      out[at + 1] = cy + ty * lead + tx * across;
     }
     direction[0] = tx;
     direction[1] = ty;

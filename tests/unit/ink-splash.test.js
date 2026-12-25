@@ -44,7 +44,7 @@ function setup(seed = 1) {
   return { splash, draw, run, jump: (seconds) => splash.step((time += seconds)) };
 }
 
-test('mocniejszy cios wybija więcej kropel, a ostatni jeszcze więcej; ponad limit ustępują najstarsze', () => {
+test('mocniejszy cios wybija więcej kropel, z szarży trochę więcej, a ostatni jeszcze więcej; ponad limit ustępują najstarsze', () => {
   const dropsOf = (changes) => {
     const { splash } = setup();
     splash.burst(blow(changes), 1);
@@ -52,6 +52,8 @@ test('mocniejszy cios wybija więcej kropel, a ostatni jeszcze więcej; ponad li
   };
   const [light, heavy, last] = [dropsOf({ damage: 0.05 }), dropsOf({ damage: 0.25 }), dropsOf({ damage: 0.25, life: 0 })];
   assert.ok(light > 0 && light < heavy && heavy < last && last <= capacity, `${light}, ${heavy}, ${last}`);
+  const dash = dropsOf({ damage: 0.25, dash: true });
+  assert.ok(dash > heavy && dash < 1.5 * heavy, `szarża: ${dash} zamiast ${heavy}`);
   const { splash, draw } = setup();
   for (let i = 0; i < 20; i += 1) splash.burst(blow({ damage: 0.4, victim: i % 2 }), 1);
   assert.deepEqual(splash.count(), { drops: capacity, stains: 0 });

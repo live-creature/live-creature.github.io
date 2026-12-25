@@ -25,7 +25,12 @@ const PART_LABELS = Object.freeze({
   leg: 'duel.part.leg',
   eye: 'duel.part.eye',
   [eyeSpotRole]: 'duel.part.readyEyes',
+  detail: 'duel.part.detail',
 });
+
+// Pozycje palety, które działają inaczej niż reszta, mówią o tym zaraz po wyborze: gotowe oko stawia się stuknięciem,
+// a ozdoby (E20-06) nic nie znaczą w walce.
+const CHOICE_NEWS = Object.freeze({ [eyeSpotRole]: 'sheet.readyEyes', detail: 'duel.detailsHint' });
 
 // Wskazówka podglądu (rodzaj i część) → zdanie na kartce.
 const ADVICE = Object.freeze({
@@ -121,15 +126,13 @@ export function createFighterSheet({ view, stage, tools, drawing, preview, loadP
   // Tusz przerwał kreskę albo nie pozwolił jej zacząć. Mówi o tym zdanie zamiast wskazówki, dopóki gracz czegoś nie
   // zetrze ani nie cofnie: bez tego żadnej wskazówki i tak nie da się wykonać.
   let inkOut = false;
-  // Gracz wybrał gotowe oczy i jeszcze żadnego nie postawił: zdanie mówi, jak to zrobić, bo tylko one działają inaczej
-  // niż reszta palety.
-  let eyesNews = false;
+  let choiceNews = null; // zdanie o wybranej pozycji (CHOICE_NEWS), dopóki gracz niczego nią nie narysował
   // Zawodnik może walczyć, ale nie ma oczu (D-34): samo przypomnienie, bo „Gotowy” i tak działa.
   const eyesReminder = () =>
     shown !== null && shown.advice === null && !hasEyes(drawing.strokes) ? t('sheet.noEyes') : '';
   const showMessage = () => {
     if (lobby.ready) sheet.say(t(WAITING[lobby.opponent]));
-    else if (eyesNews) sheet.say(t('sheet.readyEyes'));
+    else if (choiceNews !== null) sheet.say(t(choiceNews));
     else sheet.say(inkOut ? t('duel.inkOut') : adviceText() || eyesReminder());
   };
 
@@ -140,6 +143,7 @@ export function createFighterSheet({ view, stage, tools, drawing, preview, loadP
     onLevel: meter.show,
     onEmpty: () => {
       inkOut = true;
+      choiceNews = null; // zdanie o ozdobach nie może zasłonić powodu, dla którego kreski nie ma
       showMessage();
     },
   });
@@ -150,7 +154,7 @@ export function createFighterSheet({ view, stage, tools, drawing, preview, loadP
     parts: Object.entries(PART_LABELS).map(([name, label]) => ({ name, label: t(label), color: fighterPartColors[name] })),
     onChoose: (part) => {
       sheet.usePen();
-      eyesNews = part === eyeSpotRole;
+      choiceNews = CHOICE_NEWS[part] ?? null;
       showMessage(); // zamiast prośby o wybór części
       sheet.requestRedraw(); // manekin wyróżnia wybraną część
     },
@@ -277,7 +281,7 @@ export function createFighterSheet({ view, stage, tools, drawing, preview, loadP
   const unsubscribe = drawing.subscribe(({ type }) => {
     if (type === 'stroke-points' || type === 'sheet') return;
     clearTimeout(timer);
-    eyesNews = false;
+    choiceNews = null;
     if (type === 'stroke-start') return; // podgląd poczeka na koniec tej kreski
     // Nowa kreska niczego nie psuje w poprzednim podglądzie — szkielet nie mruga — ale po usunięciu kresek ich numery
     // i kości są nieaktualne. Cofnięcie usuwa kreski naraz, więc nowy podgląd liczy się zaraz po nim.

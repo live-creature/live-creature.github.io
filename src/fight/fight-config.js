@@ -57,6 +57,19 @@ export const FIGHT_CONFIG = Object.freeze({
     // w budżecie klatki telefonu (pomiar E12-04).
     maxParts: 24,
   }),
+  // Ozdoby: włosy, kolce, kapelusz (rola `detail`, E20-06). Poruszają się z częścią, której dotykają, a postać jest taka
+  // sama jak bez nich — wielkość, cechy i ciosy.
+  details: Object.freeze({
+    // Ozdoba może wystawać poza postać najwyżej o tyle jej wielkości. Większa maleje na arenie, żeby nie zasłaniała walki.
+    // Maleje ona, a nie cała postać: mniejsza postać o tej samej sile i szybkości wygrywała 64–80% rund, bo trudniej ją
+    // trafić (pomiar E20-06).
+    maxReach: 0.4,
+    // Ozdoba zgina się razem z częścią. Gdy sąsiednie punkty kreski trafiają na łańcuch dalej od siebie niż tyle razy na
+    // rysunku (tarcza na zgiętej ręce) — i jeszcze o tyle wielkości postaci — w ruchu by się rozerwała, więc w całości
+    // trzyma się jednego miejsca.
+    maxStretch: 3,
+    stretchSlack: 0.02,
+  }),
   // Szkielet z części (fighter-parser.js, ink-axis.js, E11-02). Długości są ułamkami wielkości postaci.
   skeleton: Object.freeze({
     // Siatka, na której liczy się oś tuszu, najdłuższe połączenie sąsiednich komórek (co najmniej trzy komórki)
@@ -254,6 +267,8 @@ export const FIGHT_CONFIG = Object.freeze({
       minCost: 0.6,
       maxCost: 0.9,
       cooldownS: 2,
+      // Szarża puszczona najwyżej tyle przed końcem przerwy nie przepada, tylko czeka na niego (early-dash.js, E20-07).
+      patienceS: 0.3,
       // Tyle po wystrzale ręce i nogi są „uderzające”, a zawodnik „w szarży” (mocniejszy cios: dashFactor) — czas lotu
       // na pełnym naciągu.
       strikeS: 0.6,
@@ -417,11 +432,47 @@ export const FIGHT_CONFIG = Object.freeze({
     minLine: 6,
     // Krycie tuszu pod rentgenem: rysunek zostaje widoczny, a szkielet jest na wierzchu.
     inkUnderXray: 0.3,
-    // Linia celowania szarży (E13-03) w kolorze atramentu, grubości w jednostkach areny: blada gumka procy od
-    // zawodnika do palca i strzałka wystrzału. Strzałka pokazuje pierwsze flightS sekundy lotu, więc jej długość
-    // rośnie z naciągiem; grot ma head wielkości postaci i ramiona odchylone o headAngle stopni. Strzałka blednie,
-    // gdy szarża teraz tak nie wystrzeli: w przerwie, w obronie, przy ogłuszeniu albo gdy brakuje energii.
-    aim: Object.freeze({ band: 5, bandAlpha: 0.3, line: 12, alpha: 0.85, waitAlpha: 0.25, flightS: 0.25, head: 0.09, headAngle: 28 }),
+    // Tor szarży przy celowaniu (dash-path.js, E20-07), w kolorze atramentu. Kropka stoi co gap drogi, zaczynając za
+    // ciałem (from), najwyżej capacity; promień maleje od dot do jego części thin. Pełne krycie (alpha) ma tyle kropek, ile
+    // szarży jest gotowe, a reszta jest blada (waitAlpha): w przerwie i gdy brakuje energii, a w obronie i przy ogłuszeniu
+    // cały łuk. Kółko w miejscu zatrzymania ma promienie spot i grubość spotLine. Droga i kółko w wielkościach postaci,
+    // kropka i grubość w jednostkach areny.
+    aim: Object.freeze({
+      gap: 0.12,
+      from: 0.4,
+      capacity: 64,
+      dot: 7,
+      thin: 0.5,
+      alpha: 0.85,
+      waitAlpha: 0.22,
+      spot: Object.freeze([0.18, 0.035]),
+      spotLine: 5,
+      // Poślizg po lądowaniu, z dopasowania do 612 szarż 16 postaci (pomiar E20-07): jaka część prędkości spadania ubywa
+      // z prędkości w bok i ile grawitacji hamuje resztę. Po strojeniu tarcia zmierz na nowo: wykryje to
+      // dash-path.test.js.
+      bite: 0.45,
+      grip: 0.95,
+      // Tak blisko krawędzi kółka już nie ma: przepowiednia myli się tam o włos, a kółko ma być obietnicą. Bez tego
+      // zapasu upadkiem kończyła się co setna szarża z kółkiem, a z nim 3 na 1068 (stojący zawodnik, pomiar E20-07).
+      edge: 0.04,
+    }),
+    // Smuga za szarżującym (dash-trail.js, E20-07), celowo lekka: kreski (streaks) biegną po drodze środka ciała, odsunięte
+    // od niej w bok o offset. Widać drogę sprzed fromS do lifeS sekund (long — część tego czasu dla jednej kreski),
+    // a najszersza, na line jednostek areny, kreska jest w widestAt swojej długości. Droga zapisuje się co step. Długości
+    // w wielkościach postaci.
+    trail: Object.freeze({
+      fromS: 0.1,
+      lifeS: 0.32,
+      widestAt: 0.25,
+      step: 0.04,
+      line: 7,
+      alpha: 0.3,
+      streaks: Object.freeze([
+        Object.freeze({ offset: -0.2, long: 0.8 }),
+        Object.freeze({ offset: 0.02, long: 1 }),
+        Object.freeze({ offset: 0.23, long: 0.75 }),
+      ]),
+    }),
     // Pierścień ładowania stuknięcia przy palcu (E13-05): blady tor i łuk, który domyka się z siłą. Rozmiary
     // w pikselach ekranu (CSS), bo pierścień ma wystawać spod palca tak samo na telefonie i na komputerze.
     charge: Object.freeze({ radiusPx: 34, linePx: 5, trackAlpha: 0.2, alpha: 0.85 }),
@@ -429,15 +480,16 @@ export const FIGHT_CONFIG = Object.freeze({
     // a przy parowaniu obręcz w kolorze broniącego się. Zasięg w wielkościach postaci: najmniejszy i dodatek na całe
     // zabrane życie, więc mocny cios widać z daleka. Grubości w jednostkach areny.
     impact: Object.freeze({ lifeS: 0.3, rays: 8, reach: 0.18, perDamage: 0.8, line: 9, alpha: 0.95, parryReach: 0.4 }),
-    // Plamy tuszu po ciosie (ink-splash.js, E18-03). Ile kropel: podstawa, dodatek na całe zabrane życie i mnożnik ostatniego
-    // ciosu; więcej niż capacity naraz nie ma. Promień (jednostki areny) i prędkość (wielkości postaci na sekundę) są
-    // losowe z przedziału; fan — rozwarcie wachlarza (rad), lift — ile w górę na jednostkę w bok. W locie kropla wydłuża się
-    // o stretch na jednostkę prędkości, najwyżej maxStretch razy, a na platformie zostaje z niej plama szeroka i wysoka na
-    // tyle jej promieni (stain), która żyje stainS sekund i przez ostatnie dryS schnie.
+    // Plamy tuszu po ciosie (ink-splash.js, E18-03). Ile kropel: podstawa, dodatek na całe zabrane życie i mnożniki: ciosu
+    // z szarży (E20-07) i ostatniego; więcej niż capacity naraz nie ma. Promień (jednostki areny) i prędkość (wielkości
+    // postaci na sekundę) są losowe z przedziału; fan — rozwarcie wachlarza (rad), lift — ile w górę na jednostkę w bok.
+    // W locie kropla wydłuża się o stretch na jednostkę prędkości, najwyżej maxStretch razy, a na platformie zostaje z niej
+    // plama szeroka i wysoka na tyle jej promieni (stain), która żyje stainS sekund i przez ostatnie dryS schnie.
     splash: Object.freeze({
       capacity: 64,
       drops: 4,
       perDamage: 50,
+      dashFactor: 1.3,
       lastFactor: 1.6,
       radius: Object.freeze([3, 9]),
       speed: Object.freeze([1, 3.4]),

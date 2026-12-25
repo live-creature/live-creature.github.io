@@ -201,3 +201,18 @@ test('najcieńsza kreska: cieńsze dostają podaną grubość, grubsze zostają,
   });
   assert.ok(plain.strokes.some(({ lineWidth }) => lineWidth < 6), 'smok ma na arenie kreski cieńsze od najmniejszej');
 });
+
+test('ozdoby (E20-06) rysują się po kreskach swojej części, a oczy i ramka tuszu zostają poprawne', () => {
+  const body = [['spine', line(500, 345, 500, 760)], ['head', oval(500, 260, 85)], ['leg', line(500, 760, 400, 1120)]];
+  const eyes = [['eye', oval(470, 250, 20)], ['eye', [470, 250]]];
+  const fighter = fighterOf(drawingOf(...body, ['detail', line(420, 650, 580, 650)], ['detail', line(500, 178, 500, 60)], ...eyes));
+  const skin = createFighterSkin(fighter);
+  const ids = [...new Set(skin.strokes.map(({ id }) => id))];
+  assert.deepEqual(ids, [1, 4, 2, 6, 7, 5, 3], 'kręgosłup z pasem, głowa z oczami i włosem, noga');
+  const [eye] = skin.eyes;
+  assert.deepEqual([skin.strokes[eye.strokeIndex].id, eye.pupils.map((index) => skin.strokes[index].id)], [6, [7]]);
+  const box = { minX: 0, minY: 0, maxX: 0, maxY: 0 };
+  skin.inkBounds(box);
+  const top = (60 - fighter.origin.y) * fighter.scale;
+  assert.ok(box.minY < top && box.minY > top - 10, `${box.minY} przy czubku włosa ${top}`);
+});
